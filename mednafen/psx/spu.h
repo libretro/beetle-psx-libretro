@@ -86,6 +86,7 @@ typedef struct
  * resampler leftovers and jitter; 4096 because powers of two are
  * convenient.
  */
+extern uint8_t  spu_samples;   /* samples an event of the CDC's runs */
 extern uint32_t IntermediateBufferPos;
 extern int16_t  IntermediateBuffer[4096][2];
 

@@ -366,6 +366,22 @@ int32_t PS_CDC_CalcNextEvent(PS_CDC *cdc)
    return(next_event);
 }
 
+/* The most samples that wait to be run together */
+#define SOUND_WAIT_SAMPLES 32
+
+/* How far off the last sample is that is due within the next clocks, of at
+ * most so many, where one is */
+static INLINE int32_t PS_CDC_SampleBefore(const PS_CDC *cdc, int32_t clocks,
+      int32_t samples)
+{
+   const int32_t period = spu_samples * 768;
+   const int32_t last = cdc->SPUCounter + (samples - 1) / spu_samples * period;
+
+   if(clocks >= last)
+      return last;
+   return cdc->SPUCounter + (clocks - cdc->SPUCounter) / period * period;
+}
+
 /* The event's next time, from an update at timestamp. While it is there for
  * the sound alone, the processor need not stop for it: a sample is seen
  * through the SPU's registers or its DMA, which run the events due first,
@@ -373,11 +389,16 @@ int32_t PS_CDC_CalcNextEvent(PS_CDC *cdc)
 static int32_t PS_CDC_Rearm(PS_CDC *cdc, const int32_t timestamp)
 {
    int32_t drive = PS_CDC_NextDriveEvent(cdc, 0x100000);
+   const int32_t own = drive;
    const bool lazy = drive > cdc->SPUCounter && !cdc->AsyncIRQPending
       && !SPU_IRQEnabled() && !GPU_StockTime();
 
    overclock_device_to_cpu(&drive);
    PSX_EventLazy(PSX_EVENT_CDC, lazy, timestamp + drive);
+
+   /* The samples up to there wait for each other (PS_CDC_SoundTo) */
+   if(lazy && PSX_SoundMayWait())
+      return timestamp + PS_CDC_SampleBefore(cdc, own - 1, SOUND_WAIT_SAMPLES);
 
    return timestamp + PS_CDC_CalcNextEvent(cdc);
 }
@@ -1601,7 +1622,7 @@ void PS_CDC_HandlePlayRead(PS_CDC *cdc)
       cdc->SectorsRead++;
 }
 
-int32_t PS_CDC_Update(PS_CDC *cdc, const int32_t timestamp)
+static void PS_CDC_Advance(PS_CDC *cdc, const int32_t timestamp)
 {
    int32_t clocks = timestamp - cdc->lastts;
 
@@ -1626,7 +1647,18 @@ int32_t PS_CDC_Update(PS_CDC *cdc, const int32_t timestamp)
        * <=0 here, chunk_clocks could be clamped to 0 and the outer
        * `while(clocks > 0)` loop would spin without progress. */
       if(cdc->SPUCounter > 0 && chunk_clocks > cdc->SPUCounter)
-         chunk_clocks = cdc->SPUCounter;
+      {
+         int32_t quiet = PS_CDC_NextDriveEvent(cdc, 0x100000) - 1;
+
+         /* The samples before the drive does anything are run together */
+         if(quiet > clocks)
+            quiet = clocks;
+         if(cdc->ReportStartupDelay > 0 && quiet >= cdc->ReportStartupDelay)
+            quiet = cdc->ReportStartupDelay - 1;
+         chunk_clocks = quiet > cdc->SPUCounter && !cdc->AsyncIRQPending
+            ? PS_CDC_SampleBefore(cdc, quiet, SOUND_WAIT_SAMPLES)
+            : cdc->SPUCounter;
+      }
 
       if(cdc->DiscStartupDelay > 0)
       {
@@ -1833,8 +1865,28 @@ int32_t PS_CDC_Update(PS_CDC *cdc, const int32_t timestamp)
    }  /* end while(clocks > 0) */
 
    cdc->lastts = timestamp;
+}
+
+int32_t PS_CDC_Update(PS_CDC *cdc, const int32_t timestamp)
+{
+   PS_CDC_Advance(cdc, timestamp);
 
    return PS_CDC_Rearm(cdc, timestamp);
+}
+
+/* The sound brought to timestamp, where samples have waited: for one that
+ * looks at the SPU or changes it. The event stays where it is, which is at a
+ * sample. */
+void PS_CDC_SoundTo(PS_CDC *cdc, const int32_t timestamp)
+{
+   if(timestamp - cdc->lastts >= cdc->SPUCounter && !psx_overclock_factor)
+      PS_CDC_Advance(cdc, timestamp);
+}
+
+/* When the next sample is due, from the last update */
+int32_t PS_CDC_NextSampleTS(const PS_CDC *cdc)
+{
+   return cdc->lastts + cdc->SPUCounter;
 }
 
 void PS_CDC_Write(PS_CDC *cdc, const int32_t timestamp, uint32_t A, uint8_t V)

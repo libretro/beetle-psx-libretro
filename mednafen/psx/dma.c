@@ -234,6 +234,11 @@ int32_t DMA_StallWake(const int32_t event_time)
    return event_time;
 }
 
+bool DMA_SPUStarted(void)
+{
+   return (DMACH[4].ChanControl & (1U << 24)) != 0;
+}
+
 bool DMA_VirtualRow(const int32_t event_time)
 {
    return idle_virtual && !dma_gpu_stall && !psx_overclock_factor

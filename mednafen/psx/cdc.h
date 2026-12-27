@@ -179,6 +179,8 @@ void     PS_CDC_ResetTS(PS_CDC *cdc);
 int32_t  PS_CDC_CalcNextEvent(PS_CDC *cdc);
 
 int32_t  PS_CDC_Update(PS_CDC *cdc, const int32_t timestamp);
+void     PS_CDC_SoundTo(PS_CDC *cdc, const int32_t timestamp);
+int32_t  PS_CDC_NextSampleTS(const PS_CDC *cdc);
 
 void     PS_CDC_Write(PS_CDC *cdc, const int32_t timestamp,
                       uint32_t A, uint8_t V);

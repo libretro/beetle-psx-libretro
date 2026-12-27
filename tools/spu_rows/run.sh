@@ -1,0 +1,54 @@
+#!/bin/sh
+# The SPU's samples wait to be run some at a time and voice by voice: the
+# sound and SPU RAM are the same as with each run when it is due, which a
+# core does whose events are 1024 cycles apart. See gen_sound_exe.py.
+#
+# usage: tools/spu_rows/run.sh [core] [first seed] [seeds]
+set -e
+cd "$(dirname "$0")/../.."
+CORE="${1:-./mednafen_psx_libretro.so}"
+FIRST="${2:-1}"
+SEEDS="${3:-6}"
+CC="${CC:-cc}"
+case "$CORE" in
+   /*) ;;
+   *) CORE="$(pwd)/$CORE" ;;
+esac
+TOOLS="$(pwd)/tools/spu_rows"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+$CC -O1 -Ilibretro-common/include -o "$WORK/host" \
+   tools/spu_silent/spu_silent_test.c -ldl
+cd "$WORK"
+
+fail=0
+seed="$FIRST"
+while [ "$seed" -lt $((FIRST + SEEDS)) ]; do
+   python3 "$TOOLS/gen_sound_exe.py" sound.exe "$seed"
+   for silent in on off; do
+      each="$(./host "$CORE" $silent sound.exe 1024)"
+      rows="$(./host "$CORE" $silent sound.exe 128)"
+      if [ -n "$each" ] && [ "$each" = "$rows" ]; then
+         echo "[spu_rows] seed $seed, silent voices skipped $silent: OK"
+      else
+         echo "[spu_rows] seed $seed, silent voices skipped $silent: $rows, not $each FAIL" >&2
+         fail=1
+      fi
+   done
+   seed=$((seed + 1))
+done
+
+# With transfers to the SPU, which the time between events moves: pinned
+for pinned in "1:31b727e6 8cf394a8 137088" "2:a17cff9b 2a4ee964 137088" \
+      "3:f7b54124 4a5817f9 137088"; do
+   python3 "$TOOLS/gen_sound_exe.py" sound.exe "${pinned%%:*}" dma
+   rows="$(./host "$CORE" on sound.exe 128)"
+   if [ "$rows" = "${pinned#*:}" ]; then
+      echo "[spu_rows] transfers ${pinned%%:*}: OK"
+   else
+      echo "[spu_rows] transfers ${pinned%%:*}: $rows, not ${pinned#*:} FAIL" >&2
+      fail=1
+   fi
+done
+exit $fail

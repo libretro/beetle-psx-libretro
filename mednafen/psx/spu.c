@@ -1316,6 +1316,748 @@ bool SPU_IRQEnabled(void)
    return (SPUControl & 0x40) != 0;
 }
 
+/* A sample's end, from what its voices came to: the CD's sound, the reverb,
+ * the volume */
+static void SPU_FinishSample(int32_t accum[2], int32_t accum_fv[2],
+      const bool noise_too)
+{
+   /* Output of reverb processing. */
+   int32_t reverb[2];
+   unsigned lr;
+
+   reverb[0] = reverb[1] = 0;
+
+   /* "Mute" control doesn't seem to affect CD audio(though CD audio reverb wasn't tested...)
+    * TODO: If we add sub-sample timing accuracy, see if it's checked for every channel at different times, or just once. */
+   if(!(SPUControl & 0x4000))
+   {
+      accum[0] = 0;
+      accum[1] = 0;
+      accum_fv[0] = 0;
+      accum_fv[1] = 0;
+   }
+
+   /* Get CD-DA. CDC_GetCDAudioSample wraps the AudioBuffer
+    * position/freq probe and the GetCDAudio() call; both
+    * channels are guaranteed written, with values clamped to
+    * -32768..32767 (the historical contract from
+    * PS_CDC::GetCDAudio). */
+   {
+      int32_t cda_raw[2];
+      int32_t cdav[2];
+      unsigned i;
+
+      CDC_GetCDAudioSample(cda_raw);
+
+      SPU_WriteSPURAM(CWA | 0x000, cda_raw[0]);
+      SPU_WriteSPURAM(CWA | 0x200, cda_raw[1]);
+
+      for(i = 0; i < 2; i++)
+         cdav[i] = (cda_raw[i] * CDVol[i]) >> 15;
+
+      if(SPUControl & 0x0001)
+      {
+         accum[0] += cdav[0];
+         accum[1] += cdav[1];
+
+         if(SPUControl & 0x0004)	/* TODO: Test this bit(and see if it is really dependent on bit0) */
+         {
+            accum_fv[0] += cdav[0];
+            accum_fv[1] += cdav[1];
+         }
+      }
+   }
+
+   CWA = (CWA + 1) & 0x1FF;
+
+   if(noise_too)
+      SPU_RunNoise();
+
+   /* Saturate accum_fv (the reverb-input accumulator) to
+    * signed 16-bit before feeding it to the reverb block. PS1
+    * silicon clamps at this stage because the reverb engine
+    * works on int16 samples internally. */
+   if      (accum_fv[0] < -32768) accum_fv[0] = -32768;
+   else if (accum_fv[0] >  32767) accum_fv[0] =  32767;
+   if      (accum_fv[1] < -32768) accum_fv[1] = -32768;
+   else if (accum_fv[1] >  32767) accum_fv[1] =  32767;
+
+   SPU_RunReverb(accum_fv, reverb);
+
+   /* Final per-sample mix:
+    *   1. Add reverb contribution scaled by ReverbVol.
+    *   2. Saturate the dry+wet accumulator to signed 16-bit.
+    *   3. Apply the global volume sweep, saturating the
+    *      result again to signed 16-bit (this is the "final
+    *      output sample" before the resampler-headroom 75%
+    *      attenuation).
+    *   4. Write the attenuated sample directly to
+    *      IntermediateBuffer.
+    *
+    * The historical `int32 output[2]` scratch lived between
+    * steps 3 and 4; folding the post-volume-sweep value
+    * straight into the IntermediateBuffer expression
+    * eliminates that round-trip. The IntermediateBufferPos
+    * overflow guard now covers the volume-sweep step too -
+    * previously only the buffer write was guarded and the
+    * sweep + clamp ran every sample even when the result was
+    * about to be discarded. SPU_Sweep_ReadVolume is pure
+    * (returns sweep->Current), so skipping it on the buffer-
+    * full path is behaviour-preserving. */
+   for (lr = 0; lr < 2; lr++)
+   {
+      accum[lr] += ((reverb[lr] * ReverbVol[lr]) >> 15);
+      /* Saturate post-reverb mix to signed 16-bit. */
+      if      (accum[lr] < -32768) accum[lr] = -32768;
+      else if (accum[lr] >  32767) accum[lr] =  32767;
+   }
+
+   if (IntermediateBufferPos < 4096) /* Overflow might occur in some debugger use cases. */
+   {
+      for (lr = 0; lr < 2; lr++)
+      {
+         int32_t out = (accum[lr] * SPU_Sweep_ReadVolume(&GlobalSweep[lr])) >> 15;
+         /* Saturate final output sample to signed 16-bit. */
+         if      (out < -32768) out = -32768;
+         else if (out >  32767) out =  32767;
+         /* 75% attenuation for resampling headroom. */
+         IntermediateBuffer[IntermediateBufferPos][lr] = (out * 3 + 2) >> 2;
+      }
+
+      IntermediateBufferPos++;
+   }
+
+   /* Clock global sweep */
+   for(lr = 0; lr < 2; lr++)
+   {
+      if((GlobalSweep[lr].Control & 0x8000))
+         SPU_Sweep_Clock(&GlobalSweep[lr]);
+      else
+         GlobalSweep[lr].Current = (GlobalSweep[lr].Control & 0x7FFF) << 1;
+   }
+}
+
+/* One sample, voice after voice */
+static void SPU_RunSample(void)
+{
+   /* xxx[0] = left, xxx[1] = right */
+
+   /* Accumulated sound output. */
+   int32_t accum[2];
+
+   /* Accumulated sound output for reverb input */
+   int32_t accum_fv[2];
+
+   uint32_t PhaseModCache;
+   uint32_t silent, pending;
+   /* Only the processor writes these, never the voices */
+   const uint32_t control = SPUControl;
+   const uint32_t noise   = Noise_Mode;
+   const uint32_t reverb_on = Reverb_Mode;
+   const uint32_t key_on  = VoiceOn;
+   const uint32_t key_off = VoiceOff;
+   int voice_num;
+
+   accum[0]    = accum[1]    = 0;
+   accum_fv[0] = accum_fv[1] = 0;
+   /* The historical `int32 output[2]` scratch array is gone -
+    * its only role was to carry per-sample post-volume-sweep
+    * output between the volume-sweep step and the
+    * IntermediateBuffer write, both of which now live in the
+    * same fused expression below. Saved 8 bytes of stack and
+    * one round-trip to that stack location per sample. */
+
+   PhaseModCache = FM_Mode & ~ 1;
+   silent = (psx_spu_silent_voice_opt && !(SPUControl & 0x40))
+      ? SilentVoices : 0;
+   /*
+    **
+    ** 0x1F801DAE Notes and Conjecture:
+    **   -------------------------------------------------------------------------------------
+    **   |   15   14 | 13 | 12 | 11 | 10  | 9  | 8 |  7 |  6  | 5    4    3    2    1    0   |
+    **   |      ?    | *13| ?  | ba | *10 | wrr|rdr| df |  is |      c                       |
+    **   -------------------------------------------------------------------------------------
+    **
+    **	c - Appears to be delayed copy of lower 6 bits from 0x1F801DAA.
+    **
+    **     is - Interrupt asserted out status. (apparently not instantaneous status though...)
+    **
+    **     df - Related to (c & 0x30) == 0x20 or (c & 0x30) == 0x30, at least.
+    **          0 = DMA busy(FIFO not empty when in DMA write mode?)?
+    **	    1 = DMA ready?  Something to do with the FIFO?
+    **
+    **     rdr - SPU_Read(DMA read?) Ready?
+    **
+    **     wrr - SPU_Write(DMA write?) Ready?
+    **
+    **     *10 - Unknown.  Some sort of (FIFO?) busy status?(BIOS tests for this bit in places)
+    **
+    **     ba - Alternates between 0 and 1, even when SPUControl bit15 is 0; might be related to CD audio and voice 1 and 3 writing to SPU RAM.
+    **
+    **     *13 - Unknown, was set to 1 when testing with an SPU delay system reg value of 0x200921E1(test result might not be reliable, re-run).
+    */
+   regs.s.global.s.SPUStatus = SPUControl & 0x3F;
+   regs.s.global.s.SPUStatus |= IRQAsserted ? 0x40 : 0x00;
+
+   if(regs.Regs[0xD6] == 0x4)	/* TODO: Investigate more(case 0x2C in global regs r/w handler) */
+      regs.s.global.s.SPUStatus |= (CWA & 0x100) ? 0x800 : 0x000;
+
+   /* The voices with something to do: all but the silent ones, and the
+    * silent voices 1 and 3, whose capture buffers are still written,
+    * in voice order */
+   pending = (~silent & 0xFFFFFFu) | (silent & 0xAu);
+   for(voice_num = 0; pending; voice_num++, pending >>= 1)
+   {
+      SPU_Voice *voice = &Voices[voice_num];
+      int32_t voice_pvs;
+      int l, r;
+      int lr;
+
+      if (!(pending & 1))
+         continue;
+      if (silent & (1U << voice_num))
+      {
+         SPU_WriteSPURAM(0x400 | ((voice_num >> 1) * 0x200) | CWA, 0);
+         continue;
+      }
+
+      /* A voice whose envelope has fully released contributes zero
+       * to every accumulator, so the decoder, the interpolation
+       * FIR, the envelope and the sweeps can be skipped wholesale -
+       * BUT only when skipping it produces no observable side effect.
+       *
+       * A released voice that is still decoding a *looping* sample
+       * keeps reaching loop-end blocks, and each one re-asserts this
+       * voice's ENDX/block-end status bit (SPU_RunSample, BlockEnd |=
+       * 1 << voice).  Games poll ENDX to tell when a (possibly silent)
+       * streaming/looping voice has wrapped, to sequence the next
+       * chunk - e.g. "Shockwave Assault" hangs its in-game FMV /
+       * level-load forever waiting on an ENDX that never comes if the
+       * looping voice is skipped, with the last buffer looping as a
+       * loud locked tone (issue #965).  So require the voice to be
+       * non-looping (DecodeFlags bit1 clear): such a voice already
+       * consumed its single end block and will not assert ENDX again,
+       * making the skip truly inert.
+       *
+       * The skip is also disabled while the SPU IRQ is enabled,
+       * because the decoder's address walk must keep testing against
+       * the IRQ address. */
+      if (voice->ADSR.EnvLevel == 0 &&
+          voice->ADSR.Phase == ADSR_RELEASE &&
+          psx_spu_silent_voice_opt &&
+          !(voice->DecodeFlags & 0x2) &&
+          !voice->DecodePlayDelay &&
+          !(control & 0x40) &&
+          !(key_on & (1U << voice_num)) &&
+          !(noise & (1 << voice_num)))
+      {
+         voice->PreLRSample = 0;
+         SilentVoices |= 1U << voice_num;
+         if(voice_num == 1 || voice_num == 3)
+            SPU_WriteSPURAM(0x400 | ((voice_num >> 1) * 0x200) | CWA, 0);
+         continue;
+      }
+
+      SilentVoices &= ~(1U << voice_num);
+      voice->PreLRSample = 0;
+
+
+      if(voice->DecodePlayDelay)
+      {
+         voice->IgnoreSampLA = false;
+      }
+
+      /* Decode new samples if necessary. */
+      if(voice->DecodeAvail < 11 || (control & 0x40))
+         SPU_RunDecoder(voice, control);
+
+
+      if(noise & (1 << voice_num))
+         voice_pvs = (int16_t)LFSR;
+      else
+      {
+         const int si = voice->DecodeReadPos;
+         const int pi = ((voice->CurPhase & 0xFFF) >> 4);
+
+         voice_pvs = ((voice->DecodeBuffer[(si + 0) & 0x1F] * FIR_Table[pi][0]) +
+               (voice->DecodeBuffer[(si + 1) & 0x1F] * FIR_Table[pi][1]) +
+               (voice->DecodeBuffer[(si + 2) & 0x1F] * FIR_Table[pi][2]) +   
+               (voice->DecodeBuffer[(si + 3) & 0x1F] * FIR_Table[pi][3])) >> 15;
+      }
+
+      voice_pvs = (voice_pvs * (int16_t)voice->ADSR.EnvLevel) >> 15;
+      voice->PreLRSample = voice_pvs;
+
+      if(voice_num == 1 || voice_num == 3)
+      {
+         int index = voice_num >> 1;
+
+         SPU_WriteSPURAM(0x400 | (index * 0x200) | CWA, voice_pvs);
+      }
+
+
+      l = (voice_pvs * SPU_Sweep_ReadVolume(&voice->Sweep[0])) >> 15;
+      r = (voice_pvs * SPU_Sweep_ReadVolume(&voice->Sweep[1])) >> 15;
+
+      accum[0] += l;
+      accum[1] += r;
+
+      if(reverb_on & (1 << voice_num))
+      {
+         accum_fv[0] += l;
+         accum_fv[1] += r;
+      }
+
+      /* Run sweep */
+      for(lr = 0; lr < 2; lr++)
+      {
+         if((voice->Sweep[lr].Control & 0x8000))
+            SPU_Sweep_Clock(&voice->Sweep[lr]);
+         else
+            voice->Sweep[lr].Current = (voice->Sweep[lr].Control & 0x7FFF) << 1;
+      }
+
+      /* Increment stuff */
+      if(!voice->DecodePlayDelay)
+      {
+         unsigned phase_inc;
+
+         /* Run enveloping */
+         SPU_RunEnvelope(voice, voice_num);
+
+         if(PhaseModCache & (1 << voice_num))
+         {
+            /* This old formula: phase_inc = (voice->Pitch * ((voice - 1)->PreLRSample + 0x8000)) >> 15;
+             * is incorrect, as it does not handle carrier pitches >= 0x8000 properly. */
+            phase_inc = voice->Pitch + (((int16_t)voice->Pitch * ((voice - 1)->PreLRSample)) >> 15);
+         }
+         else
+            phase_inc = voice->Pitch;
+
+         if(phase_inc > 0x3FFF)
+            phase_inc = 0x3FFF;
+
+         {
+            const uint32_t tmp_phase = voice->CurPhase + phase_inc;
+            const unsigned used = tmp_phase >> 12;
+
+            voice->CurPhase = tmp_phase & 0xFFF;
+            voice->DecodeAvail -= used;
+            voice->DecodeReadPos = (voice->DecodeReadPos + used) & 0x1F;
+         }
+      }
+      else
+         voice->DecodePlayDelay--;
+
+      if(key_off & (1U << voice_num))
+      {
+         if(voice->ADSR.Phase != ADSR_RELEASE)
+         {
+            /* TODO/FIXME:
+             *  To fix all the missing notes in "Dragon Ball GT: Final Bout" music, !voice->DecodePlayDelay instead of
+             *  voice->DecodePlayDelay < 3 is necessary, but that would cause the length of time for which the voice off is
+             *  effectively ignored to be too long by about half a sample(rough test measurement).  That, combined with current
+             *  CPU and DMA emulation timing inaccuracies(execution generally too fast), creates a significant risk of regressions
+             *  in other games, so be very conservative for now.
+             *
+             *  Also, voice on should be ignored during the delay as well, but comprehensive tests are needed before implementing that
+             *  due to some effects that appear to occur repeatedly during the delay on a PS1 but are currently only emulated as
+             *  performed when the voice on is processed(e.g. curaddr = startaddr).
+             * */
+            if(voice->DecodePlayDelay < 3)
+            {
+               SPU_ReleaseEnvelope(voice);
+            }
+         }
+      }
+
+      if(key_on & (1U << voice_num))
+      {
+         SPU_ResetEnvelope(voice);
+
+         voice->DecodeFlags = 0;
+         voice->DecodeWritePos = 0;
+         voice->DecodeReadPos = 0;
+         voice->DecodeAvail = 0;
+         voice->DecodePlayDelay = 4;
+
+         BlockEnd &= ~(1 << voice_num);
+
+         /* Weight/filter previous value initialization: */
+         voice->DecodeM2 = 0;
+         voice->DecodeM1 = 0;
+
+         voice->CurPhase = 0;
+         voice->CurAddr = voice->StartAddr & ~0x7;
+         voice->IgnoreSampLA = false;
+      }
+
+      if(!(control & 0x8000))
+      {
+         voice->ADSR.Phase = ADSR_RELEASE;
+         voice->ADSR.EnvLevel = 0;
+      }
+   }
+
+   VoiceOff = 0;
+   VoiceOn = 0;
+
+   SPU_FinishSample(accum, accum_fv, true);
+}
+
+/* The most samples run voice by voice */
+#define SPU_ROW_MAX 32
+
+/* What the voices of a row of samples come to, and what they share */
+static struct
+{
+   int32_t accum[2][SPU_ROW_MAX];
+   int32_t accum_fv[2][SPU_ROW_MAX];
+   int32_t out[SPU_ROW_MAX];       /* the voice before's, for its pitch */
+   int16_t lfsr[SPU_ROW_MAX];
+} SPU_Row;
+
+/* Whether [a, a + an) and [b, b + bn) have a word in common */
+#define SPU_MEET(a, an, b, bn) ((a) < (b) + (bn) && (b) < (a) + (an))
+
+/* Whether a row of n samples can be run a voice at a time: nothing one of
+ * them writes to SPU RAM (the capture buffers, the reverb) is read by
+ * another in the row, in the order they would have been in or not */
+static bool SPU_RowApart(const uint32_t n, const uint32_t silent)
+{
+   uint32_t written[8 + 4], read[24], steps = n / 2 + 1;
+   unsigned i, k, writes = 0, reads = 0;
+   const uint32_t cur = ReverbCur, wa = ReverbWA;
+
+   for(i = 0; i < 4; i++)
+      written[writes++] = i * 0x200 + CWA;
+
+   if(cur + steps > 0x3FFFF)
+      return false;
+
+#define SPU_RVB_AT(list, count, offs) \
+   do { \
+      const uint32_t first_ = SPU_Get_Reverb_Offset((offs), cur, wa); \
+      if(SPU_Get_Reverb_Offset((offs), cur + steps, wa) != first_ + steps) \
+         return false; \
+      list[count++] = first_; \
+   } while(0)
+
+   for(i = 0; i < 2; i++)
+   {
+      SPU_RVB_AT(read, reads, regs.s.reverb.s.IIR_SRC_A[i] << 2);
+      SPU_RVB_AT(read, reads, regs.s.reverb.s.IIR_SRC_B[i] << 2);
+      SPU_RVB_AT(read, reads, (regs.s.reverb.s.IIR_DEST_A[i] << 2) - 1);
+      SPU_RVB_AT(read, reads, (regs.s.reverb.s.IIR_DEST_B[i] << 2) - 1);
+      SPU_RVB_AT(read, reads, regs.s.reverb.s.ACC_SRC_A[i] << 2);
+      SPU_RVB_AT(read, reads, regs.s.reverb.s.ACC_SRC_B[i] << 2);
+      SPU_RVB_AT(read, reads, regs.s.reverb.s.ACC_SRC_C[i] << 2);
+      SPU_RVB_AT(read, reads, regs.s.reverb.s.ACC_SRC_D[i] << 2);
+      SPU_RVB_AT(read, reads, (uint16_t)(regs.s.reverb.s.MIX_DEST_A[i]
+               - regs.s.reverb.s.FB_SRC_A) << 2);
+      SPU_RVB_AT(read, reads, (uint16_t)(regs.s.reverb.s.MIX_DEST_B[i]
+               - regs.s.reverb.s.FB_SRC_B) << 2);
+   }
+   for(i = 0; i < reads; i++)
+      for(k = 0; k < 4; k++)
+         if(SPU_MEET(read[i], steps + 1, written[k], n))
+            return false;
+
+   if(SPUControl & 0x80)
+   {
+      for(i = 0; i < 2; i++)
+      {
+         SPU_RVB_AT(written, writes, regs.s.reverb.s.IIR_DEST_A[i] << 2);
+         SPU_RVB_AT(written, writes, regs.s.reverb.s.IIR_DEST_B[i] << 2);
+         SPU_RVB_AT(written, writes, regs.s.reverb.s.MIX_DEST_A[i] << 2);
+         SPU_RVB_AT(written, writes, regs.s.reverb.s.MIX_DEST_B[i] << 2);
+      }
+      /* (the reverb and the capture buffers in one place: whose is last) */
+      for(i = 4; i < writes; i++)
+         for(k = 0; k < 4; k++)
+            if(SPU_MEET(written[i], steps + 1, written[k], n))
+               return false;
+   }
+#undef SPU_RVB_AT
+
+   for(i = 0; i < 24; i++)
+   {
+      /* A sample decodes a word at most, and a block's first with it */
+      const uint32_t words = 2 * n + 2;
+      const uint32_t at = Voices[i].CurAddr, loop = Voices[i].LoopAddr & ~7u;
+
+      if(silent & (1U << i))
+         continue;
+      if(at + words > 0x40000 || loop + words > 0x40000)
+         return false;
+      for(k = 0; k < writes; k++)
+      {
+         const uint32_t len = k < 4 ? n : steps + 1;
+         if(SPU_MEET(at, words, written[k], len)
+               || SPU_MEET(loop, words, written[k], len))
+            return false;
+      }
+   }
+   return true;
+}
+
+/* The voice's output times its volume at each sample, added to what the
+ * voices before came to */
+static INLINE void SPU_MixRow(int32_t *accum, const int16_t *out,
+      const int16_t *volume, const uint32_t n)
+{
+   uint32_t s;
+   for(s = 0; s < n; s++)
+      accum[s] += (out[s] * volume[s]) >> 15;
+}
+
+/* The same where the output does not fit 16 bits (an envelope below 0, which
+ * a program has written, or a loud sample's overshoot) */
+static void SPU_MixRowWide(int32_t *accum, const int32_t *out,
+      const int16_t *volume, const uint32_t n)
+{
+   uint32_t s;
+   for(s = 0; s < n; s++)
+      accum[s] += (out[s] * volume[s]) >> 15;
+}
+
+static INLINE int32_t SPU_Interpolate(const int16_t *buf, const uint32_t pos,
+      const uint32_t phase)
+{
+   const int16_t *fir = FIR_Table[phase >> 4];
+
+   return (buf[pos] * fir[0] + buf[(pos + 1) & 0x1F] * fir[1]
+         + buf[(pos + 2) & 0x1F] * fir[2]
+         + buf[(pos + 3) & 0x1F] * fir[3]) >> 15;
+}
+
+/* n samples of a voice, as SPU_RunSample() runs them one by one, with the
+ * SPU's interrupt off and no key pressed or let go: what the voice gives,
+ * then its volumes. */
+static void SPU_RunVoiceRow(const unsigned voice_num, const uint32_t n)
+{
+   SPU_Voice *voice    = &Voices[voice_num];
+   SPU_ADSR *ADSR      = &voice->ADSR;
+   const uint32_t bit  = 1U << voice_num;
+   const uint32_t control = SPUControl;
+   const bool noise    = (Noise_Mode & bit) != 0;
+   const bool reverb   = (Reverb_Mode & bit) != 0;
+   const bool modulated = (FM_Mode & ~1u & bit) != 0;
+   const bool may_rest = psx_spu_silent_voice_opt && !noise;
+   const int16_t *buf  = voice->DecodeBuffer;
+   int32_t *out        = SPU_Row.out;
+   int16_t narrow[SPU_ROW_MAX];
+   int32_t wide        = 0;
+   const uint32_t pitch = voice->Pitch > 0x3FFF ? 0x3FFF : voice->Pitch;
+   uint32_t phase      = voice->CurPhase & 0xFFF;
+   uint32_t avail      = voice->DecodeAvail;
+   uint32_t pos        = voice->DecodeReadPos;
+   uint32_t s          = 0;
+   uint32_t live;
+   unsigned lr;
+
+   SilentVoices &= ~bit;
+
+   while(s < n)
+   {
+      int32_t pvs;
+
+      if(ADSR->EnvLevel == 0 && may_rest && ADSR->Phase == ADSR_RELEASE
+            && !(voice->DecodeFlags & 0x2) && !voice->DecodePlayDelay)
+      {
+         SilentVoices |= bit;
+         break;
+      }
+
+      if(voice->DecodePlayDelay)
+         voice->IgnoreSampLA = false;
+
+      if(avail < 11)
+      {
+         voice->DecodeAvail = avail;
+         SPU_RunDecoder(voice, control);
+         avail = voice->DecodeAvail;
+      }
+
+      /* The samples up to where the level changes or there is a word to
+       * decode have nothing more to them */
+      if(!voice->DecodePlayDelay && (control & 0x8000) && !noise && !modulated)
+      {
+         const int32_t level = (int16_t)ADSR->EnvLevel;
+         uint32_t left = n - s, step;
+
+         if(EnvStep[voice_num].level != ADSR->EnvLevel
+               || EnvStep[voice_num].phase != ADSR->Phase)
+            SPU_FindEnvelopeStep(ADSR, voice_num);
+         step = EnvStep[voice_num].divinco;
+
+         if(ADSR->Divider + step > 0x7FFF)
+            left = 0;
+         else if(ADSR->Divider + left * step > 0x7FFF)
+            left = (0x7FFF - ADSR->Divider) / step;
+
+         /* (the decoder has just let it fall silent: this is its last) */
+         if(left > 1 && level == 0 && may_rest && ADSR->Phase == ADSR_RELEASE
+               && !(voice->DecodeFlags & 0x2))
+            left = 1;
+
+         if(left)
+         {
+            const uint32_t first = s, end = s + left;
+            do
+            {
+               out[s++] = (SPU_Interpolate(buf, pos, phase) * level) >> 15;
+               phase += pitch;
+               avail -= phase >> 12;
+               pos    = (pos + (phase >> 12)) & 0x1F;
+               phase &= 0xFFF;
+            } while(s < end && avail >= 11);
+            ADSR->Divider += (s - first) * step;
+            continue;
+         }
+      }
+
+      pvs = noise ? SPU_Row.lfsr[s] : SPU_Interpolate(buf, pos, phase);
+      pvs = (pvs * (int16_t)ADSR->EnvLevel) >> 15;
+
+      if(!voice->DecodePlayDelay)
+      {
+         unsigned phase_inc = voice->Pitch;
+
+         SPU_RunEnvelope(voice, voice_num);
+
+         /* (out has the voice before's still) */
+         if(modulated)
+            phase_inc += ((int16_t)voice->Pitch * out[s]) >> 15;
+         if(phase_inc > 0x3FFF)
+            phase_inc = 0x3FFF;
+
+         phase += phase_inc;
+         avail -= phase >> 12;
+         pos    = (pos + (phase >> 12)) & 0x1F;
+         phase &= 0xFFF;
+      }
+      else
+         voice->DecodePlayDelay--;
+
+      if(!(control & 0x8000))
+      {
+         ADSR->Phase    = ADSR_RELEASE;
+         ADSR->EnvLevel = 0;
+      }
+
+      out[s++] = pvs;
+   }
+
+   live = s;
+   for(; s < n; s++)
+      out[s] = 0;
+
+   voice->PreLRSample   = out[n - 1];
+   voice->CurPhase      = phase;
+   voice->DecodeAvail   = avail;
+   voice->DecodeReadPos = pos;
+
+   for(s = 0; s < n; s++)
+   {
+      narrow[s] = (int16_t)out[s];
+      wide     |= narrow[s] ^ out[s];
+   }
+
+   if(voice_num == 1 || voice_num == 3)
+      memcpy(&SPURAM[0x400 | ((voice_num >> 1) * 0x200) | CWA], narrow,
+            n * sizeof(narrow[0]));
+
+   if(!live)
+      return;
+
+   for(lr = 0; lr < 2; lr++)
+   {
+      SPU_Sweep *sweep = &voice->Sweep[lr];
+      int16_t volume[SPU_ROW_MAX];
+
+      volume[0] = SPU_Sweep_ReadVolume(sweep);
+      if(sweep->Control & 0x8000)
+      {
+         SPU_Sweep_Clock(sweep);
+         for(s = 1; s < live; s++)
+         {
+            volume[s] = SPU_Sweep_ReadVolume(sweep);
+            SPU_Sweep_Clock(sweep);
+         }
+      }
+      else
+      {
+         sweep->Current = (sweep->Control & 0x7FFF) << 1;
+         {
+            const int16_t still = SPU_Sweep_ReadVolume(sweep);
+            for(s = 1; s < live; s++)
+               volume[s] = still;
+         }
+      }
+
+      if(wide)
+      {
+         SPU_MixRowWide(SPU_Row.accum[lr], out, volume, live);
+         if(reverb)
+            SPU_MixRowWide(SPU_Row.accum_fv[lr], out, volume, live);
+      }
+      else
+      {
+         SPU_MixRow(SPU_Row.accum[lr], narrow, volume, live);
+         if(reverb)
+            SPU_MixRow(SPU_Row.accum_fv[lr], narrow, volume, live);
+      }
+   }
+}
+
+/* n samples, a voice at a time */
+static void SPU_RunRow(const uint32_t n, const uint32_t silent)
+{
+   uint32_t s;
+   unsigned i;
+
+   memset(SPU_Row.accum, 0, sizeof(SPU_Row.accum));
+   memset(SPU_Row.accum_fv, 0, sizeof(SPU_Row.accum_fv));
+   for(s = 0; s < n; s++)
+   {
+      SPU_Row.lfsr[s] = (int16_t)LFSR;
+      SPU_RunNoise();
+   }
+
+   regs.s.global.s.SPUStatus = SPUControl & 0x3F;
+   regs.s.global.s.SPUStatus |= IRQAsserted ? 0x40 : 0x00;
+   if(regs.Regs[0xD6] == 0x4)
+      regs.s.global.s.SPUStatus |= ((CWA + n - 1) & 0x100) ? 0x800 : 0x000;
+
+   for(i = 0; i < 24; i++)
+   {
+      if(!(silent & (1U << i)))
+      {
+         SPU_RunVoiceRow(i, n);
+         continue;
+      }
+      /* (what the next one's pitch would be moved by) */
+      if((FM_Mode >> 1) & (1U << i))
+         for(s = 0; s < n; s++)
+            SPU_Row.out[s] = 0;
+      if(i == 1 || i == 3)
+         memset(&SPURAM[0x400 | ((i >> 1) * 0x200) | CWA], 0,
+               n * sizeof(SPURAM[0]));
+   }
+
+   for(s = 0; s < n; s++)
+   {
+      int32_t accum[2], accum_fv[2];
+
+      accum[0]    = SPU_Row.accum[0][s];
+      accum[1]    = SPU_Row.accum[1][s];
+      accum_fv[0] = SPU_Row.accum_fv[0][s];
+      accum_fv[1] = SPU_Row.accum_fv[1][s];
+      SPU_FinishSample(accum, accum_fv, false);
+   }
+}
+
 int32_t SPU_UpdateFromCDC(int32_t clocks)
 {
    int32_t sample_clocks = 0;
@@ -1328,385 +2070,26 @@ int32_t SPU_UpdateFromCDC(int32_t clocks)
       sample_clocks += spu_samples;
    }
 
-   while(sample_clocks > 0)
+   while(sample_clocks > 1)
    {
-      /* xxx[0] = left, xxx[1] = right */
+      const uint32_t silent = psx_spu_silent_voice_opt ? SilentVoices : 0;
+      uint32_t n = sample_clocks < SPU_ROW_MAX ? sample_clocks : SPU_ROW_MAX;
 
-      /* Accumulated sound output. */
-      int32_t accum[2];
-
-      /* Accumulated sound output for reverb input */
-      int32_t accum_fv[2];
-
-      /* Output of reverb processing. */
-      int32_t reverb[2];
-
-      uint32_t PhaseModCache;
-      uint32_t silent, pending;
-      /* Only the processor writes these, never the voices */
-      const uint32_t control = SPUControl;
-      const uint32_t noise   = Noise_Mode;
-      const uint32_t reverb_on = Reverb_Mode;
-      const uint32_t key_on  = VoiceOn;
-      const uint32_t key_off = VoiceOff;
-      int voice_num;
-      unsigned lr;
-
-      accum[0]    = accum[1]    = 0;
-      accum_fv[0] = accum_fv[1] = 0;
-      reverb[0]   = reverb[1]   = 0;
-      /* The historical `int32 output[2]` scratch array is gone -
-       * its only role was to carry per-sample post-volume-sweep
-       * output between the volume-sweep step and the
-       * IntermediateBuffer write, both of which now live in the
-       * same fused expression below. Saved 8 bytes of stack and
-       * one round-trip to that stack location per sample. */
-
-      PhaseModCache = FM_Mode & ~ 1;
-      silent = (psx_spu_silent_voice_opt && !(SPUControl & 0x40))
-         ? SilentVoices : 0;
-      /*
-       **
-       ** 0x1F801DAE Notes and Conjecture:
-       **   -------------------------------------------------------------------------------------
-       **   |   15   14 | 13 | 12 | 11 | 10  | 9  | 8 |  7 |  6  | 5    4    3    2    1    0   |
-       **   |      ?    | *13| ?  | ba | *10 | wrr|rdr| df |  is |      c                       |
-       **   -------------------------------------------------------------------------------------
-       **
-       **	c - Appears to be delayed copy of lower 6 bits from 0x1F801DAA.
-       **
-       **     is - Interrupt asserted out status. (apparently not instantaneous status though...)
-       **
-       **     df - Related to (c & 0x30) == 0x20 or (c & 0x30) == 0x30, at least.
-       **          0 = DMA busy(FIFO not empty when in DMA write mode?)?
-       **	    1 = DMA ready?  Something to do with the FIFO?
-       **
-       **     rdr - SPU_Read(DMA read?) Ready?
-       **
-       **     wrr - SPU_Write(DMA write?) Ready?
-       **
-       **     *10 - Unknown.  Some sort of (FIFO?) busy status?(BIOS tests for this bit in places)
-       **
-       **     ba - Alternates between 0 and 1, even when SPUControl bit15 is 0; might be related to CD audio and voice 1 and 3 writing to SPU RAM.
-       **
-       **     *13 - Unknown, was set to 1 when testing with an SPU delay system reg value of 0x200921E1(test result might not be reliable, re-run).
-       */
-      regs.s.global.s.SPUStatus = SPUControl & 0x3F;
-      regs.s.global.s.SPUStatus |= IRQAsserted ? 0x40 : 0x00;
-
-      if(regs.Regs[0xD6] == 0x4)	/* TODO: Investigate more(case 0x2C in global regs r/w handler) */
-         regs.s.global.s.SPUStatus |= (CWA & 0x100) ? 0x800 : 0x000;
-
-      /* The voices with something to do: all but the silent ones, and the
-       * silent voices 1 and 3, whose capture buffers are still written,
-       * in voice order */
-      pending = (~silent & 0xFFFFFFu) | (silent & 0xAu);
-      for(voice_num = 0; pending; voice_num++, pending >>= 1)
+      /* (to the end of the capture buffers at most) */
+      if(n > 0x200 - CWA)
+         n = 0x200 - CWA;
+      if((SPUControl & 0x40) || VoiceOn || VoiceOff || n < 2
+            || !SPU_RowApart(n, silent))
       {
-         SPU_Voice *voice = &Voices[voice_num];
-         int32_t voice_pvs;
-         int l, r;
-         int lr;
-
-         if (!(pending & 1))
-            continue;
-         if (silent & (1U << voice_num))
-         {
-            SPU_WriteSPURAM(0x400 | ((voice_num >> 1) * 0x200) | CWA, 0);
-            continue;
-         }
-
-         /* A voice whose envelope has fully released contributes zero
-          * to every accumulator, so the decoder, the interpolation
-          * FIR, the envelope and the sweeps can be skipped wholesale -
-          * BUT only when skipping it produces no observable side effect.
-          *
-          * A released voice that is still decoding a *looping* sample
-          * keeps reaching loop-end blocks, and each one re-asserts this
-          * voice's ENDX/block-end status bit (SPU_RunSample, BlockEnd |=
-          * 1 << voice).  Games poll ENDX to tell when a (possibly silent)
-          * streaming/looping voice has wrapped, to sequence the next
-          * chunk - e.g. "Shockwave Assault" hangs its in-game FMV /
-          * level-load forever waiting on an ENDX that never comes if the
-          * looping voice is skipped, with the last buffer looping as a
-          * loud locked tone (issue #965).  So require the voice to be
-          * non-looping (DecodeFlags bit1 clear): such a voice already
-          * consumed its single end block and will not assert ENDX again,
-          * making the skip truly inert.
-          *
-          * The skip is also disabled while the SPU IRQ is enabled,
-          * because the decoder's address walk must keep testing against
-          * the IRQ address. */
-         if (voice->ADSR.EnvLevel == 0 &&
-             voice->ADSR.Phase == ADSR_RELEASE &&
-             psx_spu_silent_voice_opt &&
-             !(voice->DecodeFlags & 0x2) &&
-             !voice->DecodePlayDelay &&
-             !(control & 0x40) &&
-             !(key_on & (1U << voice_num)) &&
-             !(noise & (1 << voice_num)))
-         {
-            voice->PreLRSample = 0;
-            SilentVoices |= 1U << voice_num;
-            if(voice_num == 1 || voice_num == 3)
-               SPU_WriteSPURAM(0x400 | ((voice_num >> 1) * 0x200) | CWA, 0);
-            continue;
-         }
-
-         SilentVoices &= ~(1U << voice_num);
-         voice->PreLRSample = 0;
-
-
-         if(voice->DecodePlayDelay)
-         {
-            voice->IgnoreSampLA = false;
-         }
-
-         /* Decode new samples if necessary. */
-         if(voice->DecodeAvail < 11 || (control & 0x40))
-            SPU_RunDecoder(voice, control);
-
-
-         if(noise & (1 << voice_num))
-            voice_pvs = (int16_t)LFSR;
-         else
-         {
-            const int si = voice->DecodeReadPos;
-            const int pi = ((voice->CurPhase & 0xFFF) >> 4);
-
-            voice_pvs = ((voice->DecodeBuffer[(si + 0) & 0x1F] * FIR_Table[pi][0]) +
-                  (voice->DecodeBuffer[(si + 1) & 0x1F] * FIR_Table[pi][1]) +
-                  (voice->DecodeBuffer[(si + 2) & 0x1F] * FIR_Table[pi][2]) +   
-                  (voice->DecodeBuffer[(si + 3) & 0x1F] * FIR_Table[pi][3])) >> 15;
-         }
-
-         voice_pvs = (voice_pvs * (int16_t)voice->ADSR.EnvLevel) >> 15;
-         voice->PreLRSample = voice_pvs;
-
-         if(voice_num == 1 || voice_num == 3)
-         {
-            int index = voice_num >> 1;
-
-            SPU_WriteSPURAM(0x400 | (index * 0x200) | CWA, voice_pvs);
-         }
-
-
-         l = (voice_pvs * SPU_Sweep_ReadVolume(&voice->Sweep[0])) >> 15;
-         r = (voice_pvs * SPU_Sweep_ReadVolume(&voice->Sweep[1])) >> 15;
-
-         accum[0] += l;
-         accum[1] += r;
-
-         if(reverb_on & (1 << voice_num))
-         {
-            accum_fv[0] += l;
-            accum_fv[1] += r;
-         }
-
-         /* Run sweep */
-         for(lr = 0; lr < 2; lr++)
-         {
-            if((voice->Sweep[lr].Control & 0x8000))
-               SPU_Sweep_Clock(&voice->Sweep[lr]);
-            else
-               voice->Sweep[lr].Current = (voice->Sweep[lr].Control & 0x7FFF) << 1;
-         }
-
-         /* Increment stuff */
-         if(!voice->DecodePlayDelay)
-         {
-            unsigned phase_inc;
-
-            /* Run enveloping */
-            SPU_RunEnvelope(voice, voice_num);
-
-            if(PhaseModCache & (1 << voice_num))
-            {
-               /* This old formula: phase_inc = (voice->Pitch * ((voice - 1)->PreLRSample + 0x8000)) >> 15;
-                * is incorrect, as it does not handle carrier pitches >= 0x8000 properly. */
-               phase_inc = voice->Pitch + (((int16_t)voice->Pitch * ((voice - 1)->PreLRSample)) >> 15);
-            }
-            else
-               phase_inc = voice->Pitch;
-
-            if(phase_inc > 0x3FFF)
-               phase_inc = 0x3FFF;
-
-            {
-               const uint32_t tmp_phase = voice->CurPhase + phase_inc;
-               const unsigned used = tmp_phase >> 12;
-
-               voice->CurPhase = tmp_phase & 0xFFF;
-               voice->DecodeAvail -= used;
-               voice->DecodeReadPos = (voice->DecodeReadPos + used) & 0x1F;
-            }
-         }
-         else
-            voice->DecodePlayDelay--;
-
-         if(key_off & (1U << voice_num))
-         {
-            if(voice->ADSR.Phase != ADSR_RELEASE)
-            {
-               /* TODO/FIXME:
-                *  To fix all the missing notes in "Dragon Ball GT: Final Bout" music, !voice->DecodePlayDelay instead of
-                *  voice->DecodePlayDelay < 3 is necessary, but that would cause the length of time for which the voice off is
-                *  effectively ignored to be too long by about half a sample(rough test measurement).  That, combined with current
-                *  CPU and DMA emulation timing inaccuracies(execution generally too fast), creates a significant risk of regressions
-                *  in other games, so be very conservative for now.
-                *
-                *  Also, voice on should be ignored during the delay as well, but comprehensive tests are needed before implementing that
-                *  due to some effects that appear to occur repeatedly during the delay on a PS1 but are currently only emulated as
-                *  performed when the voice on is processed(e.g. curaddr = startaddr).
-                * */
-               if(voice->DecodePlayDelay < 3)
-               {
-                  SPU_ReleaseEnvelope(voice);
-               }
-            }
-         }
-
-         if(key_on & (1U << voice_num))
-         {
-            SPU_ResetEnvelope(voice);
-
-            voice->DecodeFlags = 0;
-            voice->DecodeWritePos = 0;
-            voice->DecodeReadPos = 0;
-            voice->DecodeAvail = 0;
-            voice->DecodePlayDelay = 4;
-
-            BlockEnd &= ~(1 << voice_num);
-
-            /* Weight/filter previous value initialization: */
-            voice->DecodeM2 = 0;
-            voice->DecodeM1 = 0;
-
-            voice->CurPhase = 0;
-            voice->CurAddr = voice->StartAddr & ~0x7;
-            voice->IgnoreSampLA = false;
-         }
-
-         if(!(control & 0x8000))
-         {
-            voice->ADSR.Phase = ADSR_RELEASE;
-            voice->ADSR.EnvLevel = 0;
-         }
+         SPU_RunSample();
+         n = 1;
       }
-
-      VoiceOff = 0;
-      VoiceOn = 0; 
-
-      /* "Mute" control doesn't seem to affect CD audio(though CD audio reverb wasn't tested...)
-       * TODO: If we add sub-sample timing accuracy, see if it's checked for every channel at different times, or just once. */
-      if(!(SPUControl & 0x4000))
-      {
-         accum[0] = 0;
-         accum[1] = 0;
-         accum_fv[0] = 0;
-         accum_fv[1] = 0;
-      }
-
-      /* Get CD-DA. CDC_GetCDAudioSample wraps the AudioBuffer
-       * position/freq probe and the GetCDAudio() call; both
-       * channels are guaranteed written, with values clamped to
-       * -32768..32767 (the historical contract from
-       * PS_CDC::GetCDAudio). */
-      {
-         int32_t cda_raw[2];
-         int32_t cdav[2];
-         unsigned i;
-
-         CDC_GetCDAudioSample(cda_raw);
-
-         SPU_WriteSPURAM(CWA | 0x000, cda_raw[0]);
-         SPU_WriteSPURAM(CWA | 0x200, cda_raw[1]);
-
-         for(i = 0; i < 2; i++)
-            cdav[i] = (cda_raw[i] * CDVol[i]) >> 15;
-
-         if(SPUControl & 0x0001)
-         {
-            accum[0] += cdav[0];
-            accum[1] += cdav[1];
-
-            if(SPUControl & 0x0004)	/* TODO: Test this bit(and see if it is really dependent on bit0) */
-            {
-               accum_fv[0] += cdav[0];
-               accum_fv[1] += cdav[1];
-            }
-         }
-      }
-
-      CWA = (CWA + 1) & 0x1FF;
-
-      SPU_RunNoise();
-
-      /* Saturate accum_fv (the reverb-input accumulator) to
-       * signed 16-bit before feeding it to the reverb block. PS1
-       * silicon clamps at this stage because the reverb engine
-       * works on int16 samples internally. */
-      if      (accum_fv[0] < -32768) accum_fv[0] = -32768;
-      else if (accum_fv[0] >  32767) accum_fv[0] =  32767;
-      if      (accum_fv[1] < -32768) accum_fv[1] = -32768;
-      else if (accum_fv[1] >  32767) accum_fv[1] =  32767;
-
-      SPU_RunReverb(accum_fv, reverb);
-
-      /* Final per-sample mix:
-       *   1. Add reverb contribution scaled by ReverbVol.
-       *   2. Saturate the dry+wet accumulator to signed 16-bit.
-       *   3. Apply the global volume sweep, saturating the
-       *      result again to signed 16-bit (this is the "final
-       *      output sample" before the resampler-headroom 75%
-       *      attenuation).
-       *   4. Write the attenuated sample directly to
-       *      IntermediateBuffer.
-       *
-       * The historical `int32 output[2]` scratch lived between
-       * steps 3 and 4; folding the post-volume-sweep value
-       * straight into the IntermediateBuffer expression
-       * eliminates that round-trip. The IntermediateBufferPos
-       * overflow guard now covers the volume-sweep step too -
-       * previously only the buffer write was guarded and the
-       * sweep + clamp ran every sample even when the result was
-       * about to be discarded. SPU_Sweep_ReadVolume is pure
-       * (returns sweep->Current), so skipping it on the buffer-
-       * full path is behaviour-preserving. */
-      for (lr = 0; lr < 2; lr++)
-      {
-         accum[lr] += ((reverb[lr] * ReverbVol[lr]) >> 15);
-         /* Saturate post-reverb mix to signed 16-bit. */
-         if      (accum[lr] < -32768) accum[lr] = -32768;
-         else if (accum[lr] >  32767) accum[lr] =  32767;
-      }
-
-      if (IntermediateBufferPos < 4096) /* Overflow might occur in some debugger use cases. */
-      {
-         for (lr = 0; lr < 2; lr++)
-         {
-            int32_t out = (accum[lr] * SPU_Sweep_ReadVolume(&GlobalSweep[lr])) >> 15;
-            /* Saturate final output sample to signed 16-bit. */
-            if      (out < -32768) out = -32768;
-            else if (out >  32767) out =  32767;
-            /* 75% attenuation for resampling headroom. */
-            IntermediateBuffer[IntermediateBufferPos][lr] = (out * 3 + 2) >> 2;
-         }
-
-         IntermediateBufferPos++;
-      }
-
-      sample_clocks--;
-
-      /* Clock global sweep */
-      for(lr = 0; lr < 2; lr++)
-      {
-         if((GlobalSweep[lr].Control & 0x8000))
-            SPU_Sweep_Clock(&GlobalSweep[lr]);
-         else
-            GlobalSweep[lr].Current = (GlobalSweep[lr].Control & 0x7FFF) << 1;
-      }
+      else
+         SPU_RunRow(n, silent);
+      sample_clocks -= n;
    }
+   if(sample_clocks > 0)
+      SPU_RunSample();
 
    return clock_divider;
 }

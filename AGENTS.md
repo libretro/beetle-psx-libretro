@@ -426,6 +426,9 @@ options only while a disc that has patches is loaded.
 - `sh tools/lightrec/wait.sh` - a loop that only waits ends at the very
   turn it would have, though compiled code passes most of its turns; the
   sums are pinned. Needs a built core.
+- `sh tools/spu_rows/run.sh [core] [first seed] [seeds]` - random use of
+  the SPU sounds the same with its samples run some at a time and voice by
+  voice as with each run when it is due. Needs a built core.
 - `sh tools/lightrec/giveup.sh` - lightrec gives up in the middle of a
   frame, and the interpreter ends it. Needs a built core.
 - `sh tools/pgxp_color/run.sh` - PGXP colour transport, GTE projection

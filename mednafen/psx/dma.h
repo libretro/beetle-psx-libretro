@@ -45,6 +45,8 @@ bool DMA_VirtualRow(const int32_t event_time);
 void DMA_VirtualRun(const int32_t last);
 
 /* The game's GPU channel has a transfer started or a block in flight */
+/* The SPU's channel is started */
+bool DMA_SPUStarted(void);
 bool DMA_GPUBusy(void);
 void DMA_WakeGPUStall(void);
 /* Free code can run (a disc that has patches: cpu.h) or cannot: the
