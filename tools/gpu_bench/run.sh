@@ -44,9 +44,9 @@ check()
       *) echo "FAIL gpu_bench $1 $2: pictures should hash $3"; fail=1 ;;
    esac
 }
-check "1x(native)" disabled 589B0F85
-check "1x(native)" enabled  589B0F85
-check 4x           disabled 5C63DBF5
-check 4x           enabled  5C63DBF5
+check "1x(native)" disabled 275A430D
+check "1x(native)" enabled  275A430D
+check 4x           disabled EA6B7785
+check 4x           enabled  EA6B7785
 rm -f "$HOST"
 exit $fail

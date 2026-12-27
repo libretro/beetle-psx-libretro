@@ -675,280 +675,6 @@ GPU_SPAN_INLINE int DrawSpanVec_NT(PS_GPU *gpu, uint16_t *row, unsigned dither_y
 }
 #endif /* SSE2 || NEON */
 
-#if defined(__SSE2__) || defined(GPU_HAVE_NEON)
-/*
- * Vectorised inner loop for the *textured*, affine (not perspective-
- * corrected) span, at every upscale factor.  Returns the pixels consumed;
- * the macro's scalar loop finishes the rest, or runs the whole span when
- * this returns 0.
- *
- * Texels are fetched one at a time, in pixel order, through GetTexel, so
- * the emulated texture cache and its DrawTimeAvail charges see exactly
- * the scalar sequence.  Eight fetched texels are then modulated, dithered,
- * blended, mask-tested and written in place in the VRAM row:
- *   - modulation: ((texel channel * colour) >> 4 + dither) >> 3, clamped
- *     to 0..31, which is what DitherLUT[y][v][x] tabulates (with the
- *     dither offset 0 when dithering is off: DitherLUT[2][v][3]);
- *   - transparent texels (0x0000) are not written;
- *   - blending applies only where the shaded pixel has bit 15 set, as
- *     PlotPixel's `fore_pix & 0x8000` test, with the same packed
- *     formulas DrawSpanVec_NT uses for its always-0x8000 pixels;
- *   - the source mask bit is kept and MaskSetOR is ORed in.
- *
- * The scalar loop writes pixel i before it fetches texel i + 1; fetching
- * a block first is the same only when no fetch can read a pixel this span
- * writes.  A span whose destination row and columns can fall inside the
- * texture window's VRAM rectangle therefore goes to the scalar loop.
- *
- * GOURAUD_LIT/TM_LIT/MO_LIT/DITHER_ON/BM_VAL/ME_LIT are literal ints from
- * the macro, so this specialises per call site.
- */
-GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row, unsigned native_y,
-      unsigned dither_y, int32_t x, int32_t w,
-      const i_group *igp, const i_deltas *idl,
-      const int GOURAUD_LIT, const int TM_LIT, const int MO_LIT,
-      const int DITHER_ON, const int BM_VAL, const int ME_LIT,
-      const int TRACK)
-{
-   const uint16_t mso  = gpu->MaskSetOR;
-   uint32_t cu         = igp->u;
-   uint32_t cv         = igp->v;
-   uint32_t cr         = igp->r;
-   uint32_t cg         = igp->g;
-   uint32_t cb         = igp->b;
-   const uint32_t du   = idl->du_dx;
-   const uint32_t dv   = idl->dv_dx;
-   const uint32_t dr   = GOURAUD_LIT ? idl->dr_dx : 0;
-   const uint32_t dg   = GOURAUD_LIT ? idl->dg_dx : 0;
-   const uint32_t db   = GOURAUD_LIT ? idl->db_dx : 0;
-   const int8_t  *dither_row = dither_table[dither_y];
-   int32_t        done = 0;
-   uint16_t       tex[8];
-   int16_t        doff[8];
-   uint16_t       cr8[8], cg8[8], cb8[8];
-   int            l;
-
-   if (w < 8)
-      return 0;
-
-   /* Texture window rectangle in native VRAM halfwords: rows
-    * TWY_ADD .. TWY_ADD + 255, columns (TWX_ADD .. TWX_ADD + 255) >> (2 - MO)
-    * wrapped at 1024.  Conservative: the window masks are ignored. */
-   {
-      const uint32_t nrow  = native_y & 511;
-      const uint32_t ty0   = gpu->SUCV.TWY_ADD;
-      if (nrow - ty0 <= 255)
-      {
-         /* whole 4-halfword cache lines: a miss fills from fbtex_x & ~3 */
-         const uint32_t tx0 = ((gpu->SUCV.TWX_ADD >> (2 - MO_LIT)) & ~3u) & 1023;
-         const uint32_t tw  = (256u >> (2 - MO_LIT)) + 8;
-         const uint32_t dx0 = gpu_span_native_coord(gpu, x);
-         const uint32_t dx1 = gpu_span_native_coord(gpu, x + w - 1);
-         /* dx0 <= dx1 < 1024: the span never wraps.  The window may. */
-         if (((dx0 - tx0) & 1023) < tw || ((tx0 - dx0) & 1023) <= dx1 - dx0)
-            return 0;
-      }
-   }
-
-   for (; done + 8 <= w; done += 8)
-   {
-      const int32_t bx = x + done;
-      for (l = 0; l < 8; l++)
-      {
-         int32_t tex_u = (int32_t)(cu >> (COORD_FBS + COORD_POST_PADDING));
-         int32_t tex_v = (int32_t)(cv >> (COORD_FBS + COORD_POST_PADDING));
-#ifdef GPU_HAVE_THREAD
-         if (TRACK)
-         {
-            if (MO_LIT == 0)
-               tex[l] = GetTexel_TM0_tk(gpu, tex_u, tex_v);
-            else if (MO_LIT == 1)
-               tex[l] = GetTexel_TM1_tk(gpu, tex_u, tex_v);
-            else
-               tex[l] = GetTexel_TM2_tk(gpu, tex_u, tex_v);
-         }
-         else
-#endif
-         if (MO_LIT == 0)
-            tex[l] = GetTexel_TM0(gpu, tex_u, tex_v);
-         else if (MO_LIT == 1)
-            tex[l] = GetTexel_TM1(gpu, tex_u, tex_v);
-         else
-            tex[l] = GetTexel_TM2(gpu, tex_u, tex_v);
-         cu += du;
-         cv += dv;
-         if (TM_LIT)
-         {
-            cr8[l] = (uint16_t)((cr + dr * (uint32_t)l) >> (COORD_FBS + COORD_POST_PADDING));
-            cg8[l] = (uint16_t)((cg + dg * (uint32_t)l) >> (COORD_FBS + COORD_POST_PADDING));
-            cb8[l] = (uint16_t)((cb + db * (uint32_t)l) >> (COORD_FBS + COORD_POST_PADDING));
-            doff[l] = DITHER_ON ? dither_row[gpu_dither_columns[bx + l]] : 0;
-         }
-      }
-#if defined(__SSE2__)
-      {
-         const __m128i v8000 = _mm_set1_epi16((short)0x8000);
-         const __m128i zero  = _mm_setzero_si128();
-         __m128i t   = _mm_loadu_si128((const __m128i*)tex);
-         __m128i bg  = _mm_loadu_si128((const __m128i*)&row[bx]);
-         __m128i pix = t;
-         __m128i wr  = _mm_andnot_si128(_mm_cmpeq_epi16(t, zero), _mm_set1_epi16(-1));
-         if (TM_LIT)
-         {
-            const __m128i m1F = _mm_set1_epi16(0x1F);
-            const __m128i d   = _mm_loadu_si128((const __m128i*)doff);
-            __m128i ir = _mm_srli_epi16(_mm_mullo_epi16(_mm_and_si128(t, m1F),
-                     _mm_loadu_si128((const __m128i*)cr8)), 4);
-            __m128i ig = _mm_srli_epi16(_mm_mullo_epi16(_mm_and_si128(_mm_srli_epi16(t, 5), m1F),
-                     _mm_loadu_si128((const __m128i*)cg8)), 4);
-            __m128i ib = _mm_srli_epi16(_mm_mullo_epi16(_mm_and_si128(_mm_srli_epi16(t, 10), m1F),
-                     _mm_loadu_si128((const __m128i*)cb8)), 4);
-            ir = _mm_min_epi16(_mm_max_epi16(_mm_srai_epi16(_mm_add_epi16(ir, d), 3), zero), m1F);
-            ig = _mm_min_epi16(_mm_max_epi16(_mm_srai_epi16(_mm_add_epi16(ig, d), 3), zero), m1F);
-            ib = _mm_min_epi16(_mm_max_epi16(_mm_srai_epi16(_mm_add_epi16(ib, d), 3), zero), m1F);
-            pix = _mm_or_si128(_mm_and_si128(t, v8000),
-                  _mm_or_si128(ir, _mm_or_si128(_mm_slli_epi16(ig, 5), _mm_slli_epi16(ib, 10))));
-         }
-         if (BM_VAL >= 0)
-         {
-            __m128i bl;
-            if (BM_VAL == BLEND_MODE_AVERAGE)
-            {
-               __m128i bgo = _mm_or_si128(bg, v8000);
-               /* carry-free per-channel average, as in DrawSpanVec_NT; bit 15
-                * comes out as pix & bgo, set for a semi-transparent pixel */
-               __m128i hx  = _mm_srli_epi16(_mm_and_si128(_mm_xor_si128(pix, bgo), _mm_set1_epi16(0x7BDE)), 1);
-               bl = _mm_add_epi16(_mm_and_si128(pix, bgo), hx);
-            }
-            else if (BM_VAL == BLEND_MODE_ADD || BM_VAL == BLEND_MODE_ADD_FOURTH)
-            {
-               __m128i b2  = _mm_andnot_si128(v8000, bg);
-               __m128i fp  = (BM_VAL == BLEND_MODE_ADD) ? pix
-                  : _mm_or_si128(_mm_and_si128(_mm_srli_epi16(pix, 2), _mm_set1_epi16(0x1CE7)), v8000);
-               __m128i sum = _mm_add_epi16(fp, b2);
-               __m128i car = _mm_and_si128(_mm_sub_epi16(sum, _mm_and_si128(_mm_xor_si128(fp, b2),
-                           _mm_set1_epi16((short)0x8421))), _mm_set1_epi16((short)0x8420));
-               bl = _mm_or_si128(_mm_sub_epi16(sum, car), _mm_sub_epi16(car, _mm_srli_epi16(car, 5)));
-            }
-            else
-            {
-               /* 32-bit lanes for the 0x108420 borrow chain, both halves,
-                * truncated back to 16 bits with the packus bias trick. */
-               const __m128i m84 = _mm_set1_epi32(0x108420), m80 = _mm_set1_epi32(0x8000);
-               const __m128i mFF = _mm_set1_epi32(0xFFFF);
-               __m128i res[2];
-               int h;
-               for (h = 0; h < 2; h++)
-               {
-                  __m128i fp32 = h ? _mm_unpackhi_epi16(pix, zero) : _mm_unpacklo_epi16(pix, zero);
-                  __m128i bg32 = h ? _mm_unpackhi_epi16(bg, zero)  : _mm_unpacklo_epi16(bg, zero);
-                  __m128i bgo  = _mm_or_si128(bg32, m80);
-                  __m128i fpc  = _mm_andnot_si128(m80, fp32);
-                  __m128i diff = _mm_add_epi32(_mm_sub_epi32(bgo, fpc), m84);
-                  __m128i xr   = _mm_and_si128(_mm_xor_si128(bgo, fpc), m84);
-                  __m128i bor  = _mm_and_si128(_mm_sub_epi32(diff, xr), m84);
-                  res[h] = _mm_and_si128(_mm_and_si128(_mm_sub_epi32(diff, bor),
-                           _mm_sub_epi32(bor, _mm_srli_epi32(bor, 5))), mFF);
-                  res[h] = _mm_sub_epi32(res[h], m80);
-               }
-               bl = _mm_add_epi16(_mm_packs_epi32(res[0], res[1]), v8000);
-            }
-            /* blend where the shaded pixel carries the semi-transparency bit */
-            {
-               __m128i semi = _mm_srai_epi16(pix, 15);
-               pix = _mm_or_si128(_mm_and_si128(semi, bl), _mm_andnot_si128(semi, pix));
-            }
-         }
-         pix = _mm_or_si128(pix, _mm_set1_epi16((short)mso));
-         if (ME_LIT)
-            wr = _mm_andnot_si128(_mm_srai_epi16(bg, 15), wr);
-         _mm_storeu_si128((__m128i*)&row[bx],
-               _mm_or_si128(_mm_and_si128(wr, pix), _mm_andnot_si128(wr, bg)));
-      }
-#else /* GPU_HAVE_NEON */
-      {
-         const uint16x8_t v8000 = vdupq_n_u16(0x8000);
-         uint16x8_t t   = vld1q_u16(tex);
-         uint16x8_t bg  = vld1q_u16(&row[bx]);
-         uint16x8_t pix = t;
-         uint16x8_t wr  = vtstq_u16(t, t); /* 0xFFFF where the texel is non-zero */
-         if (TM_LIT)
-         {
-            const uint16x8_t m1F = vdupq_n_u16(0x1F);
-            const int16x8_t  z   = vdupq_n_s16(0), s1F = vdupq_n_s16(0x1F);
-            const int16x8_t  d   = vld1q_s16(doff);
-            uint16x8_t ir = vshrq_n_u16(vmulq_u16(vandq_u16(t, m1F), vld1q_u16(cr8)), 4);
-            uint16x8_t ig = vshrq_n_u16(vmulq_u16(vandq_u16(vshrq_n_u16(t, 5), m1F), vld1q_u16(cg8)), 4);
-            uint16x8_t ib = vshrq_n_u16(vmulq_u16(vandq_u16(vshrq_n_u16(t, 10), m1F), vld1q_u16(cb8)), 4);
-            ir = vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(vshrq_n_s16(vaddq_s16(vreinterpretq_s16_u16(ir), d), 3), z), s1F));
-            ig = vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(vshrq_n_s16(vaddq_s16(vreinterpretq_s16_u16(ig), d), 3), z), s1F));
-            ib = vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(vshrq_n_s16(vaddq_s16(vreinterpretq_s16_u16(ib), d), 3), z), s1F));
-            pix = vorrq_u16(vandq_u16(t, v8000),
-                  vorrq_u16(ir, vorrq_u16(vshlq_n_u16(ig, 5), vshlq_n_u16(ib, 10))));
-         }
-         if (BM_VAL >= 0)
-         {
-            uint16x8_t bl;
-            if (BM_VAL == BLEND_MODE_AVERAGE)
-            {
-               uint16x8_t bgo = vorrq_u16(bg, v8000);
-               /* carry-free per-channel average: see the SSE2 arm */
-               uint16x8_t hx  = vshrq_n_u16(vandq_u16(veorq_u16(pix, bgo), vdupq_n_u16(0x7BDE)), 1);
-               bl = vaddq_u16(vandq_u16(pix, bgo), hx);
-            }
-            else if (BM_VAL == BLEND_MODE_ADD || BM_VAL == BLEND_MODE_ADD_FOURTH)
-            {
-               uint16x8_t b2  = vbicq_u16(bg, v8000);
-               uint16x8_t fp  = (BM_VAL == BLEND_MODE_ADD) ? pix
-                  : vorrq_u16(vandq_u16(vshrq_n_u16(pix, 2), vdupq_n_u16(0x1CE7)), v8000);
-               uint16x8_t sum = vaddq_u16(fp, b2);
-               uint16x8_t car = vandq_u16(vsubq_u16(sum, vandq_u16(veorq_u16(fp, b2), vdupq_n_u16(0x8421))), vdupq_n_u16(0x8420));
-               bl = vorrq_u16(vsubq_u16(sum, car), vsubq_u16(car, vshrq_n_u16(car, 5)));
-            }
-            else
-            {
-               const uint32x4_t m84 = vdupq_n_u32(0x108420), m80 = vdupq_n_u32(0x8000);
-               uint16x4_t res[2];
-               int h;
-               for (h = 0; h < 2; h++)
-               {
-                  uint32x4_t fp32 = vmovl_u16(h ? vget_high_u16(pix) : vget_low_u16(pix));
-                  uint32x4_t bg32 = vmovl_u16(h ? vget_high_u16(bg)  : vget_low_u16(bg));
-                  uint32x4_t bgo  = vorrq_u32(bg32, m80);
-                  uint32x4_t fpc  = vbicq_u32(fp32, m80);
-                  uint32x4_t diff = vaddq_u32(vsubq_u32(bgo, fpc), m84);
-                  uint32x4_t xr   = vandq_u32(veorq_u32(bgo, fpc), m84);
-                  uint32x4_t bor  = vandq_u32(vsubq_u32(diff, xr), m84);
-                  res[h] = vmovn_u32(vandq_u32(vsubq_u32(diff, bor), vsubq_u32(bor, vshrq_n_u32(bor, 5))));
-               }
-               bl = vcombine_u16(res[0], res[1]);
-            }
-            pix = vbslq_u16(vcgeq_u16(pix, v8000), bl, pix);
-         }
-         pix = vorrq_u16(pix, vdupq_n_u16(mso));
-         if (ME_LIT)
-            wr = vbicq_u16(wr, vcgeq_u16(bg, v8000));
-         vst1q_u16(&row[bx], vbslq_u16(wr, pix, bg));
-      }
-#endif
-      cr += dr * 8u;
-      cg += dg * 8u;
-      cb += db * 8u;
-   }
-   return done;
-}
-#else /* SSE2 || NEON */
-GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row, unsigned native_y,
-      unsigned dither_y, int32_t x, int32_t w,
-      const i_group *igp, const i_deltas *idl,
-      const int GOURAUD_LIT, const int TM_LIT, const int MO_LIT,
-      const int DITHER_ON, const int BM_VAL, const int ME_LIT,
-      const int TRACK)
-{
-   return 0;
-}
-#endif /* SSE2 || NEON */
-
 /* The vectorised UV recovery needs a true IEEE single-precision divide so the
  * recovered coordinates are bit-identical to the scalar 1.0f / inv_w.  SSE2 has
  * _mm_div_ps and AArch64 NEON has vdivq_f32; 32-bit ARMv7 NEON has no vector
@@ -1090,6 +816,595 @@ static INLINE void PCT_UVBatch(int n, float bias,
    }
    *p_inv_w = inv_w; *p_u_over_w = u_over_w; *p_v_over_w = v_over_w;
 }
+
+/* The coordinates of a span's next n pixels, eight at most */
+#if defined(_MSC_VER)
+static __declspec(noinline) void
+#elif defined(__GNUC__)
+static __attribute__((noinline)) void
+#else
+static void
+#endif
+gpu_pct_next(i_group *ig, const i_deltas *idl, int n, int32_t *u, int32_t *v)
+{
+   PCT_UVBatch(n, idl->pct_bias, &ig->pct_inv_w, &ig->pct_u_over_w,
+         &ig->pct_v_over_w, idl->d_inv_w_dx, idl->d_u_over_w_dx,
+         idl->d_v_over_w_dx, idl->min_u, idl->max_u,
+         idl->min_v, idl->max_v, u, v);
+}
+
+#if defined(__SSE2__) || defined(GPU_HAVE_NEON)
+/*
+ * The texels of up to eight pixels of an affine span, 0 for the lanes past
+ * n: what GetTexel gives for each in pixel order, with its cache fills and
+ * their DrawTimeAvail charges. The coordinates of all eight are made at
+ * once, and the line and entry of the texel before stay in registers.
+ */
+typedef struct
+{
+#if defined(__SSE2__)
+   __m128i u0, u1, v0, v1, du8, dv8;
+   __m128i x_and, x_add, y_and, y_add;
+#else
+   uint32x4_t u0, u1, v0, v1, du8, dv8;
+   uint32x4_t x_and, x_add, y_and, y_add;
+#endif
+   /* The next eight's own coordinates, for the perspective-correct ones: a
+    * u of -1 has the affine ones above. NULL for an affine span */
+   const int32_t *pct_u, *pct_v;
+} gpu_texel_walk;
+
+#if defined(__SSE2__)
+/* base, base + d, base + 2d, base + 3d; and the four after */
+#define GPU_LANES(lo, hi, base, d) \
+   do { \
+      const __m128i d1_ = _mm_set1_epi32((int)(d)); \
+      const __m128i d2_ = _mm_slli_epi32(d1_, 1); \
+      (lo) = _mm_add_epi32(_mm_set1_epi32((int)(base)), \
+            _mm_add_epi32(_mm_slli_epi64(d1_, 32), \
+               _mm_slli_si128(d2_, 8))); \
+      (hi) = _mm_add_epi32((lo), _mm_slli_epi32(d1_, 2)); \
+   } while (0)
+#else
+#define GPU_LANES(lo, hi, base, d) \
+   do { \
+      static const uint32_t k_[4] = { 0, 1, 2, 3 }; \
+      (lo) = vmlaq_n_u32(vdupq_n_u32(base), vld1q_u32(k_), (d)); \
+      (hi) = vaddq_u32((lo), vdupq_n_u32((d) * 4u)); \
+   } while (0)
+#endif
+
+GPU_SPAN_INLINE void gpu_texel_walk_start(const PS_GPU *gpu, gpu_texel_walk *t,
+      const i_group *ig, const i_deltas *idl)
+{
+   GPU_LANES(t->u0, t->u1, ig->u, idl->du_dx);
+   GPU_LANES(t->v0, t->v1, ig->v, idl->dv_dx);
+   t->pct_u = NULL;
+   t->pct_v = NULL;
+#if defined(__SSE2__)
+   t->du8   = _mm_set1_epi32((int)(idl->du_dx * 8u));
+   t->dv8   = _mm_set1_epi32((int)(idl->dv_dx * 8u));
+   t->x_and = _mm_set1_epi32((int)gpu->SUCV.TWX_AND);
+   t->x_add = _mm_set1_epi32((int)gpu->SUCV.TWX_ADD);
+   t->y_and = _mm_set1_epi32((int)gpu->SUCV.TWY_AND);
+   t->y_add = _mm_set1_epi32((int)gpu->SUCV.TWY_ADD);
+#else
+   t->du8   = vdupq_n_u32(idl->du_dx * 8u);
+   t->dv8   = vdupq_n_u32(idl->dv_dx * 8u);
+   t->x_and = vdupq_n_u32(gpu->SUCV.TWX_AND);
+   t->x_add = vdupq_n_u32(gpu->SUCV.TWX_ADD);
+   t->y_and = vdupq_n_u32(gpu->SUCV.TWY_AND);
+   t->y_add = vdupq_n_u32(gpu->SUCV.TWY_ADD);
+#endif
+}
+
+#if defined(__SSE2__)
+typedef __m128i gpu_texels;
+#else
+typedef uint16x8_t gpu_texels;
+#endif
+
+/* A register's worth of texels is put together in two general ones where
+ * those have 64 bits, not in memory: a load of what eight stores wrote
+ * waits for all of them */
+#if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
+#define GPU_TEXELS_IN_REGS
+#endif
+
+GPU_SPAN_INLINE gpu_texels gpu_texel_walk_run(PS_GPU *gpu, gpu_texel_walk *t,
+      const int n, const int MO_LIT, const int TRACK)
+{
+   uint32_t gro[8], ext[8];
+   const PS_GPU_TexCache_t *c = (const PS_GPU_TexCache_t*)gpu->last_tex_c;
+   uint32_t line        = c ? gpu->last_tex_line : ~0u;
+   int      l;
+#ifdef GPU_TEXELS_IN_REGS
+   uint64_t half[2];
+   uint64_t acc = 0;
+   half[0]      = 0;
+   half[1]      = 0;
+#else
+   uint16_t tex[8];
+   for (l = 0; l < 8; l++)
+      tex[l] = 0;
+#endif
+
+#if defined(__SSE2__)
+   {
+      const __m128i m10 = _mm_set1_epi32(1023);
+      __m128i u0 = _mm_srli_epi32(t->u0, 24), u1 = _mm_srli_epi32(t->u1, 24);
+      __m128i v0 = _mm_srli_epi32(t->v0, 24), v1 = _mm_srli_epi32(t->v1, 24);
+      __m128i x0, x1, y0, y1;
+      if (t->pct_u)
+      {
+         const __m128i pu0 = _mm_loadu_si128((const __m128i*)&t->pct_u[0]);
+         const __m128i pu1 = _mm_loadu_si128((const __m128i*)&t->pct_u[4]);
+         const __m128i pv0 = _mm_loadu_si128((const __m128i*)&t->pct_v[0]);
+         const __m128i pv1 = _mm_loadu_si128((const __m128i*)&t->pct_v[4]);
+         const __m128i a0  = _mm_srai_epi32(pu0, 31), a1 = _mm_srai_epi32(pu1, 31);
+         u0 = _mm_or_si128(_mm_and_si128(a0, u0), _mm_andnot_si128(a0, pu0));
+         u1 = _mm_or_si128(_mm_and_si128(a1, u1), _mm_andnot_si128(a1, pu1));
+         v0 = _mm_or_si128(_mm_and_si128(a0, v0), _mm_andnot_si128(a0, pv0));
+         v1 = _mm_or_si128(_mm_and_si128(a1, v1), _mm_andnot_si128(a1, pv1));
+      }
+      x0 = _mm_add_epi32(_mm_and_si128(u0, t->x_and), t->x_add);
+      x1 = _mm_add_epi32(_mm_and_si128(u1, t->x_and), t->x_add);
+      y0 = _mm_add_epi32(_mm_and_si128(v0, t->y_and), t->y_add);
+      y1 = _mm_add_epi32(_mm_and_si128(v1, t->y_and), t->y_add);
+      _mm_storeu_si128((__m128i*)&ext[0], x0);
+      _mm_storeu_si128((__m128i*)&ext[4], x1);
+      _mm_storeu_si128((__m128i*)&gro[0], _mm_add_epi32(_mm_slli_epi32(y0, 10),
+               _mm_and_si128(_mm_srli_epi32(x0, 2 - MO_LIT), m10)));
+      _mm_storeu_si128((__m128i*)&gro[4], _mm_add_epi32(_mm_slli_epi32(y1, 10),
+               _mm_and_si128(_mm_srli_epi32(x1, 2 - MO_LIT), m10)));
+      t->u0 = _mm_add_epi32(t->u0, t->du8);
+      t->u1 = _mm_add_epi32(t->u1, t->du8);
+      t->v0 = _mm_add_epi32(t->v0, t->dv8);
+      t->v1 = _mm_add_epi32(t->v1, t->dv8);
+   }
+#else
+   {
+      const uint32x4_t m10 = vdupq_n_u32(1023);
+      const int32x4_t  sh  = vdupq_n_s32(-(2 - MO_LIT));
+      uint32x4_t u0 = vshrq_n_u32(t->u0, 24), u1 = vshrq_n_u32(t->u1, 24);
+      uint32x4_t v0 = vshrq_n_u32(t->v0, 24), v1 = vshrq_n_u32(t->v1, 24);
+      uint32x4_t x0, x1, y0, y1;
+      if (t->pct_u)
+      {
+         const int32x4_t  pu0 = vld1q_s32(&t->pct_u[0]);
+         const int32x4_t  pu1 = vld1q_s32(&t->pct_u[4]);
+         const uint32x4_t a0  = vcltq_s32(pu0, vdupq_n_s32(0));
+         const uint32x4_t a1  = vcltq_s32(pu1, vdupq_n_s32(0));
+         u0 = vbslq_u32(a0, u0, vreinterpretq_u32_s32(pu0));
+         u1 = vbslq_u32(a1, u1, vreinterpretq_u32_s32(pu1));
+         v0 = vbslq_u32(a0, v0, vreinterpretq_u32_s32(vld1q_s32(&t->pct_v[0])));
+         v1 = vbslq_u32(a1, v1, vreinterpretq_u32_s32(vld1q_s32(&t->pct_v[4])));
+      }
+      x0 = vaddq_u32(vandq_u32(u0, t->x_and), t->x_add);
+      x1 = vaddq_u32(vandq_u32(u1, t->x_and), t->x_add);
+      y0 = vaddq_u32(vandq_u32(v0, t->y_and), t->y_add);
+      y1 = vaddq_u32(vandq_u32(v1, t->y_and), t->y_add);
+      vst1q_u32(&ext[0], x0);
+      vst1q_u32(&ext[4], x1);
+      vst1q_u32(&gro[0], vaddq_u32(vshlq_n_u32(y0, 10), vandq_u32(vshlq_u32(x0, sh), m10)));
+      vst1q_u32(&gro[4], vaddq_u32(vshlq_n_u32(y1, 10), vandq_u32(vshlq_u32(x1, sh), m10)));
+      t->u0 = vaddq_u32(t->u0, t->du8);
+      t->u1 = vaddq_u32(t->u1, t->du8);
+      t->v0 = vaddq_u32(t->v0, t->dv8);
+      t->v1 = vaddq_u32(t->v1, t->dv8);
+   }
+#endif
+
+   for (l = 0; l < n; l++)
+   {
+      const uint32_t at       = gro[l];
+      const uint32_t gro_line = at & ~3u;
+      uint16_t       texel;
+
+      if (line != gro_line)
+      {
+         c    = gpu_texel_line(gpu, at, MO_LIT, TRACK);
+         line = gro_line;
+      }
+      texel = c->Data[at & 3];
+      if (MO_LIT == 0)
+         texel = gpu->CLUT_Cache[(texel >> ((ext[l] & 3) * 4)) & 0xF];
+      else if (MO_LIT == 1)
+         texel = gpu->CLUT_Cache[(texel >> ((ext[l] & 1) * 8)) & 0xFF];
+#ifdef GPU_TEXELS_IN_REGS
+      acc = (acc >> 16) | ((uint64_t)texel << 48);
+      if ((l & 3) == 3)
+         half[l >> 2] = acc;
+#else
+      tex[l] = texel;
+#endif
+   }
+   gpu->last_tex_line = line;
+   gpu->last_tex_c    = (void*)c;
+
+#ifdef GPU_TEXELS_IN_REGS
+   /* (the lowest lane is the first texel; what fell out is of the half before) */
+   if (n & 3)
+      half[n >> 2] = acc >> (16 * (4 - (n & 3)));
+#if defined(__SSE2__)
+   return _mm_unpacklo_epi64(_mm_cvtsi64_si128((int64_t)half[0]),
+         _mm_cvtsi64_si128((int64_t)half[1]));
+#else
+   return vcombine_u16(vcreate_u16(half[0]), vcreate_u16(half[1]));
+#endif
+#elif defined(__SSE2__)
+   return _mm_loadu_si128((const __m128i*)tex);
+#else
+   return vld1q_u16(tex);
+#endif
+}
+
+/* One of each for all the spans, which call it for every eight pixels */
+#if defined(_MSC_VER)
+#define GPU_TEXEL_WALK static __declspec(noinline) gpu_texels
+#elif defined(__GNUC__)
+#define GPU_TEXEL_WALK static __attribute__((noinline)) gpu_texels
+#else
+#define GPU_TEXEL_WALK static gpu_texels
+#endif
+#define DEFINE_gpu_texel_walk(SUFFIX, MO_LIT, TRACK_LIT) \
+GPU_TEXEL_WALK gpu_texel_walk_##SUFFIX(PS_GPU *gpu, gpu_texel_walk *t, int n) \
+{ \
+   return gpu_texel_walk_run(gpu, t, n, MO_LIT, TRACK_LIT); \
+}
+DEFINE_gpu_texel_walk(MO0, 0, 0)
+DEFINE_gpu_texel_walk(MO1, 1, 0)
+DEFINE_gpu_texel_walk(MO2, 2, 0)
+#ifdef GPU_HAVE_THREAD
+DEFINE_gpu_texel_walk(MO0_tk, 0, 1)
+DEFINE_gpu_texel_walk(MO1_tk, 1, 1)
+DEFINE_gpu_texel_walk(MO2_tk, 2, 1)
+#endif
+
+GPU_SPAN_INLINE gpu_texels gpu_texel_walk_next(PS_GPU *gpu, gpu_texel_walk *t,
+      const int n, const int MO_LIT, const int TRACK)
+{
+#ifdef GPU_HAVE_THREAD
+   if (TRACK)
+      return (MO_LIT == 0) ? gpu_texel_walk_MO0_tk(gpu, t, n)
+         : (MO_LIT == 1) ? gpu_texel_walk_MO1_tk(gpu, t, n)
+         : gpu_texel_walk_MO2_tk(gpu, t, n);
+#else
+   (void)TRACK;
+#endif
+   return (MO_LIT == 0) ? gpu_texel_walk_MO0(gpu, t, n)
+      : (MO_LIT == 1) ? gpu_texel_walk_MO1(gpu, t, n)
+      : gpu_texel_walk_MO2(gpu, t, n);
+}
+
+/*
+ * Vectorised inner loop for the *textured* span, affine or perspective-
+ * corrected, at every upscale factor.  Returns the pixels consumed;
+ * all of them, or 0: the macro's scalar loop runs the whole span then.
+ *
+ * Texels are fetched one at a time, in pixel order (gpu_texel_walk_next),
+ * so the emulated texture cache and its DrawTimeAvail charges see exactly
+ * the scalar sequence.  The last block may be short: its lanes past the
+ * span's end have texel 0 and are neither read nor written.  Eight fetched texels are then modulated, dithered,
+ * blended, mask-tested and written in place in the VRAM row:
+ *   - modulation: ((texel channel * colour) >> 4 + dither) >> 3, clamped
+ *     to 0..31, which is what DitherLUT[y][v][x] tabulates (with the
+ *     dither offset 0 when dithering is off: DitherLUT[2][v][3]);
+ *   - transparent texels (0x0000) are not written;
+ *   - blending applies only where the shaded pixel has bit 15 set, as
+ *     PlotPixel's `fore_pix & 0x8000` test, with the same packed
+ *     formulas DrawSpanVec_NT uses for its always-0x8000 pixels;
+ *   - the source mask bit is kept and MaskSetOR is ORed in.
+ *
+ * The scalar loop writes pixel i before it fetches texel i + 1; fetching
+ * a block first is the same only when no fetch can read a pixel this span
+ * writes.  A span whose destination row and columns can fall inside the
+ * texture window's VRAM rectangle therefore goes to the scalar loop.
+ *
+ * GOURAUD_LIT/TM_LIT/MO_LIT/DITHER_ON/BM_VAL/ME_LIT are literal ints from
+ * the macro, so this specialises per call site.
+ */
+GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row, unsigned native_y,
+      unsigned dither_y, int32_t x, int32_t w,
+      i_group *igp, const i_deltas *idl, const bool pct,
+      const int GOURAUD_LIT, const int TM_LIT, const int MO_LIT,
+      const int DITHER_ON, const int BM_VAL, const int ME_LIT,
+      const int TRACK)
+{
+   const uint16_t mso  = gpu->MaskSetOR;
+   const uint32_t dr   = GOURAUD_LIT ? idl->dr_dx : 0;
+   const uint32_t dg   = GOURAUD_LIT ? idl->dg_dx : 0;
+   const uint32_t db   = GOURAUD_LIT ? idl->db_dx : 0;
+   const int8_t  *dither_row = dither_table[dither_y];
+   int32_t        done = 0;
+   gpu_texel_walk walk;
+   int32_t        pct_u[8], pct_v[8];
+   int16_t        doff[8];
+   int            l;
+#if defined(__SSE2__)
+   __m128i        r0, r1, g0, g1, b0, b1, d;
+#else
+   uint32x4_t     r0, r1, g0, g1, b0, b1;
+   int16x8_t      d;
+#endif
+
+   /* Texture window rectangle in native VRAM halfwords: rows
+    * TWY_ADD .. TWY_ADD + 255, columns (TWX_ADD .. TWX_ADD + 255) >> (2 - MO)
+    * wrapped at 1024.  Conservative: the window masks are ignored. */
+   {
+      const uint32_t nrow  = native_y & 511;
+      const uint32_t ty0   = gpu->SUCV.TWY_ADD;
+      if (nrow - ty0 <= 255)
+      {
+         /* whole 4-halfword cache lines: a miss fills from fbtex_x & ~3 */
+         const uint32_t tx0 = ((gpu->SUCV.TWX_ADD >> (2 - MO_LIT)) & ~3u) & 1023;
+         const uint32_t tw  = (256u >> (2 - MO_LIT)) + 8;
+         const uint32_t dx0 = gpu_span_native_coord(gpu, x);
+         const uint32_t dx1 = gpu_span_native_coord(gpu, x + w - 1);
+         /* dx0 <= dx1 < 1024: the span never wraps.  The window may. */
+         if (((dx0 - tx0) & 1023) < tw || ((tx0 - dx0) & 1023) <= dx1 - dx0)
+            return 0;
+      }
+   }
+
+   gpu_texel_walk_start(gpu, &walk, igp, idl);
+   if (pct)
+   {
+      walk.pct_u = pct_u;
+      walk.pct_v = pct_v;
+   }
+   if (TM_LIT)
+   {
+      GPU_LANES(r0, r1, igp->r, dr);
+      GPU_LANES(g0, g1, igp->g, dg);
+      GPU_LANES(b0, b1, igp->b, db);
+      /* The dither pattern, four native pixels long, is the same in every
+       * block up to 2x */
+      for (l = 0; l < 8; l++) /* (past the row too) */
+         doff[l] = DITHER_ON ? dither_row[gpu_dither_columns[(x + l)
+            % (int32_t)sizeof(gpu_dither_columns)]] : 0;
+#if defined(__SSE2__)
+      d = _mm_loadu_si128((const __m128i*)doff);
+#else
+      d = vld1q_s16(doff);
+#endif
+   }
+
+   for (; done < w; done += 8)
+   {
+      const int32_t bx = x + done;
+      const int     n  = (w - done < 8) ? (int)(w - done) : 8;
+      gpu_texels    t;
+      uint16_t      edge[8];
+
+      if (pct)
+         gpu_pct_next(igp, idl, n, pct_u, pct_v);
+      t = gpu_texel_walk_next(gpu, &walk, n, MO_LIT, TRACK);
+      if (TM_LIT && DITHER_ON && done && gpu->upscale_factor > 2)
+      {
+         for (l = 0; l < n; l++)
+            doff[l] = dither_row[gpu_dither_columns[bx + l]];
+#if defined(__SSE2__)
+         d = _mm_loadu_si128((const __m128i*)doff);
+#else
+         d = vld1q_s16(doff);
+#endif
+      }
+      if (n < 8 && (BM_VAL >= 0 || ME_LIT))
+      {
+         for (l = 0; l < 8; l++)
+            edge[l] = l < n ? row[bx + l] : 0;
+      }
+#if defined(__SSE2__)
+      {
+         const __m128i v8000 = _mm_set1_epi16((short)0x8000);
+         const __m128i zero  = _mm_setzero_si128();
+         __m128i bg  = zero;
+         __m128i pix = t;
+         __m128i no  = _mm_cmpeq_epi16(t, zero); /* not written */
+         if (n == 8)
+            bg = _mm_loadu_si128((const __m128i*)&row[bx]);
+         else if (BM_VAL >= 0 || ME_LIT)
+            bg = _mm_loadu_si128((const __m128i*)edge);
+         if (TM_LIT)
+         {
+            const __m128i m1F = _mm_set1_epi16(0x1F);
+            const __m128i cr8 = _mm_packs_epi32(_mm_srli_epi32(r0, 24), _mm_srli_epi32(r1, 24));
+            const __m128i cg8 = _mm_packs_epi32(_mm_srli_epi32(g0, 24), _mm_srli_epi32(g1, 24));
+            const __m128i cb8 = _mm_packs_epi32(_mm_srli_epi32(b0, 24), _mm_srli_epi32(b1, 24));
+            __m128i ir = _mm_srli_epi16(_mm_mullo_epi16(_mm_and_si128(t, m1F),
+                     cr8), 4);
+            __m128i ig = _mm_srli_epi16(_mm_mullo_epi16(_mm_and_si128(_mm_srli_epi16(t, 5), m1F),
+                     cg8), 4);
+            __m128i ib = _mm_srli_epi16(_mm_mullo_epi16(_mm_and_si128(_mm_srli_epi16(t, 10), m1F),
+                     cb8), 4);
+            ir = _mm_min_epi16(_mm_max_epi16(_mm_srai_epi16(_mm_add_epi16(ir, d), 3), zero), m1F);
+            ig = _mm_min_epi16(_mm_max_epi16(_mm_srai_epi16(_mm_add_epi16(ig, d), 3), zero), m1F);
+            ib = _mm_min_epi16(_mm_max_epi16(_mm_srai_epi16(_mm_add_epi16(ib, d), 3), zero), m1F);
+            pix = _mm_or_si128(_mm_and_si128(t, v8000),
+                  _mm_or_si128(ir, _mm_or_si128(_mm_slli_epi16(ig, 5), _mm_slli_epi16(ib, 10))));
+         }
+         if (BM_VAL >= 0)
+         {
+            __m128i bl;
+            if (BM_VAL == BLEND_MODE_AVERAGE)
+            {
+               __m128i bgo = _mm_or_si128(bg, v8000);
+               /* carry-free per-channel average, as in DrawSpanVec_NT; bit 15
+                * comes out as pix & bgo, set for a semi-transparent pixel */
+               __m128i hx  = _mm_srli_epi16(_mm_and_si128(_mm_xor_si128(pix, bgo), _mm_set1_epi16(0x7BDE)), 1);
+               bl = _mm_add_epi16(_mm_and_si128(pix, bgo), hx);
+            }
+            else if (BM_VAL == BLEND_MODE_ADD || BM_VAL == BLEND_MODE_ADD_FOURTH)
+            {
+               __m128i b2  = _mm_andnot_si128(v8000, bg);
+               __m128i fp  = (BM_VAL == BLEND_MODE_ADD) ? pix
+                  : _mm_or_si128(_mm_and_si128(_mm_srli_epi16(pix, 2), _mm_set1_epi16(0x1CE7)), v8000);
+               __m128i sum = _mm_add_epi16(fp, b2);
+               __m128i car = _mm_and_si128(_mm_sub_epi16(sum, _mm_and_si128(_mm_xor_si128(fp, b2),
+                           _mm_set1_epi16((short)0x8421))), _mm_set1_epi16((short)0x8420));
+               bl = _mm_or_si128(_mm_sub_epi16(sum, car), _mm_sub_epi16(car, _mm_srli_epi16(car, 5)));
+            }
+            else
+            {
+               /* 32-bit lanes for the 0x108420 borrow chain, both halves,
+                * truncated back to 16 bits with the packus bias trick. */
+               const __m128i m84 = _mm_set1_epi32(0x108420), m80 = _mm_set1_epi32(0x8000);
+               const __m128i mFF = _mm_set1_epi32(0xFFFF);
+               __m128i res[2];
+               int h;
+               for (h = 0; h < 2; h++)
+               {
+                  __m128i fp32 = h ? _mm_unpackhi_epi16(pix, zero) : _mm_unpacklo_epi16(pix, zero);
+                  __m128i bg32 = h ? _mm_unpackhi_epi16(bg, zero)  : _mm_unpacklo_epi16(bg, zero);
+                  __m128i bgo  = _mm_or_si128(bg32, m80);
+                  __m128i fpc  = _mm_andnot_si128(m80, fp32);
+                  __m128i diff = _mm_add_epi32(_mm_sub_epi32(bgo, fpc), m84);
+                  __m128i xr   = _mm_and_si128(_mm_xor_si128(bgo, fpc), m84);
+                  __m128i bor  = _mm_and_si128(_mm_sub_epi32(diff, xr), m84);
+                  res[h] = _mm_and_si128(_mm_and_si128(_mm_sub_epi32(diff, bor),
+                           _mm_sub_epi32(bor, _mm_srli_epi32(bor, 5))), mFF);
+                  res[h] = _mm_sub_epi32(res[h], m80);
+               }
+               bl = _mm_add_epi16(_mm_packs_epi32(res[0], res[1]), v8000);
+            }
+            /* blend where the shaded pixel carries the semi-transparency bit */
+            {
+               __m128i semi = _mm_srai_epi16(pix, 15);
+               pix = _mm_or_si128(_mm_and_si128(semi, bl), _mm_andnot_si128(semi, pix));
+            }
+         }
+         pix = _mm_or_si128(pix, _mm_set1_epi16((short)mso));
+         if (ME_LIT)
+            no = _mm_or_si128(_mm_srai_epi16(bg, 15), no);
+         if (n == 8)
+            _mm_storeu_si128((__m128i*)&row[bx],
+                  _mm_or_si128(_mm_andnot_si128(no, pix), _mm_and_si128(no, bg)));
+         else
+         {
+            const int keep = _mm_movemask_epi8(no);
+            _mm_storeu_si128((__m128i*)edge, pix);
+            for (l = 0; l < n; l++)
+               if (!((keep >> (l * 2)) & 1))
+                  row[bx + l] = edge[l];
+         }
+      }
+#else /* GPU_HAVE_NEON */
+      {
+         const uint16x8_t v8000 = vdupq_n_u16(0x8000);
+         uint16x8_t bg  = vdupq_n_u16(0);
+         uint16x8_t pix = t;
+         uint16x8_t wr  = vtstq_u16(t, t); /* 0xFFFF where the texel is non-zero */
+         if (n == 8)
+            bg = vld1q_u16(&row[bx]);
+         else if (BM_VAL >= 0 || ME_LIT)
+            bg = vld1q_u16(edge);
+         if (TM_LIT)
+         {
+            const uint16x8_t m1F = vdupq_n_u16(0x1F);
+            const int16x8_t  z   = vdupq_n_s16(0), s1F = vdupq_n_s16(0x1F);
+            const uint16x8_t cr8 = vcombine_u16(vshrn_n_u32(vshrq_n_u32(r0, 8), 16), vshrn_n_u32(vshrq_n_u32(r1, 8), 16));
+            const uint16x8_t cg8 = vcombine_u16(vshrn_n_u32(vshrq_n_u32(g0, 8), 16), vshrn_n_u32(vshrq_n_u32(g1, 8), 16));
+            const uint16x8_t cb8 = vcombine_u16(vshrn_n_u32(vshrq_n_u32(b0, 8), 16), vshrn_n_u32(vshrq_n_u32(b1, 8), 16));
+            uint16x8_t ir = vshrq_n_u16(vmulq_u16(vandq_u16(t, m1F), cr8), 4);
+            uint16x8_t ig = vshrq_n_u16(vmulq_u16(vandq_u16(vshrq_n_u16(t, 5), m1F), cg8), 4);
+            uint16x8_t ib = vshrq_n_u16(vmulq_u16(vandq_u16(vshrq_n_u16(t, 10), m1F), cb8), 4);
+            ir = vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(vshrq_n_s16(vaddq_s16(vreinterpretq_s16_u16(ir), d), 3), z), s1F));
+            ig = vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(vshrq_n_s16(vaddq_s16(vreinterpretq_s16_u16(ig), d), 3), z), s1F));
+            ib = vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(vshrq_n_s16(vaddq_s16(vreinterpretq_s16_u16(ib), d), 3), z), s1F));
+            pix = vorrq_u16(vandq_u16(t, v8000),
+                  vorrq_u16(ir, vorrq_u16(vshlq_n_u16(ig, 5), vshlq_n_u16(ib, 10))));
+         }
+         if (BM_VAL >= 0)
+         {
+            uint16x8_t bl;
+            if (BM_VAL == BLEND_MODE_AVERAGE)
+            {
+               uint16x8_t bgo = vorrq_u16(bg, v8000);
+               /* carry-free per-channel average: see the SSE2 arm */
+               uint16x8_t hx  = vshrq_n_u16(vandq_u16(veorq_u16(pix, bgo), vdupq_n_u16(0x7BDE)), 1);
+               bl = vaddq_u16(vandq_u16(pix, bgo), hx);
+            }
+            else if (BM_VAL == BLEND_MODE_ADD || BM_VAL == BLEND_MODE_ADD_FOURTH)
+            {
+               uint16x8_t b2  = vbicq_u16(bg, v8000);
+               uint16x8_t fp  = (BM_VAL == BLEND_MODE_ADD) ? pix
+                  : vorrq_u16(vandq_u16(vshrq_n_u16(pix, 2), vdupq_n_u16(0x1CE7)), v8000);
+               uint16x8_t sum = vaddq_u16(fp, b2);
+               uint16x8_t car = vandq_u16(vsubq_u16(sum, vandq_u16(veorq_u16(fp, b2), vdupq_n_u16(0x8421))), vdupq_n_u16(0x8420));
+               bl = vorrq_u16(vsubq_u16(sum, car), vsubq_u16(car, vshrq_n_u16(car, 5)));
+            }
+            else
+            {
+               const uint32x4_t m84 = vdupq_n_u32(0x108420), m80 = vdupq_n_u32(0x8000);
+               uint16x4_t res[2];
+               int h;
+               for (h = 0; h < 2; h++)
+               {
+                  uint32x4_t fp32 = vmovl_u16(h ? vget_high_u16(pix) : vget_low_u16(pix));
+                  uint32x4_t bg32 = vmovl_u16(h ? vget_high_u16(bg)  : vget_low_u16(bg));
+                  uint32x4_t bgo  = vorrq_u32(bg32, m80);
+                  uint32x4_t fpc  = vbicq_u32(fp32, m80);
+                  uint32x4_t diff = vaddq_u32(vsubq_u32(bgo, fpc), m84);
+                  uint32x4_t xr   = vandq_u32(veorq_u32(bgo, fpc), m84);
+                  uint32x4_t bor  = vandq_u32(vsubq_u32(diff, xr), m84);
+                  res[h] = vmovn_u32(vandq_u32(vsubq_u32(diff, bor), vsubq_u32(bor, vshrq_n_u32(bor, 5))));
+               }
+               bl = vcombine_u16(res[0], res[1]);
+            }
+            pix = vbslq_u16(vcgeq_u16(pix, v8000), bl, pix);
+         }
+         pix = vorrq_u16(pix, vdupq_n_u16(mso));
+         if (ME_LIT)
+            wr = vbicq_u16(wr, vcgeq_u16(bg, v8000));
+         if (n == 8)
+            vst1q_u16(&row[bx], vbslq_u16(wr, pix, bg));
+         else
+         {
+            uint16_t put[8];
+            vst1q_u16(put, wr);
+            vst1q_u16(edge, pix);
+            for (l = 0; l < n; l++)
+               if (put[l])
+                  row[bx + l] = edge[l];
+         }
+      }
+#endif
+      if (GOURAUD_LIT && TM_LIT)
+      {
+#if defined(__SSE2__)
+         const __m128i dr8 = _mm_set1_epi32((int)(dr * 8u));
+         const __m128i dg8 = _mm_set1_epi32((int)(dg * 8u));
+         const __m128i db8 = _mm_set1_epi32((int)(db * 8u));
+         r0 = _mm_add_epi32(r0, dr8);
+         r1 = _mm_add_epi32(r1, dr8);
+         g0 = _mm_add_epi32(g0, dg8);
+         g1 = _mm_add_epi32(g1, dg8);
+         b0 = _mm_add_epi32(b0, db8);
+         b1 = _mm_add_epi32(b1, db8);
+#else
+         r0 = vaddq_u32(r0, vdupq_n_u32(dr * 8u));
+         r1 = vaddq_u32(r1, vdupq_n_u32(dr * 8u));
+         g0 = vaddq_u32(g0, vdupq_n_u32(dg * 8u));
+         g1 = vaddq_u32(g1, vdupq_n_u32(dg * 8u));
+         b0 = vaddq_u32(b0, vdupq_n_u32(db * 8u));
+         b1 = vaddq_u32(b1, vdupq_n_u32(db * 8u));
+#endif
+      }
+   }
+   return w;
+}
+#else /* SSE2 || NEON */
+GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row, unsigned native_y,
+      unsigned dither_y, int32_t x, int32_t w,
+      i_group *igp, const i_deltas *idl, const bool pct,
+      const int GOURAUD_LIT, const int TM_LIT, const int MO_LIT,
+      const int DITHER_ON, const int BM_VAL, const int ME_LIT,
+      const int TRACK)
+{
+   return 0;
+}
+#endif /* SSE2 || NEON */
 
 #ifdef PCT_UV_SIMD
 #undef PCT_UV_SIMD
@@ -1268,22 +1583,16 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsi
             return; \
       } \
    } \
-   /* Affine textured spans: texels fetched in order, the rest of the \
-    * pixel pipeline in SIMD (DrawSpanVec_T).  The perspective-correct \
-    * path and the remainder stay in the scalar loop below. */ \
-   if ((TEXTURED_LIT) && !pct) \
+   /* Textured spans: texels fetched in order, the rest of the pixel \
+    * pipeline in SIMD (DrawSpanVec_T).  Those that may read what they \
+    * write stay in the scalar loop below. */ \
+   if (TEXTURED_LIT) \
    { \
-      int32_t _vt = DrawSpanVec_T(gpu, row, native_y, dither_y, x, w, &ig, idl, (GOURAUD_LIT), \
+      int32_t _vt = DrawSpanVec_T(gpu, row, native_y, dither_y, x, w, &ig, idl, pct, (GOURAUD_LIT), \
             (TM_LIT), (MO_LIT), DitherEnabled(gpu), (BM_VAL), (ME_LIT), \
             (TRACK_LIT)); \
-      if (_vt > 0) \
-      { \
-         AddIDeltas_DX_g##GOURAUD_LIT##_t##TEXTURED_LIT(&ig, idl, (uint32_t)_vt); \
-         x += _vt; \
-         w -= _vt; \
-         if (w <= 0) \
-            return; \
-      } \
+      if (_vt == w) \
+         return; \
    } \
    do \
    { \

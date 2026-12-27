@@ -595,6 +595,42 @@ static INLINE void RecalcTexWindowStuff(PS_GPU *g)
 #define GPU_FORCE_INLINE static INLINE
 #endif
 
+/* The cache entry with the texel at gro (its halfword in VRAM), filled where
+ * it holds another line */
+GPU_FORCE_INLINE const struct TexCache_t *gpu_texel_line(PS_GPU *g,
+      const uint32_t gro, const int TM_VAL, const int TRACK_LIT)
+{
+   const uint32_t gro_line = gro & ~3u;
+   const uint32_t idx      = (TM_VAL == 0)
+      ? (((gro >> 2) & 0x3) | ((gro >> 8) & 0xFC))
+      : (((gro >> 2) & 0x7) | ((gro >> 7) & 0xF8));
+   struct TexCache_t *c    = &g->TexCache[idx];
+
+   if (TRACK_LIT)
+      g->tc_pos[idx] = g->tc_stamp;
+   if (MDFN_UNLIKELY(c->Tag != gro_line))
+   {
+      const uint32_t cache_x = gro_line & 1023;
+      const uint32_t fbtex_y = gro >> 10;
+      /* inline at 1x only: see GPU_RASTER_CHARGES */
+      if (GPU_RASTER_CHARGES(g))
+         g->DrawTimeAvail -= 4;
+      if (MDFN_UNLIKELY(g->ov_view))
+         ov_fetch_line(g, cache_x, fbtex_y, c->Data);
+      else if (g->upscale_factor == 1)
+         memcpy(c->Data, &g->vram[gro_line], sizeof(c->Data));
+      else
+      {
+         c->Data[0] = texel_fetch(g, cache_x + 0, fbtex_y);
+         c->Data[1] = texel_fetch(g, cache_x + 1, fbtex_y);
+         c->Data[2] = texel_fetch(g, cache_x + 2, fbtex_y);
+         c->Data[3] = texel_fetch(g, cache_x + 3, fbtex_y);
+      }
+      c->Tag = gro_line;
+   }
+   return c;
+}
+
 /* (the tracked variant, a lane's, is left to the compiler) */
 #define GPU_TEXEL_INLINE_0 GPU_FORCE_INLINE
 #define GPU_TEXEL_INLINE_1 static INLINE
@@ -607,40 +643,14 @@ GPU_TEXEL_INLINE_##TRACK_LIT uint16_t GetTexel_##SUFFIX(PS_GPU *g, int32_t u_arg
    uint32_t fbtex_y = (v_arg & g->SUCV.TWY_AND) + g->SUCV.TWY_ADD; \
    uint32_t gro     = fbtex_y * 1024U + fbtex_x; \
    uint32_t gro_line = gro & ~0x3U; \
-   PS_GPU_TexCache_t *c; \
-   if (g->last_tex_line == gro_line && g->last_tex_c) { \
-      /* same cache line as previous pixel: skip index shuffle + tag check */ \
-      c = (PS_GPU_TexCache_t *)g->last_tex_c; \
-   } else { \
-      PS_GPU_TexCache_t *TexCache = &g->TexCache[0]; \
-      c = NULL; \
-      switch (TM_VAL) \
-      { \
-         case 0: c = &TexCache[((gro >> 2) & 0x3) | ((gro >> 8) & 0xFC)]; break; \
-         case 1: c = &TexCache[((gro >> 2) & 0x7) | ((gro >> 7) & 0xF8)]; break; \
-         case 2: c = &TexCache[((gro >> 2) & 0x7) | ((gro >> 7) & 0xF8)]; break; \
-      } \
-      if (TRACK_LIT) \
-         g->tc_pos[c - TexCache] = g->tc_stamp; \
-      if (MDFN_UNLIKELY(c->Tag != gro_line)) \
-      { \
-         uint32_t cache_x = fbtex_x & ~3; \
-         /* inline at 1x only: see GPU_RASTER_CHARGES */ \
-         if (GPU_RASTER_CHARGES(g)) \
-            g->DrawTimeAvail -= 4; \
-         if (MDFN_UNLIKELY(g->ov_view)) \
-            ov_fetch_line(g, cache_x, fbtex_y, c->Data); \
-         else \
-         { \
-            c->Data[0] = texel_fetch(g, cache_x + 0, fbtex_y); \
-            c->Data[1] = texel_fetch(g, cache_x + 1, fbtex_y); \
-            c->Data[2] = texel_fetch(g, cache_x + 2, fbtex_y); \
-            c->Data[3] = texel_fetch(g, cache_x + 3, fbtex_y); \
-         } \
-         c->Tag     = gro_line; \
-      } \
+   const PS_GPU_TexCache_t *c; \
+   /* same cache line as previous pixel: skip index shuffle + tag check */ \
+   if (g->last_tex_line == gro_line && g->last_tex_c) \
+      c = (const PS_GPU_TexCache_t *)g->last_tex_c; \
+   else { \
+      c = gpu_texel_line(g, gro, (TM_VAL), (TRACK_LIT)); \
       g->last_tex_line = gro_line; \
-      g->last_tex_c = c; \
+      g->last_tex_c = (void*)c; \
    } \
    fbw = c->Data[gro & 0x3]; \
    if ((TM_VAL) != 2) \

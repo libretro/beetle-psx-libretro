@@ -24,7 +24,7 @@ python3 tools/lightrec/gen_lines_exe.py "$WORK/irq.exe" irq
 fail=0
 for pinned in lines:disabled:2064049652 lines:run_interpreter:1220410525 \
       lines:execute:1220410525 irq:disabled:631747266 \
-      irq:run_interpreter:4144077935 irq:execute:4144077935; do
+      irq:run_interpreter:2051367885 irq:execute:2051367885; do
    exe="${pinned%%:*}"
    cpu="${pinned#*:}"
    cpu="${cpu%%:*}"

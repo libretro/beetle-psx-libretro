@@ -221,12 +221,15 @@ static INLINE int DrawSpriteFillVec(PS_GPU *gpu, int32_t x, int32_t y,
  * another line of the texture cache. That shows if the sprite starts at an
  * odd texel and is not flipped (nugget, tests/gpu/rect-flip). */
 #define SPR_ODD_TEXEL(fbw, gpu, u, v, MO_LIT, TRACK_LIT) \
+   SPR_ODD_READ(gpu, u, MO_LIT, \
+         fbw = GPU_GETTEXEL(MO_LIT, TRACK_LIT)(gpu, (u), (v)))
+#define SPR_ODD_READ(gpu, u, MO_LIT, READ) \
 do { \
    const uint32_t next_ = (((u) & (gpu)->SUCV.TWX_AND) \
          + (gpu)->SUCV.TWX_ADD + 1) & (15 >> (MO_LIT)); \
    if (next_) \
       (gpu)->SUCV.TWX_ADD++; \
-   fbw = GPU_GETTEXEL(MO_LIT, TRACK_LIT)(gpu, (u), (v)); \
+   READ; \
    if (next_) \
       (gpu)->SUCV.TWX_ADD--; \
 } while (0)
@@ -352,6 +355,25 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
  * specialisation must exist so the SpriteFlip switch in
  * Command_DrawSprite has a callable target. */
 
+/* A row of a sprite that starts at an odd texel, through the timing tags:
+ * the texels DrawSprite reads, x of them past its first column */
+#define DEFINE_TimingOdd(MO_LIT) \
+static void TimingOdd_TM##MO_LIT(PS_GPU *gpu, uint8_t u, uint8_t v, \
+      int32_t x, int32_t w) \
+{ \
+   for (; w > 0; w--, x++, u++) \
+   { \
+      if (x & 1) \
+         SPR_ODD_READ(gpu, (uint8_t)(u - 1), MO_LIT, \
+               TimingTexel_TM##MO_LIT(gpu, (uint8_t)(u - 1), v)); \
+      else \
+         TimingTexel_TM##MO_LIT(gpu, u, v); \
+   } \
+}
+DEFINE_TimingOdd(0)
+DEFINE_TimingOdd(1)
+DEFINE_TimingOdd(2)
+
 /* What DrawSprite charges DrawTimeAvail, drawing nothing: the same rows,
  * clipping and line skipping, and for a textured sprite the same texels
  * through the native timing tags.  The emulation thread's half of a sprite
@@ -367,6 +389,8 @@ static void SpriteTiming(PS_GPU *gpu, int32_t x_arg, int32_t y_arg,
    int32_t x_start = x_arg, x_bound = x_arg + w;
    int32_t y_start = y_arg, y_bound = y_arg + h;
    int32_t y;
+   /* see SPR_ODD_TEXEL */
+   const bool odd  = mo >= 0 && (u_arg & 1) && !(gpu->SpriteFlip & 0x1000);
 
    if (mo >= 0)
    {
@@ -406,7 +430,17 @@ static void SpriteTiming(PS_GPU *gpu, int32_t x_arg, int32_t y_arg,
                suck_time += (((x_bound + 1) & ~1) - (x_start & ~1)) >> 1;
             gpu->DrawTimeAvail -= suck_time;
          }
-         if (mo >= 0 && x_bound > x_start)
+         if (odd && x_bound > x_start)
+         {
+            const int32_t past = x_start - x_arg, n = x_bound - x_start;
+            switch (mo)
+            {
+               case 0:  TimingOdd_TM0(gpu, u, v, past, n); break;
+               case 1:  TimingOdd_TM1(gpu, u, v, past, n); break;
+               default: TimingOdd_TM2(gpu, u, v, past, n); break;
+            }
+         }
+         else if (mo >= 0 && x_bound > x_start)
          {
             /* u steps by u_inc in the top byte, wrapping as a uint8_t */
             const uint32_t uf  = (uint32_t)u << 24;

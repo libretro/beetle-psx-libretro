@@ -225,26 +225,9 @@ static bool MDFN_FASTCALL TimerOverflow(unsigned i)
    return irq_exact;
 }
 
-static void MDFN_FASTCALL ClockTimer(int i, uint32_t clocks)
+/* clocks that reach the target or the end, or may */
+static void MDFN_FASTCALL CountTimer(int i, uint32_t clocks)
 {
-   if(Timers[i].DoZeCounting <= 0)
-      clocks = 0;
-
-   if(i == 0x2)
-   {
-      uint32_t d8_clocks;
-
-      Timers[i].Div8Counter += clocks;
-      d8_clocks = Timers[i].Div8Counter >> 3;
-      Timers[i].Div8Counter &= 0x7;
-
-      if(Timers[i].Mode & 0x200) /* Divide by 8, at least for timer 0x2 */
-         clocks = d8_clocks;
-
-      if(Timers[i].Mode & 1)
-         clocks = 0;
-   }
-
    if((Timers[i].Mode & 0x008) && Timers[i].Target == 0 && Timers[i].Counter == 0)
       TimerMatch(i);
    else if(clocks)
@@ -273,6 +256,41 @@ static void MDFN_FASTCALL ClockTimer(int i, uint32_t clocks)
       if((Timers[i].Mode & 0x40) && !irq_exact)
          Timers[i].IRQDone = false;
    }
+}
+
+static INLINE void ClockTimer(int i, uint32_t clocks)
+{
+   uint32_t before, now;
+
+   if(Timers[i].DoZeCounting <= 0)
+      clocks = 0;
+
+   if(i == 0x2)
+   {
+      const uint32_t eighths = Timers[i].Div8Counter + clocks;
+
+      Timers[i].Div8Counter = eighths & 0x7;
+
+      if(Timers[i].Mode & 0x200) /* Divide by 8, at least for timer 0x2 */
+         clocks = eighths >> 3;
+
+      if(Timers[i].Mode & 1)
+         clocks = 0;
+   }
+
+   /* Mostly it only counts: nothing is reached on the way */
+   before = Timers[i].Counter;
+   now    = before + clocks;
+   if(now <= 0xFFFF
+         && (before >= Timers[i].Target || now < Timers[i].Target)
+         && ((before | Timers[i].Target) || !(Timers[i].Mode & 0x008)))
+   {
+      Timers[i].Counter = now;
+      if(clocks && (Timers[i].Mode & 0x40))
+         Timers[i].IRQDone = false;
+      return;
+   }
+   CountTimer(i, clocks);
 }
 
 void MDFN_FASTCALL TIMER_SetVBlank(bool status)
@@ -365,17 +383,15 @@ void TIMER_ClockHRetrace(void)
 static void RunTimers(const int32_t timestamp)
 {
    int32_t cpu_clocks = timestamp - lastts;
-   int32_t i;
 
    overclock_cpu_span_to_device(&cpu_clocks, OVERCLOCK_REM_TIMER);
 
-   for(i = 0; i < 3; i++)
-   {
-      if(Timers[i].Mode & 0x100)
-         continue;
-
-      ClockTimer(i, cpu_clocks);
-   }
+   if(!(Timers[0].Mode & 0x100))
+      ClockTimer(0, cpu_clocks);
+   if(!(Timers[1].Mode & 0x100))
+      ClockTimer(1, cpu_clocks);
+   if(!(Timers[2].Mode & 0x100))
+      ClockTimer(2, cpu_clocks);
 
    lastts = timestamp;
 }

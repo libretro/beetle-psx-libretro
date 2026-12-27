@@ -41,5 +41,48 @@ fail=0
 for res in 1x 2x 4x; do
    (cd "$WORK" && ${RUN:-} "$HOST" "$CORE" "$res") || fail=1
 done
+
+# Triangles through the GTE, affine and with PGXP's perspective-correct
+# texturing (gen_pgxp_exe.py): the screen, read back, has the sum it had
+# with every pixel drawn by itself
+SPAN_HOST="$WORK/lightrec_host"
+$CC -O1 -Ilibretro-common/include -o "$SPAN_HOST" \
+   tools/lightrec/lightrec_host.c $LIBS
+python3 tools/gpu_span/gen_pgxp_exe.py "$WORK/pgxp.exe"
+mkdir -p /tmp/lrhost_sys
+[ -f /tmp/lrhost_sys/scph5501.bin ] \
+   || head -c 524288 /dev/zero > /tmp/lrhost_sys/scph5501.bin
+pgxp()
+{
+   vars=""
+   for p in beetle_psx_ beetle_psx_hw_; do
+      vars="$vars${p}skip_bios=enabled;${p}renderer=software;"
+      vars="$vars${p}internal_resolution=$1;${p}pgxp_vertex=enabled;"
+      vars="$vars${p}pgxp_mode=$2;${p}pgxp_texture=$3;"
+      vars="$vars${p}gpu_thread=$4;"
+   done
+   if LRHOST_VARS="$vars" ${RUN:-} "$SPAN_HOST" "$CORE" "$WORK/pgxp.exe" \
+      700 disabled "" "sum=$5" > "$WORK/log" 2>&1; then
+      echo "[gpu_span] $1, PGXP $2, GPU thread $4: OK"
+   else
+      grep "FAIL" "$WORK/log" || tail -3 "$WORK/log"
+      echo "[gpu_span] $1, PGXP $2, GPU thread $4: FAIL"
+      fail=1
+   fi
+}
+# (compilers for 64-bit ARM join a multiplication and an addition into one
+# that rounds once: PGXP's vertices are a little other ones there)
+case "$($CC -dumpmachine)" in
+   aarch64*|arm64*) p1=2188173954 p2=952255215  p4=2072185825 ;;
+   *)               p1=3225107824 p2=2831963797 p4=835198579 ;;
+esac
+for thread in disabled enabled; do
+   pgxp "1x(native)" disabled disabled $thread 28983346
+   pgxp 2x disabled disabled $thread 1675913169
+   pgxp 4x disabled disabled $thread 1968953362
+   pgxp "1x(native)" "memory only" enabled $thread $p1
+   pgxp 2x "memory only" enabled $thread $p2
+   pgxp 4x "memory only" enabled $thread $p4
+done
 rm -f "$HOST"
 exit $fail
