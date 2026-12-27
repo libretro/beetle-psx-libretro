@@ -391,6 +391,9 @@ int main(void)
    set_disc("BOOT = cdrom:\\SLES_000.00;1\r\n", no_date, DISC_SECTORS, NULL,
          false);
    check_disc("no key", none);
+   set_disc("BOOT = cdrom:\\SLES_029.92;1\r\n", no_date, DISC_SECTORS, NULL,
+         false);
+   check_disc("no key, a digit off one that has", none);
    set_disc("TCB = 4\r\n", no_date, DISC_SECTORS, NULL, false);
    check_disc("no program", none);
 

@@ -199,7 +199,6 @@ static const libcrypt_entry_t s_discs[] = {
    {"SLES-02977", "", 0xB88D, 0}, /* BDFL Manager 2001 (Germany) */
    {"SLES-02978", "", 0x5B13, 0}, /* Football Manager Campionato 2001 (Italy) */
    {"SLES-02979", "", 0x2F4A, 0}, /* Manager de Liga 2001 (Spain) */
-   {"SLES-02992", "", 0x86F2, 0}, /* Silent Bomber (Spain) */
    {"SLES-03061", "", 0x0C7E, 0}, /* F.A. Premier League Football Manager 2001, The (Europe) */
    {"SLES-03062", "", 0xB0CD, 0}, /* Fussball Manager 2001 (Germany) */
    {"SLES-03189", "", 0x4BCC, 0}, /* Disney's 102 Dalmatians - Puppies to the Rescue (Europe) (Rev 1) */
