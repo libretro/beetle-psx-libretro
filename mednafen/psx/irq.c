@@ -24,6 +24,7 @@
 #include "irq.h"
 #include "../../osd_message.h"
 #include "cpu.h"
+#include "psx_events.h"
 
 static uint16_t Asserted;
 static uint16_t Mask;
@@ -70,8 +71,18 @@ void IRQ_Assert(int which, bool status)
    }
 
    CPU_AssertIRQ(0, (bool)(Status & Mask));
+   PSX_IRQPending((Status & Mask) != 0);
 }
 
+bool IRQ_Pending(void)
+{
+   return (Status & Mask) != 0;
+}
+
+bool IRQ_Asserted(int which)
+{
+   return ((Asserted >> which) & 1) != 0;
+}
 
 void IRQ_Write(uint32_t A, uint32_t V)
 {
@@ -84,6 +95,7 @@ void IRQ_Write(uint32_t A, uint32_t V)
       Status &= V;
 
    CPU_AssertIRQ(0, (bool)(Status & Mask));
+   PSX_IRQPending((Status & Mask) != 0);
 }
 
 

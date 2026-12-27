@@ -17,6 +17,7 @@ void MDFN_FASTCALL TIMER_AddDotClocks(uint32_t count);
 
 /* True while timer 0 counts the dot clock, which the GPU must then
  * deliver at its regular update cadence. */
+bool TIMER_LinesSeen(void);
 bool TIMER_DotClockActive(void);
 void TIMER_ClockHRetrace(void);
 void MDFN_FASTCALL TIMER_SetHRetrace(bool status);

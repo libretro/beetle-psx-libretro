@@ -18,6 +18,7 @@
 #include "gpu_raster.h"
 
 #include "../../beetle_psx_globals.h"
+#include "frontio.h"
 #include "../../patch_manager/patch_manager.h"
 
 /*
@@ -1391,6 +1392,7 @@ void GPU_RecalcClockRatio(void) {
    }
 
    overclock_cpu_to_device(&GPU.GPUClockRatio);
+   GPU_Unlazy();
 }
 
 void GPU_Destroy(void)
@@ -1683,6 +1685,9 @@ void GPU_Power(void)
    GPU.idle_virtual = false;
    GPU.idle_last = 0;
    GPU.idle_line_end = 0;
+   GPU.seen_ts = 0;
+   GPU.part_end = 0;
+   GPU.seen_known = false;
    GPU.lazy = false;
    GPU.idle_write_seen = false;
    GPU.idle_streak = 0;
@@ -1699,6 +1704,8 @@ void GPU_ResetTS(void)
     * rebase point, so lastts is the amount every timestamp loses. */
    GPU.idle_last -= GPU.lastts;
    GPU.idle_line_end -= GPU.lastts;
+   GPU.seen_ts -= GPU.lastts;
+   GPU.part_end -= GPU.lastts;
    GPU.lastts = 0;
 }
 
@@ -2207,7 +2214,10 @@ static INLINE void GPU_WriteCB(uint32_t InData, uint32_t addr,
          PGXP_InvalidateFIFO(GPU_BlitterFIFO.write_pos);
    }
    if ((InData >> 24) == 0x1F)
+   {
       GPU_Unlazy();
+      PSX_EventLazy(PSX_EVENT_DMA, false, 0);
+   }
    if (MDFN_UNLIKELY(gpu_fifo_patch_in))
       gpu_fifo_patch |= 1u << GPU_BlitterFIFO.write_pos;
    else
@@ -4119,6 +4129,13 @@ static int32_t GPU_VirtualAdvanceGame(const int32_t event_time)
       DMA_WakeVirtual();
       GPU_CatchUp();
       GPU.idle_virtual = false;
+      /* and the processor goes past it, where it is an end it does not
+       * see */
+      if(GPU.seen_ts > nt)
+      {
+         GPU.lazy = true;
+         PSX_EventLazy(PSX_EVENT_GPU, true, GPU.seen_ts);
+      }
       PSX_EventVirtual(PSX_EVENT_GPU, false);
    }
 
@@ -4141,12 +4158,37 @@ int32_t GPU_IdleLineEnd(void)
    return GPU.idle_line_end;
 }
 
-void GPU_Unlazy(void)
+/* The end of the line's part the display is in, as of the last event */
+int32_t GPU_PartEndTS(void)
+{
+   return GPU.part_end;
+}
+
+/* Where the processor stops for them */
+int32_t GPU_IdleSeenTS(void)
+{
+   return GPU.seen_ts;
+}
+
+static void gpu_unlazy_event(void)
 {
    if (!GPU.lazy)
       return;
    GPU.lazy = false;
    PSX_EventLazy(PSX_EVENT_GPU, false, 0);
+}
+
+/* The processor may change what it sees of the lines: it stops for the
+ * event again, which looks anew */
+void GPU_Unlazy(void)
+{
+   GPU.seen_known = false;
+   if (GPU.idle_virtual && GPU.seen_ts != GPU.idle_line_end)
+   {
+      GPU.seen_ts = GPU.idle_line_end;
+      PSX_EventVirtual(PSX_EVENT_GPU, true);
+   }
+   gpu_unlazy_event();
 }
 
 /* Whether a GPU's update between the ends of a line's part can make an
@@ -4160,6 +4202,61 @@ static INLINE bool gpu_fifo_irq_word(void)
                & FASTFIFO_SIZE_MASK] >> 24) == 0x1F)
          return true;
    return false;
+}
+
+bool GPU_FIFOMayInterrupt(void)
+{
+   return gpu_fifo_irq_word();
+}
+
+/* When the display comes to a line that the processor sees something of
+ * without looking: the vertical blank's interrupt, the end of a run, or a new
+ * field, from which on the lines are counted anew. next_dt from now a line's
+ * part ends. The others' ends run where the processor next stops or looks,
+ * unless a timer or a light gun can make an interrupt of them. */
+static int32_t GPU_NextSeen(const int32_t sys_timestamp, const int32_t next_dt)
+{
+   const bool pal = (GPU.DisplayMode & DISP_PAL) != 0;
+   const uint32_t lines = GPU.LinesPerField;
+   const uint32_t line  = GPU.scanline;
+   uint32_t seen, ahead, clocks;
+
+   if (GPU.seen_known && GPU.seen_ts >= sys_timestamp + next_dt)
+      return GPU.seen_ts;
+   GPU.seen_known = false;
+
+   /* (after power on the display is in a blank whose interrupt the next line
+    * makes) */
+   if (     TIMER_LinesSeen()
+         || (GPU.InVBlank && !IRQ_Asserted(IRQ_VBLANK))
+         || (pal && fast_pal) || line >= lines
+         || FrontIO_ReadsScanout(PSX_FIO))
+      return sys_timestamp + next_dt;
+
+   seen = lines;                          /* the next field's first */
+#define GPU_SEEN(at) \
+   do { \
+      const uint32_t at_ = (at); \
+      if (at_ > line && at_ < seen) \
+         seen = at_; \
+   } while(0)
+   GPU_SEEN(GPU.VertEnd);
+   GPU_SEEN(pal ? 308u : 256u);
+   GPU_SEEN(lines - 1);
+#undef GPU_SEEN
+   ahead  = seen - line - 1;
+
+   /* the rest of this line, its blank too, and those between: every other
+    * one of NTSC's is a clock longer */
+   clocks = GPU.LineClockCounter + (GPU.LinePhase ? 0 : 200)
+      + ahead * (pal ? 3405 : 3412)
+      + (pal ? 0 : (ahead + (GPU.PhaseChange ? 1 : 0)) / 2);
+
+   GPU.seen_ts    = sys_timestamp + (int32_t)((((uint64_t)clocks << 16)
+            - GPU.GPUClockCounter + GPU.GPUClockRatio - 1)
+         / GPU.GPUClockRatio);
+   GPU.seen_known = true;
+   return GPU.seen_ts;
 }
 
 static void GPU_WakeVirtualGame(void)

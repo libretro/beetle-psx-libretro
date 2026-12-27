@@ -21,6 +21,9 @@ enum
 
 void IRQ_Power(void);
 void IRQ_Assert(int which, bool asserted);
+/* A device's line as it last set it */
+bool     IRQ_Asserted(int which);
+bool     IRQ_Pending(void);
 
 void IRQ_Write(uint32_t A, uint32_t V);
 uint32_t IRQ_Read(uint32_t A);

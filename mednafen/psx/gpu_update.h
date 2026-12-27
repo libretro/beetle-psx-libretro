@@ -104,6 +104,7 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
          else
          {
             int32_t surf_pitch;
+            int32_t line_timestamp;
             uint32_t *dest;
             unsigned pix_clock_div;
             unsigned pix_clock;
@@ -202,6 +203,12 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                gpu_stock_latched    = false;
                gpu_stock_snap_rows  = 0;
             }
+
+            /* (mostly the update is at the line's end itself) */
+            line_timestamp = sys_timestamp;
+            if(gpu_clocks)
+               line_timestamp = sys_timestamp
+                  - ((uint64_t)gpu_clocks * 65536) / GPU.GPUClockRatio;
 
             if(GPU.scanline == 0)
             {
@@ -633,7 +640,7 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
 
                FrontIO_GPULineHook(PSX_FIO,
                                sys_timestamp,
-                               sys_timestamp - ((uint64_t)gpu_clocks * 65536) / GPU.GPUClockRatio,
+                               line_timestamp,
                                GPU.scanline == 0,
                                dest,
                                dmw_width,
@@ -647,7 +654,7 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
             {
                FrontIO_GPULineHook(PSX_FIO,
                                sys_timestamp,
-                               sys_timestamp - ((uint64_t)gpu_clocks * 65536) / GPU.GPUClockRatio,
+                               line_timestamp,
                                GPU.scanline == 0,
                                NULL,
                                0, 0, 0, 0,
@@ -675,7 +682,16 @@ TheEnd:
 
    next_dt = GPU.LineClockCounter;
 
-   next_dt = (((int64_t)next_dt << 16) - GPU.GPUClockCounter + GPU.GPUClockRatio - 1) / GPU.GPUClockRatio;
+   {
+      const int64_t left = ((int64_t)next_dt << 16) - GPU.GPUClockCounter
+         + GPU.GPUClockRatio - 1;
+
+      /* (a line's clocks fit 32 bits, which divide in a third of the time) */
+      if (left >= 0 && left <= 0xFFFFFFFF && GPU.GPUClockRatio > 0)
+         next_dt = (uint32_t)left / (uint32_t)GPU.GPUClockRatio;
+      else
+         next_dt = left / GPU.GPUClockRatio;
+   }
 
    if (next_dt < 1)          next_dt = 1;
 
@@ -727,10 +743,13 @@ TheEnd:
       /* The event keeps its regular EventCycles cadence but goes
        * virtual until the end of the line: nothing it would do there
        * changes anything, and the CPU need not stop for it. */
-      GPU_Unlazy();
+      gpu_unlazy_event();
       GPU.idle_virtual  = true;
       GPU.idle_last     = sys_timestamp;
       GPU.idle_line_end = sys_timestamp + next_dt;
+      GPU.part_end      = GPU.idle_line_end;
+      GPU.seen_ts       = GPU_UPDATE_STOCK ? GPU.idle_line_end
+         : GPU_NextSeen(sys_timestamp, next_dt);
       PSX_EventVirtual(PSX_EVENT_GPU, true);
       return(sys_timestamp + EventCycles);
    }
@@ -750,21 +769,25 @@ TheEnd:
     * register's read or write, which brings the GPU up to date first, or
     * DMA's update, an event of its own; and none of them can make an
     * interrupt, no timer counting the dot clock. The processor goes on
-    * to the part's end */
+    * to the part's end, or to the first it sees */
    if (mode == GPU_UPD_EVENT)
    {
-      if (next_dt > EventCycles
+      const int32_t seen = GPU_UPDATE_STOCK ? sys_timestamp + next_dt
+         : GPU_NextSeen(sys_timestamp, next_dt);
+
+      if (seen > sys_timestamp + EventCycles
             && !TIMER_DotClockActive()
             && !(GPU_UPDATE_STOCK && gpu_stock.on)
             && !gpu_fifo_irq_word())
       {
          GPU.lazy = true;
-         PSX_EventLazy(PSX_EVENT_GPU, true, sys_timestamp + next_dt);
+         PSX_EventLazy(PSX_EVENT_GPU, true, seen);
       }
       else
-         GPU_Unlazy();
+         gpu_unlazy_event();
    }
 
+   GPU.part_end = sys_timestamp + next_dt;
    if (next_dt > EventCycles) next_dt = EventCycles;
 
    return(sys_timestamp + next_dt);

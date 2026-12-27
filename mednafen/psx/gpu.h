@@ -278,6 +278,13 @@ struct PS_GPU
    bool idle_virtual;
    int32_t idle_last;
    int32_t idle_line_end;
+   /* Where the line's part ends, seen or not. Not saved */
+   int32_t part_end;
+   /* Where the processor stops for it: at the next end of a line that it
+    * sees without a register's read (GPU_NextSeen). Not saved */
+   int32_t seen_ts;
+   /* it is still where that is: nothing has been written that moves it */
+   bool seen_known;
    /* Hysteresis: the event only goes virtual after whole grid
     * intervals with no GP0/GP1 or DMA write, so a stream of small
     * draws does not pay a wake for every one. */
@@ -411,6 +418,9 @@ extern PSX_ENTRY void (*GPU_WakeVirtual)(void);
 /* True while the GPU's event is virtual. */
 bool GPU_EventVirtual(void);
 int32_t GPU_IdleLineEnd(void);
+int32_t GPU_IdleSeenTS(void);
+int32_t GPU_PartEndTS(void);
+bool GPU_FIFOMayInterrupt(void);
 /* Its virtual events run up to the one at last, before the line's end is
  * next: no more than where it stands */
 void GPU_VirtualRun(const int32_t last);

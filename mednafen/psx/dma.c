@@ -106,6 +106,8 @@ static int32_t lastts;
  * back whenever the GPU's does, or when a write gives DMA or the MDEC
  * work. Not saved: a loaded state re-phases through ForceEventUpdates(). */
 static bool idle_virtual;
+/* A disc with patches (DMA_SetFreeCapable) */
+static bool dma_free_capable;
 /* The event is also virtual while the GPU channel waits at a block or
  * list node for the GPU to drain its FIFO and the GPU still owes drawing
  * time: until that time is paid the GPU runs no command, so the channel
@@ -152,6 +154,15 @@ static INLINE bool DMA_ChannelsIdle(void)
    }
 
    return true;
+}
+
+/* With no channel started an update has nothing for the processor, unless it
+ * has the GPU, which it brings up to date, run a command that interrupts or
+ * count a timer to where it does: it need not stop for one */
+static INLINE void DMA_NoteLazy(void)
+{
+   PSX_EventLazy(PSX_EVENT_DMA, DMA_ChannelsIdle() && !dma_free_capable
+         && !TIMER_DotClockActive() && !GPU_FIFOMayInterrupt(), 0);
 }
 
 /* May an update write RAM before the CPU next writes one of DMA's
@@ -260,6 +271,7 @@ static void DMA_WakeVirtualGame(void)
 
    idle_virtual  = false;
    dma_gpu_stall = false;
+   DMA_NoteLazy();
    PSX_EventVirtual(PSX_EVENT_DMA, false);
 }
 
@@ -1058,6 +1070,7 @@ static int32_t DMA_UpdateInt(const int32_t timestamp, bool from_event)
          dma_gpu_stall = false;
          PSX_EventVirtual(PSX_EVENT_DMA, false);
       }
+      DMA_NoteLazy();
 
       if(idle_streak >= 2 && GPU_EventVirtual() && DMA_ChannelsIdle()
          && MDEC_IsBlocked())
@@ -1212,6 +1225,7 @@ static void DMA_WriteGame(const int32_t timestamp, uint32_t A, uint32_t V)
          break;
    }
 
+   DMA_NoteLazy();
    if (will_set_event)
       PSX_SetEventNT(PSX_EVENT_DMA, timestamp + CalcNextEvent(0x10000000));
 }
@@ -1325,6 +1339,7 @@ void     (*DMA_WakeVirtual)(void) = DMA_WakeVirtualGame;
 
 void DMA_SetFreeCapable(bool capable)
 {
+   dma_free_capable = capable;
    DMA_Write       = capable ? DMA_WriteFree : DMA_WriteGame;
    DMA_Read        = capable ? DMA_ReadFree : DMA_ReadGame;
    DMA_Update      = capable ? DMA_UpdateLanes : DMA_UpdateGame;
@@ -1365,6 +1380,8 @@ int DMA_StateAction(StateMem *sm, int load, int data_only)
    if (load && ret)
       pgxp_empty_ordering_links = 0;
 
+   if(load)
+      PSX_EventLazy(PSX_EVENT_DMA, false, 0);
    if(load && (idle_virtual || dma_gpu_stall))
    {
       idle_virtual  = false;

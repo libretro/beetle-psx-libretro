@@ -20,6 +20,7 @@
 #include "psx_events.h"
 #include "irq.h"
 #include "frontio.h"
+#include "gpu.h"
 
 #include "../../beetle_psx_globals.h"
 
@@ -258,6 +259,8 @@ struct FrontIO
          uint16_t Baudrate;
          bool istatus;
          int32_t irq10_pulse_ts[2];
+         /* The ports whose device reads the display's lines */
+         unsigned guns;
          int32_t dsr_pulse_delay[4];
          int32_t dsr_active_until_ts[4];
          int32_t lastts;
@@ -710,11 +713,7 @@ void FrontIO_SetAMCT(FrontIO *self_, bool enabled)
 
 bool FrontIO_ReadsScanout(const FrontIO *self)
 {
-   unsigned i;
-   for (i = 0; i < 8; i++)
-      if ((self->Devices[i])->vt->GPULineHook != InputDevice_GPULineHook)
-         return true;
-   return false;
+   return self->guns != 0;
 }
 
 void FrontIO_SetCrosshairsCursor(FrontIO *self_, unsigned port, int cursor)
@@ -1243,6 +1242,12 @@ void FrontIO_SetInput(FrontIO *self_, unsigned int port, const char *type, void 
    (self->Devices[port])->vt->SetCrosshairsColor((self->Devices[port]), self->chair_colors[port]);
    self->DeviceData[port] = ptr;
 
+   if((self->Devices[port])->vt->GPULineHook != InputDevice_GPULineHook)
+      self->guns |= 1U << port;
+   else
+      self->guns &= ~(1U << port);
+   GPU_Unlazy();
+
    FrontIO_MapDevicesToPorts(self_);
 }
 
@@ -1387,6 +1392,15 @@ void FrontIO_GPULineHook(FrontIO *self_, const int32_t timestamp, const int32_t 
    FrontIO *self = self_;
 
    FrontIO_Update(self_, timestamp);
+
+   /* No light gun: nothing looks at the line or draws on it */
+   if(!FrontIO_ReadsScanout(self_))
+   {
+      self->irq10_pulse_ts[0] = PSX_EVENT_MAXTS;
+      self->irq10_pulse_ts[1] = PSX_EVENT_MAXTS;
+      PSX_SetEventNT(PSX_EVENT_FIO, FrontIO_CalcNextEventTS(self_, timestamp, 0x10000000));
+      return;
+   }
 
    for (i = 0; i < 8; i++)
    {

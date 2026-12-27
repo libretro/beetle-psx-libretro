@@ -432,6 +432,11 @@ options only while a disc that has patches is loaded.
 - `sh tools/spu_rows/run.sh [core] [first seed] [seeds]` - random use of
   the SPU sounds the same with its samples run some at a time and voice by
   voice as with each run when it is due. Needs a built core.
+- `sh tools/lightrec/lines.sh` - the display's lines, and the GPU's
+  interrupt, are seen at their own time though the processor does not stop
+  where a line ends that it sees nothing of, by a program that looks for
+  interrupts and by one that takes them; the sums are pinned. Needs a
+  built core.
 - `sh tools/lightrec/giveup.sh` - lightrec gives up in the middle of a
   frame, and the interpreter ends it. Needs a built core.
 - `sh tools/pgxp_color/run.sh` - PGXP colour transport, GTE projection

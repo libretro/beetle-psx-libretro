@@ -334,6 +334,17 @@ void MDFN_FASTCALL TIMER_SetHRetrace(bool status)
    hretrace = status;
 }
 
+/* Whether the display's lines can make a timer's interrupt come, or come at
+ * another time: one that counts them, or that they start and stop */
+bool TIMER_LinesSeen(void)
+{
+   unsigned i;
+   for(i = 0; i < 2; i++)
+      if((Timers[i].Mode & 0x30) && (Timers[i].Mode & 0x101))
+         return true;
+   return false;
+}
+
 bool TIMER_DotClockActive(void)
 {
    return (Timers[0].Mode & 0x100) != 0;
@@ -419,7 +430,11 @@ void MDFN_FASTCALL TIMER_Write(const int32_t timestamp, uint32_t A, uint16_t V)
                 break;
 
       case 0x4: if(which == 0)
+                {
                    GPU_WakeFromIdle(true);
+                   /* (DMA's event brings the GPU's dot clock on) */
+                   PSX_EventLazy(PSX_EVENT_DMA, false, 0);
+                }
                 Timers[which].Mode = (V & 0x3FF) | (Timers[which].Mode & 0x1C00);
                 Timers[which].IRQDone = false;
                 Timers[which].Counter = 0;

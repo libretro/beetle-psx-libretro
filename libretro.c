@@ -1612,31 +1612,52 @@ static int32_t lazy_end[PSX_EVENT__COUNT];
 static unsigned events_running;
 /* FirstRealEventTS() as of the last change to the list */
 static int32_t first_real_ts;
+/* That may be another by now: an event the processor stops for has moved, or
+ * which those are has changed */
+static bool stop_moved;
+/* An interrupt is pending, as of the last look. A core that looks for
+ * interrupts where it stops takes one that a register's access or the end of
+ * a run made, or that was held back, at the next end of a line's part or the
+ * next of DMA's events: until it is taken the processor stops at those too */
+static bool irq_waits;
 
 /* Where the processor stops next: the first event that is not virtual,
- * or the end of the line an idle GPU's virtual events lead to, which is
- * real (GPU_VirtualAdvance) and runs at its own time */
-static INLINE int32_t FirstRealEventTS(void)
+ * or the end of a line that the idle GPU's virtual events lead to and the
+ * processor sees, which is real (GPU_VirtualAdvance) and runs at its own
+ * time */
+static INLINE int32_t FirstRealEventTS(const bool line_ends)
 {
-   struct event_list_entry *e = events[PSX_EVENT__SYNFIRST].next;
-   int32_t ts;
+   const uint32_t lazy = line_ends
+      ? lazy_events & ~(1U << PSX_EVENT_DMA) : lazy_events;
+   const uint32_t past = virtual_events | lazy;
+   int32_t ts = events[PSX_EVENT__SYNLAST].event_time;
+   unsigned i;
 
-   while((virtual_events | lazy_events) & (1U << e->which))
-      e = e->next;
+   for(i = PSX_EVENT__SYNFIRST + 1; i < PSX_EVENT__SYNLAST; i++)
+      if(!((past >> i) & 1) && events[i].event_time < ts)
+         ts = events[i].event_time;
 
-   ts = e->event_time;
    if(virtual_events & (1U << PSX_EVENT_DMA))
    {
       const int32_t w = DMA_StallWake(events[PSX_EVENT_DMA].event_time);
       if(w < ts)
          ts = w;
    }
-   if((virtual_events & (1U << PSX_EVENT_GPU)) && GPU_IdleLineEnd() < ts)
-      ts = GPU_IdleLineEnd();
+   if(virtual_events & (1U << PSX_EVENT_GPU))
+   {
+      const int32_t at = line_ends ? GPU_IdleLineEnd() : GPU_IdleSeenTS();
+      if(at < ts)
+         ts = at;
+   }
    if(lazy_events)
    {
-      if((lazy_events & (1U << PSX_EVENT_GPU)) && lazy_end[PSX_EVENT_GPU] < ts)
-         ts = lazy_end[PSX_EVENT_GPU];
+      if(lazy_events & (1U << PSX_EVENT_GPU))
+      {
+         const int32_t at = line_ends ? GPU_PartEndTS()
+            : lazy_end[PSX_EVENT_GPU];
+         if(at < ts)
+            ts = at;
+      }
       if((lazy_events & (1U << PSX_EVENT_CDC)) && lazy_end[PSX_EVENT_CDC] < ts)
          ts = lazy_end[PSX_EVENT_CDC];
       if((lazy_events & (1U << PSX_EVENT_TIMER)) && lazy_end[PSX_EVENT_TIMER] < ts)
@@ -1647,8 +1668,29 @@ static INLINE int32_t FirstRealEventTS(void)
 
 static INLINE void SetProcessorStop(void)
 {
-   first_real_ts = FirstRealEventTS();
+   if(stop_moved)
+   {
+      stop_moved    = false;
+      first_real_ts = FirstRealEventTS(irq_waits);
+   }
    CPU_SetEventNT(first_real_ts & RunningNT);
+}
+
+/* An interrupt came to be pending, or none is any more */
+void PSX_IRQPending(bool pending)
+{
+   if(irq_waits == pending)
+      return;
+   irq_waits  = pending;
+   stop_moved = true;
+   if(!events_running)
+      SetProcessorStop();
+}
+
+/* The next stop as a savestate has it: the same however many were gone past */
+int32_t PSX_StateStopTS(void)
+{
+   return FirstRealEventTS(true);
 }
 
 /* Up to when a register of the GPU's or the DMA controller's is read the
@@ -1682,9 +1724,13 @@ void PSX_EventLazy(const int type, bool lazy, int32_t end)
          return;
       lazy_events |= bit;
       lazy_end[type] = end;
+      stop_moved = true;
    }
    else if(lazy_events & bit)
+   {
       lazy_events &= ~bit;
+      stop_moved = true;
+   }
    else
       return;
 
@@ -1698,6 +1744,7 @@ void PSX_EventVirtual(const int type, bool virt)
       virtual_events |= 1U << type;
    else
       virtual_events &= ~(1U << type);
+   stop_moved = true;
 
    if (!events_running)
       SetProcessorStop();
@@ -1784,13 +1831,22 @@ static void RebaseTS(const int32_t timestamp)
       lazy_end[i] -= timestamp;
    }
 
-   first_real_ts = FirstRealEventTS();
+   stop_moved    = false;
+   first_real_ts = FirstRealEventTS(irq_waits);
    CPU_SetEventNT(first_real_ts);
 }
 
 /* An event at another time, in its place in the list */
 static INLINE void MoveEvent(struct event_list_entry *e, const int32_t next_timestamp)
 {
+   /* (a DMA event that is virtual while the GPU's is not waits for it, and
+    * has a stop by where it is: DMA_StallWake; an interrupt that waits has
+    * the processor stop for those it would go past) */
+   if(!((virtual_events | lazy_events) & (1U << e->which)) || irq_waits
+         || (e->which == PSX_EVENT_DMA
+            && (virtual_events & VIRTUAL_PAIR) == (1U << PSX_EVENT_DMA)))
+      stop_moved = true;
+
    /* Fast path: the new timestamp keeps the event in its current list
     * position - by far the most common case, since periodic events
     * re-arm to a nearby time. The conditions reproduce the insertion
@@ -1895,6 +1951,7 @@ static void PSX_SoundWaitsNoMore(void)
    fe->prev->next = e;
    fe->prev = e;
    e->event_time = next;
+   stop_moved = true;
 
    if(!events_running)
       SetProcessorStop();
@@ -1931,7 +1988,8 @@ void ForceEventUpdates(const int32_t timestamp)
 
    PSX_SetEventNT(PSX_EVENT_SIO, SIO_Update(timestamp));
 
-   first_real_ts = FirstRealEventTS();
+   stop_moved    = false;
+   first_real_ts = FirstRealEventTS(irq_waits);
    CPU_SetEventNT(first_real_ts);
 }
 
@@ -6410,6 +6468,7 @@ static void check_variables(bool startup)
       if (want_fast_pal != fast_pal) {
          fast_pal = want_fast_pal;
          has_new_timing = true;
+         GPU_Unlazy();
       }
    }
 
@@ -8399,7 +8458,9 @@ void retro_run(void)
    RunningNT = -1;
    /* the link cable's frame-start advance, before anything runs */
    sio_link_frame_begin();
-   first_real_ts = FirstRealEventTS();
+   irq_waits     = IRQ_Pending();
+   stop_moved    = false;
+   first_real_ts = FirstRealEventTS(irq_waits);
    CPU_SetEventNT(first_real_ts);
    timestamp = CPU_Run(PSX_CPU, timestamp);
 

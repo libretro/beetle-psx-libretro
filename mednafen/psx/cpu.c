@@ -1102,7 +1102,14 @@ int CPU_StateAction(PS_CPU *self, StateMem *sm, const unsigned load, const bool 
 
       SFEND
    };
-   int ret = MDFNSS_StateAction(sm, load, data_only, StateRegs, "CPU");
+   const int32_t stop = next_event_ts;
+   int ret;
+
+   if (!load)
+      next_event_ts = PSX_StateStopTS();
+   ret = MDFNSS_StateAction(sm, load, data_only, StateRegs, "CPU");
+   if (!load)
+      next_event_ts = stop;
 
    ret &= GTE_StateAction(sm, load, data_only);
 
