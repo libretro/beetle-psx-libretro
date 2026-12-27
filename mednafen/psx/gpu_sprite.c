@@ -215,6 +215,22 @@ static INLINE int DrawSpriteFillVec(PS_GPU *gpu, int32_t x, int32_t y,
 #endif
 #endif
 
+/* The console draws a sprite two pixels at a time, counted from its first
+ * column, drawn or not. The second gets the texel after the first one's
+ * (u here), without the texture window, or the same one if the next is in
+ * another line of the texture cache. That shows if the sprite starts at an
+ * odd texel and is not flipped (nugget, tests/gpu/rect-flip). */
+#define SPR_ODD_TEXEL(fbw, gpu, u, v, MO_LIT, TRACK_LIT) \
+do { \
+   const uint32_t next_ = (((u) & (gpu)->SUCV.TWX_AND) \
+         + (gpu)->SUCV.TWX_ADD + 1) & (15 >> (MO_LIT)); \
+   if (next_) \
+      (gpu)->SUCV.TWX_ADD++; \
+   fbw = GPU_GETTEXEL(MO_LIT, TRACK_LIT)(gpu, (u), (v)); \
+   if (next_) \
+      (gpu)->SUCV.TWX_ADD--; \
+} while (0)
+
 /* TRACK_LIT: drawn by a lane drawing bands, its rows and its texture
  * cache reads stamped (gpu.h, tc_pos) */
 #define DEFINE_DrawSpriteX(SUFFIX, T_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, FX_LIT, FY_LIT, TRACK_LIT) \
@@ -233,6 +249,8 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
    int32_t y_start          = y_arg; \
    int32_t y_bound          = y_arg + h; \
    int32_t  y; \
+   /* see SPR_ODD_TEXEL */ \
+   const bool odd = (T_LIT) && !(FX_LIT) && (u_arg & 1); \
    /*printf("[GPU] Sprite: x=%d, y=%d, w=%d, h=%d\n", x_arg, y_arg, w, h);*/ \
    if (T_LIT) \
    { \
@@ -245,9 +263,6 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
          u_inc = -1; \
          u |= 1; \
       } \
-      /* FIXME: Something weird happens when lower bit of u is set and we're not doing horizontal flip, but I'm not sure what it is exactly(needs testing) */ \
-      /* It may only happen to the first pixel, so look for that case too during testing. */ \
-      /* else u = (u + 1) & ~1; */ \
       if (FY_LIT) \
          v_inc = -1; \
    } \
@@ -302,7 +317,10 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
             if (T_LIT) \
             { \
                uint16_t fbw; \
-               fbw = GPU_GETTEXEL(MO_LIT, TRACK_LIT)(gpu, u_r, v); \
+               if (odd && ((x - x_arg) & 1)) \
+                  SPR_ODD_TEXEL(fbw, gpu, (uint8_t)(u_r - 1), v, MO_LIT, TRACK_LIT); \
+               else \
+                  fbw = GPU_GETTEXEL(MO_LIT, TRACK_LIT)(gpu, u_r, v); \
                if (fbw) \
                { \
                   if (TM_LIT) \
@@ -607,6 +625,53 @@ static INLINE void SpriteUV(sprite_uv *uv, uint8_t u, uint8_t v,
 #define GPU_SPR_RHI_PUSH_HOOK(gpu, x, y, w, h, u, v, color, clut, T_LIT, TM_LIT, MO_LIT, BM_VAL, ME_LIT) ((void)0)
 #endif
 
+/* A piece of a textured sprite to the hardware renderer */
+static NO_INLINE void sprite_piece(PS_GPU *gpu, int32_t x, int32_t y,
+      int32_t w, int32_t h, uint8_t u, uint8_t v, uint32_t color,
+      uint32_t clut, int spr_tm, int spr_mo, int spr_bm, int spr_me)
+{
+   GPU_SPR_RHI_PUSH_HOOK(gpu, x, y, w, h, u, v, color, clut, 1, spr_tm, spr_mo, spr_bm, spr_me);
+}
+
+/* The texel column i of a sprite that starts at an odd one gets, through
+ * the texture window (SPR_ODD_TEXEL) */
+static INLINE unsigned sprite_odd_column(const PS_GPU *gpu, uint8_t u,
+      int32_t i, unsigned line)
+{
+   const unsigned second = i & 1;
+   const unsigned t      = ((uint8_t)(u + i - second) & ~(gpu->tww << 3) & 0xFF)
+      | ((gpu->twx & gpu->tww) << 3);
+   return (second && ((t + 1) & (line - 1))) ? t + 1 : t;
+}
+
+/* Such a sprite to the hardware renderer, in runs of texels one after the
+ * other */
+static NO_INLINE void sprite_odd_start(PS_GPU *gpu, int32_t x, int32_t y,
+      int32_t w, int32_t h, uint8_t u, uint8_t v, uint32_t color,
+      uint32_t clut, int spr_tm, int spr_mo, int spr_bm, int spr_me)
+{
+   const unsigned line = 16u >> spr_mo;
+   int32_t from = 0, i;
+   unsigned first = sprite_odd_column(gpu, u, 0, line), last = first;
+   if (gpu->tww)
+      rhi_intf_set_tex_window(0, gpu->twh, 0, gpu->twy);
+   for (i = 1; i <= w; i++)
+   {
+      const unsigned next = i < w ? sprite_odd_column(gpu, u, i, line) : 0;
+      if (i < w && next == last + 1)
+      {
+         last = next;
+         continue;
+      }
+      sprite_piece(gpu, x + from, y, i - from, h, (uint8_t)first, v, color,
+            clut, spr_tm, spr_mo, spr_bm, spr_me);
+      from  = i;
+      first = last = next;
+   }
+   if (gpu->tww)
+      rhi_intf_set_tex_window(gpu->tww, gpu->twh, gpu->twx, gpu->twy);
+}
+
 /* A sprite routine (DrawSprite_*) */
 typedef void (*gpu_draw_sprite_fn)(PS_GPU *gpu, int32_t x, int32_t y,
       int32_t w, int32_t h, uint8_t u, uint8_t v, uint32_t color,
@@ -681,7 +746,12 @@ static NO_INLINE void Command_DrawSprite_S##S_LIT##_T##T_LIT(PS_GPU *gpu, \
    } \
    x = sign_x_to_s32(11, x + gpu->OffsX); \
    y = sign_x_to_s32(11, y + gpu->OffsY); \
-   GPU_SPR_RHI_PUSH_HOOK(gpu, x, y, w, h, u, v, color, clut, T_LIT, spr_tm, spr_mo, spr_bm, spr_me); \
+   if ((T_LIT) && (u & 1) && w && !(gpu->SpriteFlip & 0x1000) \
+         && GPU_ON_EMU_THREAD(gpu) \
+         && rhi_intf_repeats_texels(spr_bm >= 0 || spr_me)) \
+      sprite_odd_start(gpu, x, y, w, h, u, v, color, clut, spr_tm, spr_mo, spr_bm, spr_me); \
+   else \
+      GPU_SPR_RHI_PUSH_HOOK(gpu, x, y, w, h, u, v, color, clut, T_LIT, spr_tm, spr_mo, spr_bm, spr_me); \
    /* Timing without drawing: on the emulation thread for the GPU thread, \
     * and without a software renderer, where nothing draws */ \
    if (gpu->role == GPU_ROLE_FRONT || !GPU_HAS_SW(gpu)) \

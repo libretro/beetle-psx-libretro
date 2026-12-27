@@ -2369,7 +2369,10 @@ static INLINE void gpu_write(const int32_t timestamp, uint32_t A, uint32_t V,
                gpu_thread_gp1(V | (command << 24));
             break;
 
-         case 0x10:  /* GPU info(?) */
+         case 0x10:  /* GPU info(?), and its mirrors */
+         case 0x11: case 0x12: case 0x13: case 0x14: case 0x15:
+         case 0x16: case 0x17: case 0x18: case 0x19: case 0x1A:
+         case 0x1B: case 0x1C: case 0x1D: case 0x1E: case 0x1F:
             /* (free code's answer is the value alone: what the console
              * leaves above it from the read before is the game's lane's) */
             if (lanes && gpu_lane_free)
@@ -2526,7 +2529,9 @@ static uint32_t GPU_ReadGame(const int32_t timestamp, uint32_t A)
 
       ret |= (!GPU.field) << 13;
 
-      if(GPU.DMAControl & 0x02)
+      /* A DMA's request, or with a direction of 1 whether the FIFO has room */
+      if(     (GPU.DMAControl & 0x02)
+           || (GPU.DMAControl == 1 && GPU_BlitterFIFO.in_count < GPU_FIFO_WORDS))
          ret |= 1 << 25;
 
       ret |= GPU.IRQPending << 24;

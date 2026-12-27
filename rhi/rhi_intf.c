@@ -356,6 +356,41 @@ static bool rhi_intf_open_metal(bool is_pal)
 }
 #endif
 
+/* What rhi_intf_repeats_texels goes by: a texture filter, which sprites are
+ * kept from it (1: opaque ones, 2: all), and Replace Textures */
+static bool     rhi_filters_textures;
+static bool     rhi_replaces_textures;
+static unsigned rhi_unfiltered_sprites;
+
+bool rhi_intf_repeats_texels(bool blended)
+{
+   if (rhi_replaces_textures)
+      return false;
+   return !rhi_filters_textures || rhi_intf_on_console_grid()
+         || rhi_unfiltered_sprites > (blended ? 1u : 0u);
+}
+
+static const char *rhi_option(const char *key)
+{
+   struct retro_variable var;
+   var.key   = key;
+   var.value = NULL;
+   if (!environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || !var.value)
+      return "";
+   return var.value;
+}
+
+static void rhi_read_sprite_options(void)
+{
+   const char *value      = rhi_option(BEETLE_OPT(filter));
+   rhi_filters_textures   = *value && strcmp(value, "nearest");
+   rhi_replaces_textures  = !strcmp(rhi_option(BEETLE_OPT(replace_textures)),
+         "enabled");
+   value                  = rhi_option(BEETLE_OPT(filter_exclude_sprite));
+   rhi_unfiltered_sprites = !strcmp(value, "all") ? 2
+         : !strcmp(value, "opaque") ? 1 : 0;
+}
+
 bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
 {
    unsigned preferred = RETRO_HW_CONTEXT_DUMMY;
@@ -375,6 +410,7 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
 #endif
 
    tt_coh_reset();
+   rhi_read_sprite_options();
 
    if (force_type != FORCE_SOFTWARE)
    {
@@ -594,6 +630,8 @@ void rhi_intf_close(void)
 
 void rhi_intf_refresh_variables(void)
 {
+   rhi_read_sprite_options();
+
    switch (rhi_type)
    {
       case RHI_SOFTWARE:
