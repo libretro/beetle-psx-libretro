@@ -2922,7 +2922,46 @@ static const patch_manager_patch_t lane_patches[] = {
    }
 };
 
+/* ---- Colin McRae Rally 2.0 ------------------------------------------ */
+
+#include "cmr2/addresses.h"
+#include "cmr2/code.h"
+
+static const uint32_t cmr2_old_wide[] = {0x80820000u, 0x80824000u, 0x80828000u};
+
+/* The stage overlay supplies the view call and scene getter. The
+ * track draw is in the resident renderer. The overlay loads while
+ * the menu is still visible. The game switches the low nibble of
+ * its display mode from 2 (menu) to 5 (stage) under a blank screen. */
+#define CMR2_PATCHES(v, V, mode) \
+static const patch_manager_write_t cmr2_##v##_wide_writes[] = { \
+   {CMR2_ADDR(V, WIDE_SITE), JAL(CMR2_WIDE_CODE), JAL(CMR2_ADDR(V, DRAW_VIEW))} \
+}; \
+static const patch_manager_patch_t cmr2_##v##_patches[] = { \
+   { \
+      BEETLE_OPT(patch_cmr2_widescreen), \
+      "Widescreen (Restart)", \
+      "Widens the single-player stage view and keeps the instruments " \
+      "at the edge. Auto follows Widescreen (Hint).", \
+      pm_widescreen_values, cmr2_##v##_wide_writes, cmr2_##v##_wide_code, \
+      CMR2_WIDE_CODE, 0x8081c000u, 0x8081c004u, \
+      cmr2_old_wide, COUNT(cmr2_old_wide), \
+      COUNT(cmr2_##v##_wide_code), 18, COUNT(pm_widescreen_values), \
+      COUNT(cmr2_##v##_wide_writes), NULL, 0, 0, \
+      PATCH_MANAGER_STATE_KEPT | PATCH_MANAGER_WIDESCREEN | \
+      PATCH_MANAGER_WIDESCREEN_IN | PATCH_MANAGER_EXACT_WORDS, \
+      NULL, 0, PM_WIDESCREEN_AUTO, NULL, 0, NULL, 0, {mode, 0xf, 5} \
+   } \
+};
+
+CMR2_PATCHES(us, US, 0x80050898u)
+CMR2_PATCHES(jp, JP, 0x80050898u)
+CMR2_PATCHES(eu, EU, 0x80050888u)
+
 static const patch_manager_game_t patch_manager_games[] = {
+   {"SLUS-01222", cmr2_us_patches, COUNT(cmr2_us_patches)},
+   {"SLPS-02878", cmr2_jp_patches, COUNT(cmr2_jp_patches)},
+   {"SLES-02605", cmr2_eu_patches, COUNT(cmr2_eu_patches)},
    {"SCUS-94228", spyro_us_patches, COUNT(spyro_us_patches)},
    {"SCES-01438", spyro_eu_patches, COUNT(spyro_eu_patches)},
    {"SCPS-10083", spyro_jp_patches, COUNT(spyro_jp_patches)},
@@ -3605,10 +3644,13 @@ int patch_manager_widescreen_project(void)
    return patch_manager_widescreen_word && *patch_manager_widescreen_word;
 }
 
-/* A patch's or a group's condition: none, or its word masked not zero */
 static int pm_ready(const uint8_t *ram, const patch_manager_ready_t *r)
 {
-   return !r->mask || (pm_read(ram, r->address) & r->mask) != 0;
+   uint32_t word;
+   if (!r->mask)
+      return 1;
+   word = pm_read(ram, r->address) & r->mask;
+   return r->value ? word == r->value : word != 0;
 }
 
 static void pm_write(uint8_t *ram, uint32_t address, uint32_t value)
