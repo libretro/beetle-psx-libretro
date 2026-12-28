@@ -10,7 +10,9 @@ SECTIONS
    .text : { *(.text.entry) *(.text) *(.text.*) *(.rodata) *(.rodata.*) }
    ASSERT(. <= 0x8088ae00, "the code is past its memory")
    bt_regs = 0x8088ae00;   /* 34 words each */
+   bt_face_req = 0x8088ae90;   /* PATCH_MANAGER_FACES_PORT's */
    bt_regs2 = 0x8088af00;
+   bt_face_on = 0x8088af90;    /* nonzero while a build runs */
    bt = 0x8088b000;
    bt_stack = 0x808ff000;
    /* the frame's build runs below the hooks' stack: a redraw's hooks

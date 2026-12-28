@@ -30,7 +30,8 @@ static INLINE uint32_t ch_read(const pm_chain_mem_t *m, uint32_t a)
 uint32_t pm_chain_ops(void)
 {
    return (1u << PATCH_MANAGER_CHAIN_MOVE) | (1u << PATCH_MANAGER_CHAIN_DROP)
-      | (1u << PATCH_MANAGER_CHAIN_MARK) | (1u << PATCH_MANAGER_CHAIN_HEADS);
+      | (1u << PATCH_MANAGER_CHAIN_MARK) | (1u << PATCH_MANAGER_CHAIN_HEADS)
+      | (1u << PATCH_MANAGER_CHAIN_CLEAR);
 }
 
 /* a lies in one of the n ranges lo[i] .. hi[i], in address order and
@@ -210,6 +211,19 @@ static void ch_mark(const pm_chain_mem_t *m, uint32_t req)
    OUT(17, n);
 }
 
+/* A table as it is before anything is put into it */
+static void ch_clear(const pm_chain_mem_t *m, uint32_t req)
+{
+   uint32_t at = ARG(1), n = ARG(2), back = ARG(3), i;
+   if (!n || n > CH_STEPS)
+      return;
+   for (i = back ? 1 : 0; i < (back ? n : n - 1); i++)
+   {
+      uint32_t a = at + 4u * i;
+      WR(a, (RD(a) & 0xFF000000u) | ((back ? a - 4u : a + 4u) & CH_ADDR));
+   }
+}
+
 uint32_t pm_chain_run(const pm_chain_mem_t *m, uint32_t req)
 {
    uint32_t op = ARG(0);
@@ -219,6 +233,7 @@ uint32_t pm_chain_run(const pm_chain_mem_t *m, uint32_t req)
       case PATCH_MANAGER_CHAIN_DROP:  ch_drop(m, req);  break;
       case PATCH_MANAGER_CHAIN_MARK:  ch_mark(m, req);  break;
       case PATCH_MANAGER_CHAIN_HEADS: ch_heads(m, req); break;
+      case PATCH_MANAGER_CHAIN_CLEAR: ch_clear(m, req); break;
       default: return 0;
    }
    return op;

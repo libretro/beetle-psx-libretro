@@ -360,6 +360,7 @@ static const u8 bt_kinds[7] = { 0, 1, 1, 2, 2, 3, 3 };
 
 /* bt_fps.S: the game's registers at a hook, by number (32 hi, 33 lo) */
 extern u32 bt_regs2[34];
+extern volatile u32 bt_face_on;   /* bt_fps.S, bt_emit0 */
 
 /* An angle's step the short way round */
 static s32 bt_wrap(s32 d)
@@ -1070,6 +1071,7 @@ static void bt_dma(u32 head)
 #define BT_CHAIN_DROP  3u
 #define BT_CHAIN_MARK  4u
 #define BT_CHAIN_HEADS 5u
+#define BT_CHAIN_CLEAR 6u
 #define CREQ ((volatile u32 *)bt.creq)
 static void bt_chain(void)
 {
@@ -1213,7 +1215,7 @@ static u32 bt_table_word(u32 s, u32 a)
  * one of them */
 static void bt_clear(u32 s)
 {
-   u32 t, e;
+   u32 t;
    for (t = 0; t < 7; t++)
    {
       const u32 lo = (s + bt_tables[t][0]) & 0xffffffu, n = bt_tables[t][1],
@@ -1225,13 +1227,11 @@ static void bt_clear(u32 s)
       if (k == BT_END_WALK)
          continue;
       LINK(end) = (LINK(end) & 0xff000000u) | w;
-      for (e = 0; e < n; e++)
-      {
-         const u32 a = lo + 4 * e;
-         if (a == end)
-            continue;
-         LINK(a) = (LINK(a) & 0xff000000u) | (rev ? a - 4 : a + 4);
-      }
+      CREQ[0] = BT_CHAIN_CLEAR;
+      CREQ[1] = lo;
+      CREQ[2] = n;
+      CREQ[3] = rev;
+      bt_chain();
    }
 }
 
@@ -3065,6 +3065,8 @@ void bt_build(void)
 {
    bt_init();
    bt.in_build = 1;
+   bt_face_on = 1;
    bt_build_frame();
+   bt_face_on = 0;
    bt.in_build = 0;
 }

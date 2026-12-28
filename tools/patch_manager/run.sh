@@ -72,6 +72,13 @@ $CC -std=c89 -pedantic -Wall -Wno-long-long -O1 ${SANITIZE:-} \
    patch_manager/patch_manager_terrain.c patch_manager/patch_manager_unpack.c
 ${RUN:-} tools/patch_manager/pm_terrain_test
 
+# The faces PATCH_MANAGER_FACES_PORT draws, on the host with the core's GTE
+$CC -std=gnu99 -Wall -O1 ${SANITIZE:-} -Ilibretro-common/include -I. \
+   -Imednafen -o tools/patch_manager/pm_faces_test \
+   tools/patch_manager/pm_faces_test.c \
+   patch_manager/patch_manager_faces.c -lm
+${RUN:-} tools/patch_manager/pm_faces_test
+
 # Final Fantasy VII's modules kept in Expansion RAM and its Fast I/O, its
 # code on the host, the core's unpacking with it
 $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -DHAVE_CHD \

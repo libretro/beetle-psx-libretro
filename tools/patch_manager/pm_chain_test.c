@@ -12,6 +12,8 @@
  *  - HEADS: the words of tables that lead into a range, by their index
  *    over the tables, whatever lies between the nodes there (a run with
  *    words that are no node's); a list with no room is not whole;
+ *  - CLEAR: a table linked either way, its last word and the words about it
+ *    as they were;
  *  - an op there is not does nothing;
  *  - all of it the same with part of the memory lent, which is then read
  *    where it lies and not asked for.
@@ -248,6 +250,32 @@ static void test_mark(void)
    check(R(17) == 6, "mark: nodes walked");
 }
 
+static void test_clear(void)
+{
+   uint32_t w[4], i;
+   for (i = 0; i < 6; i++)
+      W(0x100 + 4 * i) = 0x05123450u + i;
+   w[0] = PATCH_MANAGER_CHAIN_CLEAR; w[1] = 0x104; w[2] = 4; w[3] = 0;
+   req(w, 4);
+   check(pm_chain_run(&m, REQ) == PATCH_MANAGER_CHAIN_CLEAR, "clear: run");
+   check(W(0x104) == 0x05000108u && W(0x108) == 0x0500010Cu
+         && W(0x10C) == 0x05000110u, "clear: each word to the next");
+   check(W(0x100) == 0x05123450u && W(0x110) == 0x05123454u
+         && W(0x114) == 0x05123455u, "clear: no other word");
+   W(0x104) = 0x07AAAAACu;
+   w[3] = 1;
+   req(w, 4);
+   pm_chain_run(&m, REQ);
+   check(W(0x104) == 0x07AAAAACu && W(0x108) == 0x05000104u
+         && W(0x10C) == 0x05000108u && W(0x110) == 0x0500010Cu
+         && W(0x114) == 0x05123455u, "clear: backwards");
+   w[2] = 0;
+   req(w, 4);
+   pm_chain_run(&m, REQ);
+   check(W(0x104) == 0x07AAAAACu && W(0x100) == 0x05123450u,
+         "clear: no words");
+}
+
 static void test_all(void)
 {
    uint32_t w[1];
@@ -256,12 +284,13 @@ static void test_all(void)
    test_move();
    test_drop();
    test_mark();
+   test_clear();
    memset(mem, 0, sizeof(mem));
    w[0] = 99;
    req(w, 1);
    check(pm_chain_run(&m, REQ) == 0 && R(5) == 0 && R(8) == 0,
          "an op there is not does nothing");
-   check(pm_chain_ops() == 0x3Cu, "the ops there are");
+   check(pm_chain_ops() == 0x7Cu, "the ops there are");
 }
 
 int main(void)

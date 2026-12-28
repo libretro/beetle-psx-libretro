@@ -117,6 +117,8 @@ bt_entry_emit:
 
 /* The game's $gp: the library's small data, the same everywhere in the
  * battle; the hooks of the draws use it as their base and set it back */
+/* the parts draw past its last face */
+#define FA_B_EMIT_DONE (FA_B_EMIT_SKIP + 0x5a4)
 #define GP_HI (FA_GP >> 16)
 #define GP_LO (FA_GP & 0xffff)
 
@@ -187,7 +189,40 @@ POST(4)
 /* Where the parts draw begins a model's faces: bt_emit(), then the
  * address the site's two words put into $at */
 bt_emit0:
-	KEEP_GP
+	/* in a build the core draws them (PATCH_MANAGER_FACES_PORT), if it
+	 * can: the routine goes on where it is done with them. $v0, $v1 and
+	 * the $t registers hold nothing here */
+	lui	$t0, %hi(bt_face_on)
+	lw	$t1, %lo(bt_face_on)($t0)
+	addiu	$t0, $t0, %lo(bt_face_req)
+	beqz	$t1, 1f
+	ori	$t1, $zero, 1
+	sw	$t1, 0($t0)
+	sw	$a0, 4($t0)
+	sw	$a1, 8($t0)
+	sw	$a2, 12($t0)
+	sw	$a3, 16($t0)
+	sw	$s0, 20($t0)
+	sw	$s1, 24($t0)
+	sw	$s2, 28($t0)
+	sw	$s3, 32($t0)
+	sw	$s4, 36($t0)
+	sw	$s5, 40($t0)
+	sw	$s6, 44($t0)
+	sw	$s7, 48($t0)
+	sw	$fp, 52($t0)
+	lui	$t2, 0x1f80
+	sw	$t0, 0x208c($t2)
+	lw	$t1, 0($t0)
+	lui	$at, (FA_B_EMIT_SKIP >> 16)
+	bgez	$t1, 2f
+	lw	$a3, 16($t0)
+	lw	$s7, 48($t0)
+	j	FA_B_EMIT_DONE
+	lw	$fp, 52($t0)
+2:	j	FA_B_EMIT_RET
+	ori	$at, $at, (FA_B_EMIT_SKIP & 0xffff)
+1:	KEEP_GP
 	lui	$sp, %hi(bt_stack)
 	addiu	$sp, $sp, %lo(bt_stack)
 	jal	bt_emit

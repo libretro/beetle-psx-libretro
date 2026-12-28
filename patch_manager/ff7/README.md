@@ -313,7 +313,8 @@ the final ones; the notes' earlier trees used others (see 15).
 | 0x1F802078 | PATCH_MANAGER_READ_PORT | Fast I/O's reads from the disc image (4.12) |
 | 0x1F802080 | PATCH_MANAGER_UNPACK_PORT | Fast I/O's unpacking on the host: the modules' gzip, the streamed files' LZSS (4.12) |
 | 0x1F802088 | PATCH_MANAGER_TERRAIN_PORT | the world map's land drawn far out on the host (7.3) |
-| 0x1F802084 | PATCH_MANAGER_CHAIN_PORT | the battle's walks of its ordering tables on the host: frame k's draws taken out, the other packets found, the pictures' packets spliced into frame k's entries (6.3) |
+| 0x1F802084 | PATCH_MANAGER_CHAIN_PORT | the battle's walks of its ordering tables on the host: frame k's draws taken out, the other packets found, the pictures' packets spliced into frame k's entries, the tables they are drawn into cleared (6.3) |
+| 0x1F80208C | PATCH_MANAGER_FACES_PORT | in the battle's pictures, the faces of a model turned and put into the table on the host, in the place of the parts draw's loops (0x800D2AB4 to 0x800D3274): patch_manager/patch_manager_faces.c. Not done with PGXP on: the game's loops run then (6.3) |
 
 Idle loops of the game's own are not part of this tree's FF7 patch (11).
 
@@ -1596,7 +1597,7 @@ Commit d90298e4. 18 site words in `scus94163_battle_writes`:
 | 0x800BA114, 0x800BACE4, 0x800BB2A0 | 0x03E00008 (jr $ra) made j | posts of stage, actor, shadow | 0x30, 0x38, 0x40 |
 | 0x800BA758 (root), 0x800BA7E4, 0x800BABE0, 0x800BAC30, 0x800BB794, 0x800C1430 (root rotations), 0x800BB10C (bones) | 0x0C00F087 (jal RotMatrix 0x8003c21c) | record the rotation words | 0x48 (root), 0x50 (bone) |
 | 0x800D32AC | 0x03E00008 | post_emit, the parts draw's return | 0x58 |
-| 0x800D2AAC (Japanese 0x800D2E88) | 0x3C01800D | bt_entry_emit, the parts draw where its faces begin | 0x60 |
+| 0x800D2AAC (Japanese 0x800D2E88) | 0x3C01800D | bt_entry_emit, the parts draw where its faces begin; in a build the core draws them (PATCH_MANAGER_FACES_PORT) | 0x60 |
 
 ### 6.1 Design
 

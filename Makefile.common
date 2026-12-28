@@ -202,6 +202,7 @@ endif
                 $(CORE_DIR)/patch_manager/patch_manager.c \
                 $(CORE_DIR)/patch_manager/patch_manager_unpack.c \
                 $(CORE_DIR)/patch_manager/patch_manager_chain.c \
+                $(CORE_DIR)/patch_manager/patch_manager_faces.c \
                 $(CORE_DIR)/patch_manager/patch_manager_terrain.c
 
    SOURCES_C +=   $(MEDNAFEN_DIR)/mempatcher.c \

@@ -235,12 +235,18 @@ RETRO_BEGIN_DECLS
  *   whose link leads into lo .. hi, each listed as its index over all the
  *   tables in turn.
  *     1 lo  2 hi  3 tables  4 n  5 list  6 its room
- *     -> 7 words listed  8 1 where the list held them all, else 0 */
+ *     -> 7 words listed  8 1 where the list held them all, else 0
+ *
+ *   CLEAR: a table's words each linked to the one after, or before it for
+ *   one that goes backwards, but for the one the chain leaves it by (the
+ *   last, or the first), which stays. Their top bytes stay.
+ *     1 the table's first word  2 its words  3 nonzero: backwards */
 #define PATCH_MANAGER_CHAIN_PORT  0x1F802084u
 #define PATCH_MANAGER_CHAIN_MOVE  2u
 #define PATCH_MANAGER_CHAIN_DROP  3u
 #define PATCH_MANAGER_CHAIN_MARK  4u
 #define PATCH_MANAGER_CHAIN_HEADS 5u
+#define PATCH_MANAGER_CHAIN_CLEAR 6u
 
 /* The land of Final Fantasy VII's world map drawn far out, from its file
  * on the disc, by the host (patch_manager_terrain.c), for a patch in the
@@ -266,6 +272,16 @@ RETRO_BEGIN_DECLS
 #define PATCH_MANAGER_TERRAIN_DRAW 1u
 #define PATCH_MANAGER_TERRAIN_BEND 2u
 #define PATCH_MANAGER_TERRAIN_HORIZON 3u
+
+/* The faces of a model of Final Fantasy VII's battles turned and put into
+ * an ordering table by the host (patch_manager_faces.c), for free work that
+ * draws the battle again. A patch's code writes here the address of a
+ * request (patch_manager_faces.h has its words); the matrix and the rest of
+ * the GTE are what it holds, and it is left as the game's code leaves it.
+ * The op's top bit is set where it was done: otherwise nothing was, and the
+ * game's own code has it to do (memory other than the console's RAM and
+ * patch memory, or PGXP on, which follows the processor's own work). */
+#define PATCH_MANAGER_FACES_PORT 0x1F80208Cu
 
 /* NCLIP's unused bits let an opted-in game patch name the original
  * rendering instructions that may recover winding from PGXP. Bits 8..10

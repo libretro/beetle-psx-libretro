@@ -50,6 +50,7 @@ retro_input_state_t dbg_input_state_cb = 0;
 #include "deps/openbios/openbios.bin.h"
 #include "patch_manager/patch_manager_unpack.h"
 #include "patch_manager/patch_manager_chain.h"
+#include "patch_manager/patch_manager_faces.h"
 #include "patch_manager/patch_manager_terrain.h"
 
 #if defined(HAVE_ASHMEM) || defined(HAVE_SHM)
@@ -2561,6 +2562,40 @@ static void pm_terrain_corner(void *user, uint32_t address, uint32_t value,
    PGXP_StoreVertex(address, x / 65536.f, y / 65536.f, (float)z, value);
 }
 
+/* ---- PATCH_MANAGER_FACES_PORT: a model's faces drawn on the host
+ * (patch_manager_faces.c) */
+
+static uint8_t *pm_faces_lend(void *user, uint32_t address, uint32_t bytes)
+{
+   const uint32_t a = address & 0x1FFFFFFFu;
+   (void)user;
+   if (address - 0x80000000u >= 0x20000000u && address >= 0x20000000u)
+      return NULL;
+   if (a < MainRAM->size && bytes <= MainRAM->size - a)
+      return MainRAM->data8 + a;
+   if (PATCH_MEM_HAS(a) && bytes <= PSX_PATCH_MEM_SIZE - PATCH_MEM_OFFSET(a))
+      return PatchMem->data8 + PATCH_MEM_OFFSET(a);
+   return NULL;
+}
+
+static void pm_faces_write(void *user, uint32_t address)
+{
+   (void)user;
+   if ((address & 0x1FFFFFFFu) < PSX_RAM_WINDOW_SIZE)
+      CPU_KeepRAMWrite(address & PSX_RAMMask());
+}
+
+static void PatchManagerFaces(uint32_t address)
+{
+   pm_faces_mem_t m;
+   if (!MainRAM || PGXP_GetModes())
+      return;
+   m.lend  = pm_faces_lend;
+   m.write = pm_faces_write;
+   m.user  = NULL;
+   pm_faces_run(&m, address);
+}
+
 static void PatchManagerTerrain(uint32_t address)
 {
    pm_terrain_mem_t m;
@@ -2615,6 +2650,12 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
    {
       if (patch_manager_game())
          PatchManagerTerrain(V);
+      return;
+   }
+   if(A == PATCH_MANAGER_FACES_PORT)
+   {
+      if (patch_manager_game())
+         PatchManagerFaces(V);
       return;
    }
    if(timestamp >= events[PSX_EVENT__SYNFIRST].next->event_time)
