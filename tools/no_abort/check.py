@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The core never ends the frontend's process, nor writes to its stdio:
 no abort() or exit() calls, printf()/puts() or
-stdout/stderr in the core's own sources (comments aside). A failure goes
+stdout/stderr in the core's own sources (comments aside, and what only a
+build that checks the core has). A failure goes
 to log_cb and the core carries on. Libraries kept as they come (deps/,
 libretro-common/) and test tools are not the core's.
 
@@ -34,6 +35,26 @@ def strip_comments(text):
             out.append(c); i += 1
     return ''.join(out)
 
+# What only a build made to check the core with defines, never one of the core
+CHECK_BUILDS = ('GL_KEPT_CHECK',)
+
+def strip_check_builds(text):
+    """What is between #ifdef CHECK and its #else or #endif out, line breaks kept."""
+    out, depth = [], 0
+    for line in text.split('\n'):
+        m = re.match(r'\s*#\s*(if|ifdef|ifndef|else|elif|endif)\b\s*(\w*)', line)
+        if depth:
+            if m and m.group(1).startswith('if'):
+                depth += 1
+            elif m and (m.group(1) == 'endif' or depth == 1):
+                depth -= 1
+            out.append('')
+            continue
+        if m and m.group(1) == 'ifdef' and m.group(2) in CHECK_BUILDS:
+            depth = 1
+        out.append(line)
+    return '\n'.join(out)
+
 def sources():
     for root in ROOTS:
         if os.path.isfile(root):
@@ -48,7 +69,8 @@ def sources():
 
 bad = 0
 for path in sorted(sources()):
-    text = strip_comments(open(path, encoding='utf-8', errors='replace').read())
+    text = strip_check_builds(strip_comments(
+        open(path, encoding='utf-8', errors='replace').read()))
     for no, line in enumerate(text.split('\n'), 1):
         m = CALL.search(line)
         if m:
