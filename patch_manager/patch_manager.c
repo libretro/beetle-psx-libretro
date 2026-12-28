@@ -2927,6 +2927,10 @@ static const patch_manager_patch_t lane_patches[] = {
 #include "cmr2/addresses.h"
 #include "cmr2/code.h"
 
+static const patch_manager_value_t cmr2_distance_values[] = {
+   {"enabled", "ON", 0x3FE0, 0, 0, 250, 1}
+};
+
 static const patch_manager_value_t cmr2_fps_values[] = {
    {"59.83",  "59.83fps",  2, 0,   0,      200, 1},
    {"60",     "60fps",     2, 0,   60000,  200, 1},
@@ -2945,6 +2949,7 @@ static const patch_manager_value_t cmr2_fps_values_pal[] = {
    {"120",    "100fps",          4, 0,   100000, 200, 1, 2, 1}
 };
 
+static const uint32_t cmr2_old_distance[] = {0x80810000u, 0x80814000u, 0x80818000u};
 static const uint32_t cmr2_old_wide[] = {0x80820000u, 0x80824000u, 0x80828000u};
 static const uint32_t cmr2_old_fps[] = {0x80830000u, 0x80834000u, 0x80838000u};
 
@@ -2958,6 +2963,19 @@ static const patch_manager_write_t cmr2_##v##_wide_writes[] = { \
 }; \
 static const patch_manager_write_t cmr2_##v##_fps_writes[] = { \
    {CMR2_ADDR(V, FPS_SITE), JAL(CMR2_FPS_CODE), JAL(CMR2_ADDR(V, GET_SCENE))} \
+}; \
+static const patch_manager_write_t cmr2_##v##_distance_gone[] = { \
+   {CMR2_ADDR(V, OLD_COUNT), 0, 0x24840001u} \
+}; \
+static const patch_manager_write_t cmr2_##v##_distance_writes[] = { \
+   {CMR2_ADDR(V, DISTANCE_SITE), JAL(CMR2_DISTANCE_CODE), \
+      JAL(CMR2_ADDR(V, DRAW_TRACK))}, \
+   {CMR2_ADDR(V, COUNT_SITE), J(CMR2_DISTANCE_CODE + CMR2_COUNT_ENTRY), \
+      J(CMR2_COUNT_RETURN(V))}, \
+   {CMR2_ADDR(V, CAMERA_SITE), JAL(CMR2_DISTANCE_CODE + CMR2_CAMERA_ENTRY), \
+      JAL(CMR2_ADDR(V, ADD_CAMERA))}, \
+   {0x80016ab4u, PATCH_MANAGER_RTPT_FAR, 0x4a280030u}, \
+   {0x80018bf0u, PATCH_MANAGER_RTPT_FAR, 0x4a280030u} \
 }; \
 static const patch_manager_patch_t cmr2_##v##_patches[] = { \
    { \
@@ -2986,6 +3004,20 @@ static const patch_manager_patch_t cmr2_##v##_patches[] = { \
       PATCH_MANAGER_STATE_KEPT | PATCH_MANAGER_WIDESCREEN | \
       PATCH_MANAGER_WIDESCREEN_IN | PATCH_MANAGER_EXACT_WORDS, \
       NULL, 0, PM_WIDESCREEN_AUTO, NULL, 0, NULL, 0, {mode, 0xf, 5} \
+   }, \
+   { \
+      BEETLE_OPT(patch_cmr2_distance), \
+      "Extended Draw Distance", \
+      "Draws more distant terrain, trees and other objects in single-player " \
+      "stages at a higher CPU cost.", \
+      cmr2_distance_values, cmr2_##v##_distance_writes, cmr2_##v##_distance_code, \
+      CMR2_DISTANCE_CODE, 0x8080c000u, 0x8080c000u, \
+      cmr2_old_distance, COUNT(cmr2_old_distance), \
+      COUNT(cmr2_##v##_distance_code), 2, COUNT(cmr2_distance_values), \
+      COUNT(cmr2_##v##_distance_writes), NULL, 0, 0, \
+      PATCH_MANAGER_STATE_KEPT | PATCH_MANAGER_EXACT_WORDS, \
+      NULL, 0, NULL, NULL, 0, NULL, 0, {0, 0}, \
+      cmr2_##v##_distance_gone, COUNT(cmr2_##v##_distance_gone) \
    } \
 };
 
@@ -3669,6 +3701,14 @@ static uint32_t pm_read(const uint8_t *ram, uint32_t address)
       | ((uint32_t)p[3] << 24);
 }
 
+int patch_manager_project_far(void)
+{
+   return pm_game && (pm_game->patches == cmr2_us_patches
+         || pm_game->patches == cmr2_jp_patches
+         || pm_game->patches == cmr2_eu_patches)
+      && pm_read(NULL, CMR2_PROJECT_FAR) == 1;
+}
+
 const patch_manager_crop_t *patch_manager_widescreen_crop(void)
 {
    return patch_manager_widescreen_scale && pm_spyro ? &pm_spyro->crop : NULL;
@@ -4212,6 +4252,15 @@ int patch_manager_frame(uint8_t *ram,
                         pm_read(ram, w->address) != w->original)
                      pm_write_words(ram, w, 1, 0, code_written);
                }
+            }
+            /* A restored Far draw may still have a full sector list.
+             * Stop new draws, but keep its camera bound and projection
+             * until the draw returns the list to the game. */
+            else if (p->code_address == CMR2_DISTANCE_CODE &&
+                  patch_manager_project_far())
+            {
+               if (pm_read(ram, p->writes[0].address) != p->writes[0].original)
+                  pm_write_words(ram, p->writes, 1, 0, code_written);
             }
             else
                pm_write_all(ram, p, 0, code_written);

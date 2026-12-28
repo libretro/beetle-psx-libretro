@@ -70,6 +70,7 @@
 
 #include "../../patch_manager/patch_manager.h"
 #include "../../patch_manager/ff7/ff_magic.h"
+#include "../../patch_manager/cmr2/addresses.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -754,6 +755,45 @@ static void cmr2_widescreen_test(uint8_t *ram, const patch_manager_game_t *game)
    patch_manager_frame(ram, note_written);
    check(patch_manager_widescreen_aspect == 16.0f / 9.0f,
          "the other stage buffer also gets widescreen");
+   patch_manager_set_game(NULL);
+}
+
+static void cmr2_distance_test(uint8_t *ram, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *p = patch_named(game, "_distance");
+   unsigned index = (unsigned)(p - game->patches);
+   unsigned i;
+
+   memset(ram, 0, RAM_SIZE);
+   patch_manager_set_game(game);
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   plant(ram, p);
+   patch_manager_select(index, "enabled");
+   frame(ram);
+   check(sites_are(ram, p, 1), "enabling extended draw distance installs the draw and sector hooks");
+
+   for (i = 0; i < p->num_writes; i++)
+   {
+      uint32_t op = p->writes[i].value >> 26;
+      if (op == 2 || op == 3)
+         check(p->writes[i].original >> 26 == op,
+               "the distance hooks keep the game's jump or call");
+   }
+   check(!patch_manager_project_far(), "normal projection outside an extended draw");
+   wr32(ram, CMR2_PROJECT_FAR, 1);
+   check(patch_manager_project_far(), "extended projection during the draw");
+   patch_manager_select(index, "disabled");
+   frame(ram);
+   frame(ram);
+   check(rd32(ram, p->writes[0].address) == p->writes[0].original,
+         "no new extended draw after switching off");
+   for (i = 1; i < p->num_writes; i++)
+      check(rd32(ram, p->writes[i].address) == p->writes[i].value,
+            "the active extended draw keeps its limits");
+   wr32(ram, CMR2_PROJECT_FAR, 0);
+   frame(ram);
+   check(sites_are(ram, p, 0) && !patch_manager_project_far(),
+         "the last extended draw has returned");
    patch_manager_set_game(NULL);
 }
 
@@ -1536,7 +1576,10 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
       spyro_region_test(ram, game);
    if (!strcmp(serial, "SLUS-01222") || !strcmp(serial, "SLES-02605")
          || !strcmp(serial, "SLPS-02878"))
+   {
       cmr2_widescreen_test(ram, game);
+      cmr2_distance_test(ram, game);
+   }
    if (!strcmp(serial, "SCUS-94228"))
    {
       spyro_geometry_test(ram, game);
@@ -2656,6 +2699,13 @@ static void scan_options(const struct retro_core_options_v2 *o)
             && !strcmp(d->category_key, "patch_manager"))
       {
          saw_option = 1;
+         if (strstr(d->key, "_patch_cmr2_distance"))
+            check(d->values[0].value && !strcmp(d->values[0].value, "disabled")
+                  && d->values[0].label && !strcmp(d->values[0].label, "OFF")
+                  && d->values[1].value && !strcmp(d->values[1].value, "enabled")
+                  && d->values[1].label && !strcmp(d->values[1].label, "ON")
+                  && !d->values[2].value,
+                  "Extended Draw Distance offers only OFF and ON");
          if (opt_game && spyro_frame_user(opt_game->patches))
          {
             const patch_manager_patch_t *p = patch_named(opt_game, d->key);

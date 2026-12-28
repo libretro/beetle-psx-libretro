@@ -1320,12 +1320,28 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
 {
    int32_t  aspect_q16 = gte_screen_aspect();
    bool     widescreen = aspect_q16 != 0;
+   int32_t  screen_x   = IR1;
    int16_t  tmp;
 
+   /* At extended distances, projecting saturated IR1 folds scenery
+    * back into view as the camera turns. Use the full transformed X
+    * for these triangles only. IR1 and depth retain their hardware
+    * limits. Bound the input before multiplying by a 17-bit divisor
+    * and a Q16 aspect, even for a malformed transform. */
+   if (instr == PATCH_MANAGER_RTPT_FAR && screen_x != MAC(1)
+         && patch_manager_project_far())
+   {
+      screen_x = MAC(1);
+      if (screen_x < -0x10000000)
+         screen_x = -0x10000000;
+      if (screen_x > 0x10000000)
+         screen_x = 0x10000000;
+   }
+
    if (widescreen)
-      SET_MAC(0, F((int64_t)OFX + ((IR1 * h_div_sz * aspect_q16) >> 16)) >> 16);
+      SET_MAC(0, F((int64_t)OFX + ((screen_x * h_div_sz * aspect_q16) >> 16)) >> 16);
    else
-      SET_MAC(0, F((int64_t)OFX + IR1 * h_div_sz) >> 16);
+      SET_MAC(0, F((int64_t)OFX + screen_x * h_div_sz) >> 16);
    tmp = Lm_G(0, MAC(0));
 
    SET_MAC(0, F((int64_t)OFY + IR2 * h_div_sz) >> 16);
@@ -1364,7 +1380,7 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
        * accumulators together. Keep the original result on any axis
        * that saturated and for commands without the 12-bit shift. */
       bool precise = (instr & (1u << 19)) && (PGXP_GetModes() & PGXP_PRECISE_PROJECTION);
-      bool use_x = precise && (acc[0] >> 12) == IR1;
+      bool use_x = precise && (acc[0] >> 12) == screen_x;
       bool use_y = precise && (acc[1] >> 12) == IR2;
       float precise_z, ratio, screen, x, y, precise_x, precise_y;
       float fofx       = ((float)OFX / (float)(1 << 16));
@@ -1380,7 +1396,7 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
       precise_z = pgxp_precise_z(acc[2]);
       ratio = precise ? pgxp_precise_h_div_sz(precise_z) : 0.f;
       screen = use_x && use_y ? ratio : pgxp_screen_h_div_sz(acc[2], precise_z);
-      x = use_x ? (float)acc[0] * (1.f / 4096.f) * ratio : (float)IR1 * screen;
+      x = use_x ? (float)acc[0] * (1.f / 4096.f) * ratio : (float)screen_x * screen;
       y = use_y ? (float)acc[1] * (1.f / 4096.f) * ratio : (float)IR2 * screen;
       precise_x = fofx + x * aspect;
       precise_y = fofy + y;
@@ -1414,7 +1430,7 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
             float clamp_h_div_sz = pgxp_precise_h_div_sz(65535.0f);
             precise_z = 65535.0f;
             precise_x = float_max(-0x400, float_min(
-                     fofx + ((float)IR1 * clamp_h_div_sz) * aspect, 0x3ff));
+                     fofx + ((float)screen_x * clamp_h_div_sz) * aspect, 0x3ff));
             precise_y = float_max(-0x400, float_min(
                      fofy + ((float)IR2 * clamp_h_div_sz), 0x3ff));
          }

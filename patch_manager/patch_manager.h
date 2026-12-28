@@ -300,6 +300,11 @@ RETRO_BEGIN_DECLS
 void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
       int vx, const uint32_t *rotation, int64_t *acc);
 
+/* RTPT with unused bit 6 set. Only a marked, extended scene can
+ * project X beyond the range of IR1. */
+#define PATCH_MANAGER_RTPT_FAR 0x4a280070u
+int patch_manager_project_far(void);
+
 /* Reserve a winding correction only if the active patch has space. */
 int patch_manager_take_winding(uint8_t *ram);
 

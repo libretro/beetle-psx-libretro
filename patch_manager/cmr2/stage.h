@@ -46,5 +46,5 @@ static inline unsigned scene_address(void)
 #define SINGLE_VIEW(scene) ((scene) && BYTE((scene) + 0x37a0) == 1 && \
       WORD(DISPLAY + 4) == ((HEIGHT << 16) | 512))
 
-/* The view hook calls back on the game's stack. */
+/* The view and draw-distance hooks call back on the game's stack. */
 extern unsigned original(unsigned, unsigned, unsigned, unsigned);
