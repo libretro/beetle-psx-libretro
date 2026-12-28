@@ -395,9 +395,10 @@ void     GPU_BeginPGXPDepthGroup(void);
 uint32_t GPU_ReadDMA(void);
 bool     GPU_DMACanWrite(void);
 /* Of n words that DMA sends from RAM, at addr there, those that are pixels
- * of a transfer to VRAM and leave it going on, taken at once as
- * GPU_WriteDMA() takes them one by one: how many, 0 where it has to */
-uint32_t GPU_WriteDMAPixels(const uint32_t *src, uint32_t n);
+ * of a transfer to VRAM and leave it going on, or a command's but for its
+ * last, taken at once as GPU_WriteDMA() takes them one by one: how many, 0
+ * where it has to */
+uint32_t GPU_WriteDMAWords(const uint32_t *src, uint32_t n);
 int32_t  GPU_DrawPaidTS(void);
 /* Up to when the GPU's updates find it owing that time and nothing else to
  * do, in the line's part it is in: 0 where one may do more */

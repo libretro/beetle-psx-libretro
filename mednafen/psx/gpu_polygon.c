@@ -70,6 +70,15 @@ struct i_group
 };
 typedef struct i_group i_group;
 
+/* What a span's blocks of eight pixels add to an interpolant, made once
+ * for the triangle */
+typedef struct
+{
+   uint32_t first[4];   /* the first four pixels: 0, d, 2d, 3d */
+   uint32_t four[4];    /* 4d, for the four after */
+   uint32_t eight[4];   /* 8d, for the next eight */
+} i_steps;
+
 struct i_deltas
 {
    uint32_t du_dx, dv_dx;
@@ -100,6 +109,8 @@ struct i_deltas
    float min_u, max_u, min_v, max_v;
    /* Seed bias of the perspective-correct U/V, in texels. */
    float pct_bias;
+   /* Of a textured triangle's (gpu_span_steps) */
+   i_steps u, v, r, g, b;
 };
 typedef struct i_deltas i_deltas;
 
@@ -898,23 +909,51 @@ typedef struct
 #endif
 typedef char gpu_texel_entry_is_16_bytes[sizeof(PS_GPU_TexCache_t) == 16 ? 1 : -1];
 
+static INLINE void gpu_steps(i_steps *s, const uint32_t d)
+{
 #if defined(__SSE2__)
-/* base, base + d, base + 2d, base + 3d; and the four after */
-#define GPU_LANES(lo, hi, base, d) \
+   const __m128i d1 = _mm_set1_epi32((int)d);
+   const __m128i d2 = _mm_slli_epi32(d1, 1);
+   const __m128i d4 = _mm_slli_epi32(d1, 2);
+   _mm_storeu_si128((__m128i*)s->first, _mm_add_epi32(_mm_slli_epi64(d1, 32),
+            _mm_slli_si128(d2, 8)));
+   _mm_storeu_si128((__m128i*)s->four, d4);
+   _mm_storeu_si128((__m128i*)s->eight, _mm_slli_epi32(d1, 3));
+#else
+   static const uint32_t k[4] = { 0, 1, 2, 3 };
+   vst1q_u32(s->first, vmulq_n_u32(vld1q_u32(k), d));
+   vst1q_u32(s->four, vdupq_n_u32(d * 4u));
+   vst1q_u32(s->eight, vdupq_n_u32(d * 8u));
+#endif
+}
+
+static void gpu_span_steps(i_deltas *idl, const int gouraud)
+{
+   gpu_steps(&idl->u, idl->du_dx);
+   gpu_steps(&idl->v, idl->dv_dx);
+   if (gouraud)
+   {
+      gpu_steps(&idl->r, idl->dr_dx);
+      gpu_steps(&idl->g, idl->dg_dx);
+      gpu_steps(&idl->b, idl->db_dx);
+   }
+}
+
+/* An interpolant's value at each of eight pixels */
+#if defined(__SSE2__)
+#define GPU_STEP_LOAD(from) _mm_loadu_si128((const __m128i*)(from))
+#define GPU_LANES(lo, hi, base, steps) \
    do { \
-      const __m128i d1_ = _mm_set1_epi32((int)(d)); \
-      const __m128i d2_ = _mm_slli_epi32(d1_, 1); \
       (lo) = _mm_add_epi32(_mm_set1_epi32((int)(base)), \
-            _mm_add_epi32(_mm_slli_epi64(d1_, 32), \
-               _mm_slli_si128(d2_, 8))); \
-      (hi) = _mm_add_epi32((lo), _mm_slli_epi32(d1_, 2)); \
+            GPU_STEP_LOAD((steps)->first)); \
+      (hi) = _mm_add_epi32((lo), GPU_STEP_LOAD((steps)->four)); \
    } while (0)
 #else
-#define GPU_LANES(lo, hi, base, d) \
+#define GPU_STEP_LOAD(from) vld1q_u32(from)
+#define GPU_LANES(lo, hi, base, steps) \
    do { \
-      static const uint32_t k_[4] = { 0, 1, 2, 3 }; \
-      (lo) = vmlaq_n_u32(vdupq_n_u32(base), vld1q_u32(k_), (d)); \
-      (hi) = vaddq_u32((lo), vdupq_n_u32((d) * 4u)); \
+      (lo) = vaddq_u32(vdupq_n_u32(base), GPU_STEP_LOAD((steps)->first)); \
+      (hi) = vaddq_u32((lo), GPU_STEP_LOAD((steps)->four)); \
    } while (0)
 #endif
 
@@ -930,20 +969,18 @@ static const int16_t dither_wide[4][12] =
 GPU_SPAN_INLINE void gpu_texel_walk_start(const PS_GPU *gpu, gpu_texel_walk *t,
       const i_group *ig, const i_deltas *idl)
 {
-   GPU_LANES(t->u0, t->u1, ig->u, idl->du_dx);
-   GPU_LANES(t->v0, t->v1, ig->v, idl->dv_dx);
+   GPU_LANES(t->u0, t->u1, ig->u, &idl->u);
+   GPU_LANES(t->v0, t->v1, ig->v, &idl->v);
+   t->du8   = GPU_STEP_LOAD(idl->u.eight);
+   t->dv8   = GPU_STEP_LOAD(idl->v.eight);
    t->pct_u = NULL;
    t->pct_v = NULL;
 #if defined(__SSE2__)
-   t->du8   = _mm_set1_epi32((int)(idl->du_dx * 8u));
-   t->dv8   = _mm_set1_epi32((int)(idl->dv_dx * 8u));
    t->x_and = _mm_set1_epi32((int)gpu->SUCV.TWX_AND);
    t->x_add = _mm_set1_epi32((int)gpu->SUCV.TWX_ADD);
    t->y_and = _mm_set1_epi32((int)gpu->SUCV.TWY_AND);
    t->y_add = _mm_set1_epi32((int)gpu->SUCV.TWY_ADD);
 #else
-   t->du8   = vdupq_n_u32(idl->du_dx * 8u);
-   t->dv8   = vdupq_n_u32(idl->dv_dx * 8u);
    t->x_and = vdupq_n_u32(gpu->SUCV.TWX_AND);
    t->x_add = vdupq_n_u32(gpu->SUCV.TWX_ADD);
    t->y_and = vdupq_n_u32(gpu->SUCV.TWY_AND);
@@ -964,6 +1001,24 @@ typedef uint16x8_t gpu_texels;
 #define GPU_TEXELS_IN_REGS
 #endif
 
+/* One lane's texel, its line in the cache first */
+GPU_SPAN_INLINE uint32_t gpu_texel_of(PS_GPU *gpu, const uint32_t line,
+      const uint32_t place, const uint32_t up, const int MO_LIT, const int TRACK)
+{
+   const uint8_t *from = (const uint8_t*)gpu->TexCache + place;
+
+   if (TRACK || gpu->TexCache[place >> 4].Tag != line)
+      gpu_texel_line(gpu, line, MO_LIT, TRACK);
+   if (MO_LIT == 0)
+      return gpu->CLUT_Cache[(*from >> up) & 0xF];
+   if (MO_LIT == 1)
+      return gpu->CLUT_Cache[*from];
+   return *(const uint16_t*)from;
+}
+
+#define GPU_TEXEL_OF(l) \
+   gpu_texel_of(gpu, line[l], at[l], MO_LIT == 0 ? up[l] : 0, MO_LIT, TRACK)
+
 GPU_SPAN_INLINE gpu_texels gpu_texel_walk_run(PS_GPU *gpu, gpu_texel_walk *t,
       const int n, const int MO_LIT, const int TRACK)
 {
@@ -973,13 +1028,8 @@ GPU_SPAN_INLINE gpu_texels gpu_texel_walk_run(PS_GPU *gpu, gpu_texel_walk *t,
    int      l;
 #ifdef GPU_TEXELS_IN_REGS
    uint64_t half[2];
-   uint64_t acc = 0;
-   half[0]      = 0;
-   half[1]      = 0;
 #else
    uint16_t tex[8];
-   for (l = 0; l < 8; l++)
-      tex[l] = 0;
 #endif
 
 #if defined(__SSE2__)
@@ -1042,35 +1092,43 @@ GPU_SPAN_INLINE gpu_texels gpu_texel_walk_run(PS_GPU *gpu, gpu_texel_walk *t,
    }
 #endif
 
-   for (l = 0; l < n; l++)
-   {
-      const uint32_t place = at[l];
-      const uint8_t *from  = (const uint8_t*)gpu->TexCache + place;
-      const PS_GPU_TexCache_t *c = &gpu->TexCache[place >> 4];
-      uint16_t       texel;
-
-      if (TRACK || c->Tag != line[l])
-         gpu_texel_line(gpu, line[l], MO_LIT, TRACK);
-      if (MO_LIT == 0)
-         texel = gpu->CLUT_Cache[(*from >> up[l]) & 0xF];
-      else if (MO_LIT == 1)
-         texel = gpu->CLUT_Cache[*from];
-      else
-         texel = *(const uint16_t*)from;
 #ifdef GPU_TEXELS_IN_REGS
-      acc = (acc >> 16) | ((uint64_t)texel << 48);
-      if ((l & 3) == 3)
-         half[l >> 2] = acc;
-#else
-      tex[l] = texel;
-#endif
+   if (n == 8)
+   {
+      half[0]  = GPU_TEXEL_OF(0);
+      half[0] |= GPU_TEXEL_OF(1) << 16;
+      half[0] |= (uint64_t)GPU_TEXEL_OF(2) << 32;
+      half[0] |= (uint64_t)GPU_TEXEL_OF(3) << 48;
+      half[1]  = GPU_TEXEL_OF(4);
+      half[1] |= GPU_TEXEL_OF(5) << 16;
+      half[1] |= (uint64_t)GPU_TEXEL_OF(6) << 32;
+      half[1] |= (uint64_t)GPU_TEXEL_OF(7) << 48;
    }
+   else
+   {
+      uint64_t acc = 0;
+      half[0] = 0;
+      half[1] = 0;
+      for (l = 0; l < n; l++)
+      {
+         acc = (acc >> 16) | ((uint64_t)GPU_TEXEL_OF(l) << 48);
+         if (l == 3)
+            half[0] = acc;
+      }
+      /* (the lowest lane is the first texel; what fell out is of the half
+       * before) */
+      if (n & 3)
+         half[n >> 2] = acc >> (16 * (4 - (n & 3)));
+   }
+#else
+   for (l = 0; l < n; l++)
+      tex[l] = (uint16_t)GPU_TEXEL_OF(l);
+   for (; l < 8; l++)
+      tex[l] = 0;
+#endif
    gpu->last_tex_c = NULL; /* its entry may hold another line now */
 
 #ifdef GPU_TEXELS_IN_REGS
-   /* (the lowest lane is the first texel; what fell out is of the half before) */
-   if (n & 3)
-      half[n >> 2] = acc >> (16 * (4 - (n & 3)));
 #if defined(__SSE2__)
    return _mm_unpacklo_epi64(_mm_cvtsi64_si128((int64_t)half[0]),
          _mm_cvtsi64_si128((int64_t)half[1]));
@@ -1161,9 +1219,6 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
       const int TRACK, const uint16_t *texels, uint8_t *wrote)
 {
    const uint16_t mso  = gpu->MaskSetOR;
-   const uint32_t dr   = GOURAUD_LIT ? idl->dr_dx : 0;
-   const uint32_t dg   = GOURAUD_LIT ? idl->dg_dx : 0;
-   const uint32_t db   = GOURAUD_LIT ? idl->db_dx : 0;
    const int8_t  *dither_row = dither_table[dither_y];
    const int32_t  row_end = (gpu->ov_view || gpu->tc_track) ? 0
       : (int32_t)(1024 * gpu->upscale_factor);
@@ -1188,9 +1243,24 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
    }
    if (TM_LIT)
    {
-      GPU_LANES(r0, r1, igp->r, dr);
-      GPU_LANES(g0, g1, igp->g, dg);
-      GPU_LANES(b0, b1, igp->b, db);
+      if (GOURAUD_LIT)
+      {
+         GPU_LANES(r0, r1, igp->r, &idl->r);
+         GPU_LANES(g0, g1, igp->g, &idl->g);
+         GPU_LANES(b0, b1, igp->b, &idl->b);
+      }
+      else
+      {
+#if defined(__SSE2__)
+         r0 = r1 = _mm_set1_epi32((int)igp->r);
+         g0 = g1 = _mm_set1_epi32((int)igp->g);
+         b0 = b1 = _mm_set1_epi32((int)igp->b);
+#else
+         r0 = r1 = vdupq_n_u32(igp->r);
+         g0 = g1 = vdupq_n_u32(igp->g);
+         b0 = b1 = vdupq_n_u32(igp->b);
+#endif
+      }
       /* The dither pattern, four pixels long at a dither scale of 1, is the
        * same in every block up to 2 */
 #if defined(__SSE2__)
@@ -1436,9 +1506,9 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
       if (GOURAUD_LIT && TM_LIT)
       {
 #if defined(__SSE2__)
-         const __m128i dr8 = _mm_set1_epi32((int)(dr * 8u));
-         const __m128i dg8 = _mm_set1_epi32((int)(dg * 8u));
-         const __m128i db8 = _mm_set1_epi32((int)(db * 8u));
+         const __m128i dr8 = GPU_STEP_LOAD(idl->r.eight);
+         const __m128i dg8 = GPU_STEP_LOAD(idl->g.eight);
+         const __m128i db8 = GPU_STEP_LOAD(idl->b.eight);
          r0 = _mm_add_epi32(r0, dr8);
          r1 = _mm_add_epi32(r1, dr8);
          g0 = _mm_add_epi32(g0, dg8);
@@ -1446,18 +1516,20 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
          b0 = _mm_add_epi32(b0, db8);
          b1 = _mm_add_epi32(b1, db8);
 #else
-         r0 = vaddq_u32(r0, vdupq_n_u32(dr * 8u));
-         r1 = vaddq_u32(r1, vdupq_n_u32(dr * 8u));
-         g0 = vaddq_u32(g0, vdupq_n_u32(dg * 8u));
-         g1 = vaddq_u32(g1, vdupq_n_u32(dg * 8u));
-         b0 = vaddq_u32(b0, vdupq_n_u32(db * 8u));
-         b1 = vaddq_u32(b1, vdupq_n_u32(db * 8u));
+         r0 = vaddq_u32(r0, GPU_STEP_LOAD(idl->r.eight));
+         r1 = vaddq_u32(r1, GPU_STEP_LOAD(idl->r.eight));
+         g0 = vaddq_u32(g0, GPU_STEP_LOAD(idl->g.eight));
+         g1 = vaddq_u32(g1, GPU_STEP_LOAD(idl->g.eight));
+         b0 = vaddq_u32(b0, GPU_STEP_LOAD(idl->b.eight));
+         b1 = vaddq_u32(b1, GPU_STEP_LOAD(idl->b.eight));
 #endif
       }
    }
    return w;
 }
+#define GPU_SPAN_STEPS(idl, gouraud) gpu_span_steps(idl, gouraud)
 #else /* SSE2 || NEON */
+#define GPU_SPAN_STEPS(idl, gouraud) ((void)0)
 GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
       unsigned dither_y, int32_t x, int32_t w,
       i_group *igp, const i_deltas *idl, const bool pct,
@@ -1597,8 +1669,9 @@ static NO_INLINE void DrawSpanHeld(PS_GPU *gpu, uint16_t *row,
 }
 
 #define DEFINE_DrawSpanX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, COST_LIT, TRACK_LIT) \
-static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsigned native_y, const int32_t x_start, const int32_t x_bound, i_group ig, const i_deltas *idl, const bool pct) \
+static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsigned native_y, const int32_t x_start, const int32_t x_bound, const i_group *at_row, const i_deltas *idl, const bool pct) \
 { \
+   i_group ig; \
    int32_t clipx0; \
    int32_t clipx1; \
    int32_t x_ig_adjust; \
@@ -1639,8 +1712,8 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsi
    if (w <= 0) \
       return; \
    /*printf("%d %d %d %d\n", x, w, ClipX0, ClipX1);*/ \
+   ig = *at_row; \
    AddIDeltas_DX_g##GOURAUD_LIT##_t##TEXTURED_LIT(&ig, idl, x_ig_adjust); \
-   AddIDeltas_DY_g##GOURAUD_LIT##_t##TEXTURED_LIT(&ig, idl, y); \
    /* Step the perspective-correct interpolants to the clipped start \
     * pixel.  Affine UV is stepped above by AddIDeltas_DX/DY; for the \
     * pct path we step the float (1/w, u/w, v/w) the same way.  When \
@@ -2010,6 +2083,8 @@ GPU_TRI_STORAGE_##COST_LIT void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *v
    ig.b = (COORD_MF_INT(vertices[core_vertex].b) + (1 << (COORD_FBS - 1))) << COORD_POST_PADDING; \
    AddIDeltas_DX_g##GOURAUD_LIT##_t##TEXTURED_LIT(&ig, &idl, -vertices[core_vertex].x); \
    AddIDeltas_DY_g##GOURAUD_LIT##_t##TEXTURED_LIT(&ig, &idl, -vertices[core_vertex].y); \
+   if ((TEXTURED_LIT) && !(COST_LIT)) \
+      GPU_SPAN_STEPS(&idl, (GOURAUD_LIT)); \
    base_coord = MakePolyXFP(vertices[0].x); \
    base_step  = MakePolyXFPStep((vertices[2].x - vertices[0].x), (vertices[2].y - vertices[0].y)); \
    if (vertices[1].y == vertices[0].y) \
@@ -2058,6 +2133,11 @@ GPU_TRI_STORAGE_##COST_LIT void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *v
       uint64_t ls = tripart[i].x_step[0]; \
       uint64_t rc = tripart[i].x_coord[1]; \
       uint64_t rs = tripart[i].x_step[1]; \
+      /* The interpolants at each row's x of 0 (the perspective-correct \
+       * ones are the triangle's: a span steps them itself) */ \
+      i_group at_row = ig; \
+      if (yi != yb) \
+         AddIDeltas_DY_g##GOURAUD_LIT##_t##TEXTURED_LIT(&at_row, &idl, yi); \
       if (tripart[i].dec_mode) \
       { \
          while (MDFN_LIKELY(yi > yb)) \
@@ -2067,6 +2147,7 @@ GPU_TRI_STORAGE_##COST_LIT void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *v
             yi--; \
             lc -= ls; \
             rc -= rs; \
+            AddIDeltas_DY_g##GOURAUD_LIT##_t##TEXTURED_LIT(&at_row, &idl, (uint32_t)-1); \
             y = gpu_wrap_draw_coord(yi, scale); \
             if (y < clipy0) \
                break; \
@@ -2079,7 +2160,7 @@ GPU_TRI_STORAGE_##COST_LIT void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *v
             native_y = (COST_LIT) ? (unsigned)y : gpu_span_native_coord(gpu, (unsigned)y); \
             if ((TRACK_LIT) && !gpu_band_row(gpu, yi == y ? (int32_t)native_y : gpu_unscale_coord(yi, scale))) \
                continue; \
-            DrawSpan_##SUFFIX(gpu, yi, y, native_y, GetPolyXFP_Int(lc), GetPolyXFP_Int(rc), ig, &idl, pct_local); \
+            DrawSpan_##SUFFIX(gpu, yi, y, native_y, GetPolyXFP_Int(lc), GetPolyXFP_Int(rc), &at_row, &idl, pct_local); \
          } \
       } \
       else \
@@ -2099,11 +2180,12 @@ GPU_TRI_STORAGE_##COST_LIT void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *v
             native_y = (COST_LIT) ? (unsigned)y : gpu_span_native_coord(gpu, (unsigned)y); \
             if ((TRACK_LIT) && !gpu_band_row(gpu, yi == y ? (int32_t)native_y : gpu_unscale_coord(yi, scale))) \
                goto skipit_##SUFFIX; \
-            DrawSpan_##SUFFIX(gpu, yi, y, native_y, GetPolyXFP_Int(lc), GetPolyXFP_Int(rc), ig, &idl, pct_local); \
+            DrawSpan_##SUFFIX(gpu, yi, y, native_y, GetPolyXFP_Int(lc), GetPolyXFP_Int(rc), &at_row, &idl, pct_local); \
             skipit_##SUFFIX: ; \
             yi++; \
             lc += ls; \
             rc += rs; \
+            AddIDeltas_DY_g##GOURAUD_LIT##_t##TEXTURED_LIT(&at_row, &idl, 1); \
          } \
       } \
    } \

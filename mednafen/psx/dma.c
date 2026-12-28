@@ -698,7 +698,7 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
             if(ch == CH_GPU)
             {
                if(CRModeCache & 0x1)
-                  done = GPU_WriteDMAPixels((const uint32_t*)&MainRAM->data8[at], n);
+                  done = GPU_WriteDMAWords((const uint32_t*)&MainRAM->data8[at], n);
             }
             else if(ch == CH_MDEC_IN)
             {

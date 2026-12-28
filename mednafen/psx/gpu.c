@@ -2489,9 +2489,54 @@ void GPU_WriteDMA(uint32_t V, uint32_t addr)
    GPU_WriteCB(V, addr, false);
 }
 
-/* Up to n words of a picture on its way to VRAM (dma.c), but for its last:
- * those taken here. The others go one by one. */
-uint32_t GPU_WriteDMAPixels(const uint32_t *src, uint32_t n)
+/* Of a command that DMA sends, the words short of its last, up to n: none of
+ * them makes the GPU do anything (ProcessFIFO). Nor does any there is room for
+ * while a drawing command waits for the time that is owed. */
+static INLINE uint32_t gpu_dma_command_words(const uint32_t *src, uint32_t n)
+{
+   const uint32_t held = GPU_BlitterFIFO.in_count;
+   uint32_t room = held < GPU_FIFO_WORDS ? GPU_FIFO_WORDS - held : 0;
+   uint32_t len, i;
+
+   if (GPU.InCmd == INCMD_NONE)
+   {
+      const CTEntry *command = &Commands[(held
+            ? FastFIFO_Peek(&GPU_BlitterFIFO) : src[0]) >> 24];
+      len = (GPU.DrawTimeAvail < 0 && !command->ss_cmd) ? 0 : command->len;
+   }
+   else if (GPU.InCmd == INCMD_QUAD)
+      len = GPU.DrawTimeAvail < 0 ? 0
+         : 1 + (bool)(GPU.InCmd_CC & 0x4) + (bool)(GPU.InCmd_CC & 0x10);
+   else
+      return 0;
+
+   if (len)
+   {
+      len = held < len ? len - 1 - held : 0;
+      if (room > len)
+         room = len;
+   }
+   if (n > room)
+      n = room;
+
+   for (i = 0; i < n; i++)
+   {
+      if (MDFN_UNLIKELY((src[i] >> 24) == 0x1F))
+      {
+         GPU_Unlazy();
+         PSX_EventLazy(PSX_EVENT_DMA, false, 0);
+      }
+      gpu_fifo_patch &= ~(1u << GPU_BlitterFIFO.write_pos);
+      FastFIFO_Write(&GPU_BlitterFIFO, src[i]);
+   }
+   if (n)
+      GPU.idle_write_seen = true;
+   return n;
+}
+
+/* Up to n words of a picture on its way to VRAM (dma.c), but for its last,
+ * or of a command: those taken here. The others go one by one. */
+uint32_t GPU_WriteDMAWords(const uint32_t *src, uint32_t n)
 {
 #ifdef MSB_FIRST
    (void)src;
@@ -2500,8 +2545,11 @@ uint32_t GPU_WriteDMAPixels(const uint32_t *src, uint32_t n)
 #else
    uint32_t left, i, marks = 0;
 
-   if (GPU.InCmd != INCMD_FBWRITE || GPU_BlitterFIFO.in_count
-         || gpu_uploads_kept || gpu_fifo_patch_in || PGXP_enabled())
+   if (gpu_fifo_patch_in || PGXP_enabled())
+      return 0;
+   if (GPU.InCmd != INCMD_FBWRITE)
+      return gpu_dma_command_words(src, n);
+   if (GPU_BlitterFIFO.in_count || gpu_uploads_kept)
       return 0;
 
    /* The last word hands the picture on */

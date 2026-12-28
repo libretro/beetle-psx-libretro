@@ -427,9 +427,10 @@ options only while a disc that has patches is loaded.
 - `sh tools/lightrec/link.sh` - code written over is not run once more by
   a block that jumps there directly, and stores beside code leave it; the
   sum is pinned. Needs a built core.
-- `sh tools/lightrec/upload.sh` - pictures DMA sends to VRAM and words to and
-  from the MDEC take the time, and leave what, they do word by word, and a
-  block with more branches than the compiler takes in one still runs.
+- `sh tools/lightrec/upload.sh` - pictures and commands DMA sends to the GPU
+  and words to and from the MDEC take the time, and leave what, they do word
+  by word, and a block with more branches than the compiler takes in one
+  still runs.
 - `sh tools/lightrec/wait.sh` - a loop that only waits ends at the very
   turn it would have, though compiled code passes most of its turns; the
   sums are pinned. Needs a built core.
