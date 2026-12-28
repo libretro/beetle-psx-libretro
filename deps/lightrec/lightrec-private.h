@@ -453,10 +453,11 @@ static inline u32 lightrec_lut_entries(u32 ram_size)
  * nothing went on in the BIOS wherever that had been compiled. Code there is
  * interpreted, a block at a time (lightrec_precompile_block()). */
 #define PC_REGION_BITS	0x5fffffff	/* KUSEG's, KSEG0's or KSEG1's */
-#define PC_OUTSIDE_RAM	(PC_REGION_BITS & ~(RAM_WINDOW_SIZE - 1))
-#define PC_PATCH_BITS	(PC_REGION_BITS & ~(PATCH_MEM_SIZE - 1))
+#define PC_ODD_BITS	3		/* nor has one between two words */
+#define PC_OUTSIDE_RAM	((PC_REGION_BITS & ~(RAM_WINDOW_SIZE - 1)) | PC_ODD_BITS)
+#define PC_PATCH_BITS	((PC_REGION_BITS & ~(PATCH_MEM_SIZE - 1)) | PC_ODD_BITS)
 #define PC_PATCH	BIT(23)
-#define PC_BIOS_BITS	(PC_REGION_BITS & ~(BIOS_SIZE - 1))
+#define PC_BIOS_BITS	((PC_REGION_BITS & ~(BIOS_SIZE - 1)) | PC_ODD_BITS)
 #define PC_BIOS		0x1fc00000
 
 static inline _Bool pc_has_lut(const struct lightrec_state *state, u32 pc)

@@ -85,6 +85,11 @@
 
 struct block;
 
+/* What the console has no instruction for, an exception where it is run. The
+ * compiler and the interpreter know one of these alone: some of the others are
+ * instructions of the optimizer's own to them, or ones to leave out. */
+#define LIGHTREC_OPCODE_NONE	0xffffffff
+
 enum standard_opcodes {
 	OP_SPECIAL		= 0x00,
 	OP_REGIMM		= 0x01,

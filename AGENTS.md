@@ -430,6 +430,9 @@ options only while a disc that has patches is loaded.
 - `sh tools/lightrec/elsewhere.sh` - jumps to where there is no memory, and
   what is no instruction, are the same exceptions on every processor, and the
   dynarec goes on after them.
+- `sh tools/lightrec/traps.sh` - a jump to an address between two words, and
+  an instruction in a delay slot that traps, are the same exceptions on every
+  processor, and the handler finds every register as the program left it.
 - `sh tools/lightrec/upload.sh` - pictures and commands DMA sends to the GPU
   and words to and from the MDEC take the time, and leave what, they do word
   by word, and a block with more branches than the compiler takes in one

@@ -1469,9 +1469,16 @@ static bool lightrec_pc_is_open_bus(struct lightrec_state *state, u32 pc)
 
 static struct block * lightrec_get_block(struct lightrec_state *state, u32 pc)
 {
-	struct block *block = lightrec_find_block(state->block_cache, pc);
+	struct block *block;
 	u8 old_flags;
 
+	if (unlikely(pc & 3)) {
+		/* An address error, which the host makes of it */
+		lightrec_set_exit_flags(state, LIGHTREC_EXIT_UNKNOWN_OP);
+		return NULL;
+	}
+
+	block = lightrec_find_block(state->block_cache, pc);
 	if (block && lightrec_block_is_outdated(state, block)) {
 		pr_debug("Block at "PC_FMT" is outdated!\n", block->pc);
 
@@ -2274,10 +2281,13 @@ err_no_mem:
 union code lightrec_read_opcode(struct lightrec_state *state, u32 pc)
 {
 	void *host = NULL;
+	const u32 *code;
 
-	lightrec_get_map(state, &host, kunseg(pc));
+	/* (a jump there is an exception: any opcode will do that is none) */
+	if (unlikely((pc & 3) || !lightrec_get_map(state, &host, kunseg(pc))))
+		return (union code) (u32)LIGHTREC_OPCODE_NONE;
 
-	const u32 *code = (u32 *)host;
+	code = (u32 *)host;
 	return (union code) LE32TOH(*code);
 }
 
@@ -2331,16 +2341,12 @@ static unsigned int lightrec_get_mips_block_len(const u32 *src, unsigned int lim
 	return 0;
 }
 
-/* What the console has no instruction for, an exception where it is run. The
- * compiler and the interpreter know one of these alone: some of the others are
- * instructions of the optimizer's own to them, or ones to leave out. */
-#define OPCODE_NONE	0xffffffff
-
 static bool opcode_is_none(union code c)
 {
 	/* 14h-1fh, 27h, 2ch, 2dh, 2fh, 34h-37h, 3bh (SWC3, the optimizer's),
-	 * 3ch-3fh */
-	static const u32 ops[2] = { 0xfff00000, 0xf8f0b080 };
+	 * 3ch-3fh, and those of the coprocessors 0, 1 and 3 that are not there:
+	 * 11h, 13h, 30h, 31h, 33h, 38h, 39h */
+	static const u32 ops[2] = { 0xfffa0000, 0xfbfbb080 };
 	/* SPECIAL's 01h, 05h, 0ah, 0bh, 0eh, 0fh, 14h-17h, 1ch-1fh, 28h, 29h,
 	 * 2ch-3fh */
 	static const u32 special[2] = { 0xf0f0cc22, 0xfffff300 };
@@ -2358,6 +2364,14 @@ static bool opcode_is_none(union code c)
 	default:
 		return (ops[c.i.op >> 5] >> (c.i.op & 31)) & 1;
 	}
+}
+
+/* What does nothing but make an exception */
+static bool opcode_always_traps(union code c)
+{
+	return (c.i.op == OP_SPECIAL && (c.r.op == OP_SPECIAL_SYSCALL ||
+					 c.r.op == OP_SPECIAL_BREAK)) ||
+		opcode_is_none(c);
 }
 
 static struct opcode * lightrec_disassemble(struct lightrec_state *state,
@@ -2382,7 +2396,12 @@ static struct opcode * lightrec_disassemble(struct lightrec_state *state,
 	for (i = 0; i < length; i++) {
 		list->ops[i].opcode = LE32TOH(src[i]);
 		if (unlikely(opcode_is_none(list->ops[i].c)))
-			list->ops[i].opcode = OPCODE_NONE;
+			list->ops[i].opcode = LIGHTREC_OPCODE_NONE;
+		/* The exception of one in a delay slot is the branch's: that is
+		 * where the block ends */
+		if (i && has_delay_slot((union code) (u32)LE32TOH(src[i - 1])) &&
+		    opcode_always_traps((union code) (u32)LE32TOH(src[i])))
+			list->ops[i - 1].opcode = LIGHTREC_OPCODE_NONE;
 		list->ops[i].flags = 0;
 	}
 

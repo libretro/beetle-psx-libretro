@@ -3104,6 +3104,83 @@ static int32_t lightrec_poll_vsync(uint32_t pc, int32_t timestamp)
    return timestamp + (int32_t)(turns * cycles);
 }
 
+/* The dynarec has come to what it leaves to the console: an address between
+ * two words, no instruction, one of a coprocessor that is not there, or a
+ * branch with one of those in its delay slot, or SYSCALL or BREAK. What
+ * CPU_Exception() makes of it is as in cpu_run.h. Returns the handler. */
+static uint32_t lightrec_exception(uint32_t PC)
+{
+   uint32_t *gpr  = lightrec_regs->gpr;
+   uint32_t new_PC = PC + 4;
+   uint32_t instr, op, code;
+
+   if (PC & 3)
+   {
+      CP0.BADA = PC;
+      return CPU_Exception(EXCEPTION_ADEL, PC, new_PC, 0);
+   }
+#define LR_FETCH(at) LoadU32_LE((const uint32_t*)(FastMap[(at) >> CPU_FAST_MAP_SHIFT] + (at)))
+   instr = LR_FETCH(PC);
+   op    = instr >> 26;
+   if ((op >= 0x01 && op <= 0x07) || (!op && (instr & 0x3E) == 0x08))
+   {
+      const uint32_t rs = gpr[(instr >> 21) & 0x1F];
+      const uint32_t rt = gpr[(instr >> 16) & 0x1F];
+      uint32_t target   = new_PC + (uint32_t)((int32_t)(int16_t)instr * 4);
+      unsigned link     = 0;
+      bool taken        = true;
+
+      switch (op)
+      {
+         case 0x00:                       /* JR, JALR */
+            target = rs;
+            if (instr & 1)
+               link = (instr >> 11) & 0x1F;
+            break;
+         case 0x01:                       /* BLTZ, BGEZ, and with a link */
+            taken = (int32_t)(rs ^ (instr << 15)) < 0;
+            if ((instr & (0x1E << 16)) == (0x10 << 16))
+               link = 31;
+            break;
+         case 0x02:
+         case 0x03:
+            target = (new_PC & 0xF0000000) | ((instr & 0x3FFFFFF) << 2);
+            if (op & 1)
+               link = 31;
+            break;
+         case 0x04: taken = rs == rt;          break;
+         case 0x05: taken = rs != rt;          break;
+         case 0x06: taken = (int32_t)rs <= 0;  break;
+         case 0x07: taken = (int32_t)rs > 0;   break;
+      }
+      PC     = new_PC;
+      new_PC = taken ? target : PC + 4;
+      BDBT   = taken ? 3 : 2;
+      if (link)
+         gpr[link] = PC + 4;
+      instr  = LR_FETCH(PC);
+      op     = instr >> 26;
+   }
+#undef LR_FETCH
+   if (!op && (instr & 0x3F) == 0x0C)
+      code = EXCEPTION_SYSCALL;
+   else if (!op && (instr & 0x3F) == 0x0D)
+      code = EXCEPTION_BP;
+   else if (op == 0x11 || op == 0x13 || ((op & 0x34) == 0x30 && (op & 3) != 2))
+   {
+      if (CP0.SR & (1U << (28 + (op & 3))))
+      {
+         /* switched on: it does nothing */
+         BDBT = 0;
+         return new_PC;
+      }
+      code = EXCEPTION_COPU;
+   }
+   else
+      code = EXCEPTION_RI;
+   return CPU_Exception(code, PC, new_PC, instr);
+}
+
 /* The console's own: the time is the dynarec's count */
 #define LR_NAME(n) n
 #define LR_FREE 0

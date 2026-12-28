@@ -52,6 +52,14 @@ bool is_syscall(union code c)
 		 (c.r.rd == 12 || c.r.rd == 13));
 }
 
+/* What always leaves the block, for an exception */
+static bool opcode_traps(union code c)
+{
+	return c.opcode == LIGHTREC_OPCODE_NONE ||
+		(c.i.op == OP_SPECIAL && (c.r.op == OP_SPECIAL_SYSCALL ||
+					  c.r.op == OP_SPECIAL_BREAK));
+}
+
 static u64 opcode_read_mask(union code op)
 {
 	switch (op.i.op) {
@@ -316,7 +324,7 @@ static bool reg_is_dead(const struct opcode *list, unsigned int offset, u8 reg)
 		if (opcode_effectively_writes(&list[i], reg))
 			return true;
 
-		if (is_syscall(list[i].c))
+		if (is_syscall(list[i].c) || opcode_traps(list[i].c))
 			return false;
 
 		if (has_delay_slot(list[i].c)) {
@@ -520,7 +528,7 @@ static bool is_nop(union code op)
 
 /* True if the block may be left at one of the opcodes of the interval [a, b[
  * and the program's own code go on from there: a store over cached code, a
- * syscall, a break, a load the next opcode does not see yet. The registers have to be the program's at each. */
+ * syscall, a break, no opcode, a load the next one does not see yet. The registers have to be the program's at each. */
 static bool block_may_exit(const struct opcode *list,
 			   unsigned int a, unsigned int b)
 {
@@ -528,8 +536,20 @@ static bool block_may_exit(const struct opcode *list,
 		if (opcode_is_store(list[a].c) || is_syscall(list[a].c) ||
 		    (opcode_has_load_delay(list[a].c) &&
 		     op_flag_load_early(list[a].flags)) ||
-		    (list[a].i.op == OP_SPECIAL &&
-		     list[a].r.op == OP_SPECIAL_BREAK))
+		    opcode_traps(list[a].c))
+			return true;
+	}
+
+	return false;
+}
+
+/* True if one of the opcodes of the interval [a, b[ always makes an exception,
+ * whose handler may look at any register */
+static bool block_traps(const struct opcode *list,
+			unsigned int a, unsigned int b)
+{
+	for (; a < b; a++) {
+		if (opcode_traps(list[a].c))
 			return true;
 	}
 
@@ -1926,8 +1946,9 @@ static int lightrec_early_unload(struct lightrec_state *state, struct block *blo
 					 * is written again: discard it */
 
 					offset = s16_max(last_w[reg], last_r[reg]);
-					if (block_may_exit(block->opcode_list, offset + 1, i) &&
-					    code_reads_register(block, offset, i, reg))
+					if (block_traps(block->opcode_list, offset + 1, i) ||
+					    (block_may_exit(block->opcode_list, offset + 1, i) &&
+					     code_reads_register(block, offset, i, reg)))
 						lightrec_add_unload(&block->opcode_list[offset], reg);
 					else
 						lightrec_add_discard(&block->opcode_list[offset], reg);
