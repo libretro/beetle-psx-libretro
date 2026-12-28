@@ -11,9 +11,8 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
    bool    regular = true;    /* the events are EventCycles apart up to it */
    int32_t gpu_clocks;
    bool    quiet;
-   static const uint32_t DotClockRatios[5] = { 10, 8, 5, 4, 7 };
    const uint32_t dmc = (GPU.DisplayMode & 0x40) ? 4 : (GPU.DisplayMode & 0x3);
-   const uint32_t dmw = 2800 / DotClockRatios[dmc];   /* Must be <= 768 */
+   const uint32_t dmw = gpu_dot_line[dmc];   /* Must be <= 768 */
    int32_t sys_clocks = sys_timestamp - GPU.lastts;
 
    if (GPU_UPDATE_STOCK && gpu_stock.on && GPU.idle_virtual)
@@ -79,8 +78,8 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
       GPU.LineClockCounter -= chunk_clocks;
 
       GPU.DotClockCounter += chunk_clocks;
-      dot_clocks = GPU.DotClockCounter / DotClockRatios[dmc];
-      GPU.DotClockCounter -= dot_clocks * DotClockRatios[dmc];
+      dot_clocks = gpu_dots(GPU.DotClockCounter, dmc);
+      GPU.DotClockCounter -= dot_clocks * gpu_dot_ratios[dmc];
 
       if (!(GPU_UPDATE_STOCK && gpu_stock.on))
          TIMER_AddDotClocks(dot_clocks);
@@ -402,11 +401,11 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                if(dx_end < dx_start)
                   dx_end = dx_start;
 
-               dx_start = dx_start / DotClockRatios[dmc];
-               dx_end = dx_end / DotClockRatios[dmc];
+               dx_start = dx_start / gpu_dot_ratios[dmc];
+               dx_end = dx_end / gpu_dot_ratios[dmc];
 
-               dx_start -= 488 / DotClockRatios[dmc];
-               dx_end -= 488 / DotClockRatios[dmc];
+               dx_start -= 488 / gpu_dot_ratios[dmc];
+               dx_end -= 488 / gpu_dot_ratios[dmc];
 
                if(dx_start < 0)
                {
@@ -637,9 +636,9 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                }
 
                dmw_width = dmw;
-               pix_clock_offset = (488 - 146) / DotClockRatios[dmc];
-               pix_clock = (GPU.HardwarePALType ? 53203425 : 53693182) / DotClockRatios[dmc];
-               pix_clock_div = DotClockRatios[dmc];
+               pix_clock_offset = (488 - 146) / gpu_dot_ratios[dmc];
+               pix_clock = (GPU.HardwarePALType ? 53203425 : 53693182) / gpu_dot_ratios[dmc];
+               pix_clock_div = gpu_dot_ratios[dmc];
 
                /* A light gun reads this line, or draws its crosshair on it:
                 * the GPU thread scans it out first */

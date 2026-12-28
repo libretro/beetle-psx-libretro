@@ -1379,7 +1379,6 @@ static void gpu_stock_line_end(const int32_t sys_timestamp)
 /* The time that passed, on the console's clock */
 static void gpu_stock_advance(const int32_t sys_timestamp, int32_t sys_clocks)
 {
-   static const uint32_t ratios[5] = { 10, 8, 5, 4, 7 };
    int32_t clocks;
 
    gpu_stock.clocks += (uint64_t)sys_clocks * gpu_stock.ratio;
@@ -1387,8 +1386,8 @@ static void gpu_stock_advance(const int32_t sys_timestamp, int32_t sys_clocks)
    gpu_stock.clocks -= (uint64_t)clocks << 16;
    while (clocks > 0)
    {
-      const uint32_t ratio = ratios[(GPU.DisplayMode & 0x40) ? 4
-         : (GPU.DisplayMode & 0x3)];
+      const unsigned width = (GPU.DisplayMode & 0x40) ? 4
+         : (GPU.DisplayMode & 0x3);
       uint32_t dots;
       int32_t chunk = clocks;
 
@@ -1397,8 +1396,8 @@ static void gpu_stock_advance(const int32_t sys_timestamp, int32_t sys_clocks)
       clocks                -= chunk;
       gpu_stock.line_clocks -= chunk;
       gpu_stock.dot_clocks  += chunk;
-      dots                   = gpu_stock.dot_clocks / ratio;
-      gpu_stock.dot_clocks  -= dots * ratio;
+      dots                   = gpu_dots(gpu_stock.dot_clocks, width);
+      gpu_stock.dot_clocks  -= dots * gpu_dot_ratios[width];
       TIMER_AddDotClocks(dots);
       if (!gpu_stock.line_clocks)
          gpu_stock_line_end(sys_timestamp);
@@ -1922,11 +1921,19 @@ static INLINE void ProcessFIFO_T(uint32_t in_count, const bool ov)
       GPU.fp_textured = false;
    }
 
-   for (i = 0; i < command_len; i++)
    {
-      if(PGXP_enabled())
-         PGXP_WriteCB(PGXP_ReadFIFO(GPU_BlitterFIFO.read_pos), i);
-      CB[i] = FastFIFO_Read(&GPU_BlitterFIFO);
+      uint32_t pos = GPU_BlitterFIFO.read_pos;
+
+      if (PGXP_enabled())
+         for (i = 0; i < command_len; i++)
+            PGXP_WriteCB(PGXP_ReadFIFO((pos + i) & FASTFIFO_SIZE_MASK), i);
+      for (i = 0; i < command_len; i++)
+      {
+         CB[i] = GPU_BlitterFIFO.data[pos];
+         pos   = (pos + 1) & FASTFIFO_SIZE_MASK;
+      }
+      GPU_BlitterFIFO.read_pos  = pos;
+      GPU_BlitterFIFO.in_count -= command_len;
    }
 
    if (!read_fifo && !command->ss_cmd)

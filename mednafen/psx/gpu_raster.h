@@ -6,6 +6,7 @@
 
 #include "psx.h"
 #include "gpu.h"
+#include "gpu_dots.h"
 #include "../page_pool.h"
 #include "irq.h"
 #include "timer.h"
@@ -382,10 +383,9 @@ static void Command_IRQ(PS_GPU* g, const uint32_t *cb)
  * go through the same flag. */
 static bool RectOverlapsDisplay(int32_t x, int32_t y, int32_t w, int32_t h)
 {
-   static const uint32_t DotClockRatios[5] = { 10, 8, 5, 4, 7 };
    const uint32_t dmc = (GPU.DisplayMode & 0x40) ? 4 : (GPU.DisplayMode & 0x3);
    /* Display width in VRAM cells (matches the scanout dmw; <= 768). */
-   const int32_t  disp_w = (int32_t)(2800 / DotClockRatios[dmc]);
+   const int32_t  disp_w = (int32_t)gpu_dot_line[dmc];
    /* Generous height bound: a 480i field reads up to 512 lines. Using
     * the maximum keeps the test from ever under-covering the visible
     * region regardless of the current vertical timing. */
