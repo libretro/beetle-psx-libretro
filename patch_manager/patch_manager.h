@@ -276,6 +276,11 @@ RETRO_BEGIN_DECLS
 /* RTPS with unused bit 6 set. The input is in sixteenth units. */
 #define PATCH_MANAGER_RTPS_X16 0x4a180041u
 
+/* RTPT with unused bit 6 set. Only a marked, extended scene can
+ * project X beyond the range of IR1. */
+#define PATCH_MANAGER_RTPT_FAR 0x4a280070u
+int patch_manager_project_far(void);
+
 /* Reserve a winding correction only if the active patch has space. */
 int patch_manager_take_winding(uint8_t *ram);
 

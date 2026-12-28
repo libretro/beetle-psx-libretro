@@ -31,6 +31,22 @@ fixed 100 fps entries preserve existing frontend choices.
   camera and car transforms on consecutive ticks. The core rolls back
   each extra draw and presents its picture separately. The game still
   updates at its own rate. Discontinuities skip interpolation.
+* **Extended Draw Distance** defaults to OFF. ON extends the shared
+  list of track sectors from 16 to its capacity of 32 and raises the
+  face depth limit for ground and scenery to 16352 camera depth units,
+  compared with 8400 on the first stage in Finland. Sectors with neither
+  ground nor objects keep their visibility bits.
+  The jump after the game's list write gives their slot back. The
+  camera pass can append a sector only if a slot remains.
+  Switching it off blocks new draws and lets the current
+  one finish with its list bounds and projection intact.
+  At these depths the horizontal position can exceed the PlayStation's
+  signed 16-bit IR1 register. Only the two marked triangle routines
+  during an extended draw use the wider accumulator for screen X.
+  PGXP uses the same X. The setting moves the fade past the new limit,
+  so fog can change.
+  Track layout, sector boundaries and the game's other visibility tests
+  still limit the view.
 
 ## Patch memory
 
@@ -40,6 +56,12 @@ its scratchpad stack during the draw.
 
 FPS Unlock runs at 0x8083a000. Its samples and picture requests live
 at 0x8082c000 and survive the rollback of each intermediate view.
+
+Extended Draw Distance runs at 0x8081a000. Each buffer gets 384 KiB at
+0x80860000 or 0x808c0000 so the terrain and object passes have room
+for the extra sectors. The hook restores the game's allocation pointers
+and visibility settings after drawing. Earlier programs keep their own
+addresses so saves taken inside a draw can resume.
 
 ## Rebuilding
 
