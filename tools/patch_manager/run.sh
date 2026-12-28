@@ -204,7 +204,7 @@ for dynarec in disabled execute; do
 done
 # polling loops: each game's listed wait, turns run against turns passed
 for serial in SCUS-94228 SCES-01438 SCPS-10083 SCPS-10085 SCUS-94300 SCES-00001 SLUS-90049 SCUS-94301 SLUS-00214 SCES-00242 SLPS-00150 SLUS-00324 SLES-00345 SLPS-00518 \
-      SCUS-94163 SCES-00867 SLPS-00700 SLPS-01057; do
+      SCUS-94163 SCES-00867 SLPS-00700 SLPS-01057 SLUS-01222 SLES-02605 SLPS-02878; do
    for dynarec in disabled execute; do
       (cd "$WORK" && ${RUN:-} "$HOST" wait "$CORE" "$serial" $dynarec) || fail=1
    done

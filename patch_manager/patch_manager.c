@@ -2949,6 +2949,34 @@ static const patch_manager_value_t cmr2_fps_values_pal[] = {
    {"120",    "100fps",          4, 0,   100000, 200, 1, 2, 1}
 };
 
+/* The US and Japanese discs have the same libetc VSync wait. */
+static const uint32_t cmr2_ntsc_vsync[] = {
+   0x8FA20010u, 0x00000000u, 0x2442FFFFu, 0xAFA20010u, 0x8FA20010u,
+   0x00000000u, 0x1443000Bu, 0x00000000u, 0x3C048005u, 0x0C00AA35u,
+   0x24848840u, 0x0C00F063u, 0x00002021u, 0x24040003u, 0x0C00F067u,
+   0x00002821u, 0x0800AAD1u, 0x00000000u, 0x3C028005u, 0x8C42B2B8u,
+   0x00000000u, 0x0044102Au, 0x1440FFE9u, 0x00000000u
+};
+static const uint32_t cmr2_pal_vsync[] = {
+   0x8FA20010u, 0x00000000u, 0x2442FFFFu, 0xAFA20010u, 0x8FA20010u,
+   0x00000000u, 0x1443000Bu, 0x00000000u, 0x3C048005u, 0x0C00AA44u,
+   0x24848830u, 0x0C00F066u, 0x00002021u, 0x24040003u, 0x0C00F06Au,
+   0x00002821u, 0x0800AAE0u, 0x00000000u, 0x3C028005u, 0x8C42B2A8u,
+   0x00000000u, 0x0044102Au, 0x1440FFE9u, 0x00000000u
+};
+
+#define CMR2_WAITS(tv, site) \
+static const patch_manager_loop_t cmr2_##tv##_loops[] = { \
+   {site, cmr2_##tv##_vsync, COUNT(cmr2_##tv##_vsync)} \
+}; \
+static const patch_manager_shared_t cmr2_##tv##_waits = { \
+   cmr2_##tv##_loops, COUNT(cmr2_##tv##_loops) \
+}; \
+static const patch_manager_shared_t *const cmr2_##tv##_shared[] = {&cmr2_##tv##_waits};
+
+CMR2_WAITS(ntsc, 0x8002AAE4u)
+CMR2_WAITS(pal,  0x8002AB20u)
+
 static const uint32_t cmr2_old_distance[] = {0x80810000u, 0x80814000u, 0x80818000u};
 static const uint32_t cmr2_old_wide[] = {0x80820000u, 0x80824000u, 0x80828000u};
 static const uint32_t cmr2_old_fps[] = {0x80830000u, 0x80834000u, 0x80838000u};
@@ -2957,7 +2985,7 @@ static const uint32_t cmr2_old_fps[] = {0x80830000u, 0x80834000u, 0x80838000u};
  * track draw is in the resident renderer. The overlay loads while
  * the menu is still visible. The game switches the low nibble of
  * its display mode from 2 (menu) to 5 (stage) under a blank screen. */
-#define CMR2_PATCHES(v, V, mode) \
+#define CMR2_PATCHES(v, V, tv, mode) \
 static const patch_manager_write_t cmr2_##v##_wide_writes[] = { \
    {CMR2_ADDR(V, WIDE_SITE), JAL(CMR2_WIDE_CODE), JAL(CMR2_ADDR(V, DRAW_VIEW))} \
 }; \
@@ -3026,12 +3054,19 @@ static const patch_manager_patch_t cmr2_##v##_patches[] = { \
       "game independently of the PGXP settings. PGXP uses those settings.", \
       pm_geometry_values, NULL, NULL, 0, 0, 0, NULL, 0, \
       0, 0, COUNT(pm_geometry_values), 0, NULL, 0, 0, 0 \
+   }, \
+   { \
+      BEETLE_OPT(patch_cmr2_opt), \
+      "Code Optimizations", CO_INFO_WAITS(""), \
+      pm_on_values, NULL, NULL, 0, 0, 0, NULL, 0, \
+      0, 0, COUNT(pm_on_values), 0, NULL, 0, 0, 0, NULL, 0, \
+      "enabled", cmr2_##tv##_shared, COUNT(cmr2_##tv##_shared) \
    } \
 };
 
-CMR2_PATCHES(us, US, 0x80050898u)
-CMR2_PATCHES(jp, JP, 0x80050898u)
-CMR2_PATCHES(eu, EU, 0x80050888u)
+CMR2_PATCHES(us, US, ntsc, 0x80050898u)
+CMR2_PATCHES(jp, JP, ntsc, 0x80050898u)
+CMR2_PATCHES(eu, EU, pal,  0x80050888u)
 
 static const patch_manager_game_t patch_manager_games[] = {
    {"SLUS-01222", cmr2_us_patches, COUNT(cmr2_us_patches)},

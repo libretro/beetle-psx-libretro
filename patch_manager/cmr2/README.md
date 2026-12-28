@@ -51,6 +51,8 @@ fixed 100 fps entries preserve existing frontend choices.
   Internal follows projected vertices and their screen-coordinate
   stores without general CPU or memory tracking. It overrides the
   global PGXP settings for this game. PGXP uses those settings.
+* **Code Optimizations** skips repeated turns of the game's VSync wait
+  loop until the next event. This is enabled by default.
 
 ## Patch memory
 
