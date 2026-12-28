@@ -414,7 +414,10 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
 
    if (force_type != FORCE_SOFTWARE)
    {
-      /* Check for any hardware renderer forces before performing auto sequence */
+      /* Check for any hardware renderer forces before performing auto sequence.
+       * One the frontend refuses goes on to that sequence: the option is
+       * often another video driver's, and where the frontend may not switch
+       * drivers the one that runs has a hardware renderer as well. */
       if (force_type == RHI_VULKAN_FORCE)
       {
 #if defined (HAVE_VULKAN)
@@ -428,14 +431,13 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
          }
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
-               "Could not force " RHI_VULKAN_NAME " renderer. Falling back to software renderer.");
+               "Could not force " RHI_VULKAN_NAME " renderer. Trying what the video driver has.");
 #else
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
-               "Attempted to force " RHI_VULKAN_NAME " renderer, but core was built without it. Falling back to software renderer.");
+               "Attempted to force " RHI_VULKAN_NAME " renderer, but core was built without it. Trying what the video driver has.");
 
 #endif
-         goto soft;
       }
 #if defined(HAVE_D3D12)
       else if (force_type == FORCE_D3D12)
@@ -444,8 +446,7 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
             return true;
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
-               "Could not force Direct3D 12 renderer. Falling back to software renderer.");
-         goto soft;
+               "Could not force Direct3D 12 renderer. Trying what the video driver has.");
       }
 #endif
 #if defined(HAVE_D3D11)
@@ -455,8 +456,7 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
             return true;
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
-               "Could not force Direct3D 11 renderer. Falling back to software renderer.");
-         goto soft;
+               "Could not force Direct3D 11 renderer. Trying what the video driver has.");
       }
 #endif
 #if defined(RHI_METAL_BESIDE)
@@ -466,8 +466,7 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
             return true;
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
-               "Could not force Metal renderer. Falling back to software renderer.");
-         goto soft;
+               "Could not force Metal renderer. Trying what the video driver has.");
       }
 #endif
 #if defined(HAVE_D3D9)
@@ -477,8 +476,7 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
             return true;
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
-               "Could not force Direct3D 9 renderer. Falling back to software renderer.");
-         goto soft;
+               "Could not force Direct3D 9 renderer. Trying what the video driver has.");
       }
 #endif
       else if (force_type == FORCE_OPENGL)
@@ -493,13 +491,12 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
          }
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
-               "Could not force OpenGL renderer. Falling back to software renderer.");
+               "Could not force OpenGL renderer. Trying what the video driver has.");
 #else
          osd_message(3, RETRO_LOG_ERROR,
                RETRO_MESSAGE_TARGET_ALL, RETRO_MESSAGE_TYPE_NOTIFICATION,
-               "Attempted to force OpenGL renderer, but core was built without it. Falling back to software renderer.");
+               "Attempted to force OpenGL renderer, but core was built without it. Trying what the video driver has.");
 #endif
-         goto soft;
       }
       /* End forces section */
 
@@ -581,7 +578,6 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
                "Unable to find or open hardware renderer for frontend preferred hardware context. Falling back to software renderer.");
    }
 
-soft:
    /* rhi_soft_open(is_pal) always returns true */
    if (rhi_soft_open(is_pal))
    {
