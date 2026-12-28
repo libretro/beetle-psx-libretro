@@ -20,3 +20,10 @@ int patch_manager_take_winding(uint8_t *ram)
    (void)ram;
    return 0;
 }
+
+int test_far_draw;
+
+int patch_manager_project_far(void)
+{
+   return test_far_draw;
+}

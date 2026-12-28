@@ -22,10 +22,10 @@ range: range.c $(PGXP_SRC)
 transport: transport.c $(PGXP_SRC)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ transport.c $(PGXP_SRC) stub_log.c stub_patch.c -lm
 
-gte_projection: gte_projection.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c
+gte_projection: gte_projection.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c stub_patch.c
 	$(CC) $(CFLAGS) $(CPPFLAGS) -iquote$(ROOT)/mednafen/psx -iquote$(ROOT)/mednafen -o $@ gte_projection.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c stub_patch.c -lm
 
-state: state.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c
+state: state.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c stub_patch.c
 	$(CC) $(CFLAGS) $(CPPFLAGS) -iquote$(ROOT)/mednafen/psx -iquote$(ROOT)/mednafen -o $@ state.c $(PGXP_SRC) $(ROOT)/mednafen/psx/gte.c stub_patch.c -lm \
 		-Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc
 
