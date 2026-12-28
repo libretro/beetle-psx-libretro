@@ -2927,7 +2927,26 @@ static const patch_manager_patch_t lane_patches[] = {
 #include "cmr2/addresses.h"
 #include "cmr2/code.h"
 
+static const patch_manager_value_t cmr2_fps_values[] = {
+   {"59.83",  "59.83fps",  2, 0,   0,      200, 1},
+   {"60",     "60fps",     2, 0,   60000,  200, 1},
+   {"90",     "90fps",     3, 0,   90000,  200, 1},
+   {"119.65", "119.65fps", 4, 120, 0,      200, 1},
+   {"119.88", "119.88fps", 4, 0,   119880, 200, 1},
+   {"120",    "120fps",    4, 0,   120000, 200, 1}
+};
+
+static const patch_manager_value_t cmr2_fps_values_pal[] = {
+   {"59.83",  "49.76fps",        2, 0,   0,      200, 1},
+   {"60",     "50fps",           2, 0,   50000,  200, 1},
+   {"90",     "75fps",           3, 0,   75000,  200, 1, 3, 2},
+   {"119.65", "99.52fps",        4, 120, 0,      200, 1},
+   {"119.88", "100fps (119.88)", 4, 0,   100000, 200, 1, 2, 1},
+   {"120",    "100fps",          4, 0,   100000, 200, 1, 2, 1}
+};
+
 static const uint32_t cmr2_old_wide[] = {0x80820000u, 0x80824000u, 0x80828000u};
+static const uint32_t cmr2_old_fps[] = {0x80830000u, 0x80834000u, 0x80838000u};
 
 /* The stage overlay supplies the view call and scene getter. The
  * track draw is in the resident renderer. The overlay loads while
@@ -2937,7 +2956,23 @@ static const uint32_t cmr2_old_wide[] = {0x80820000u, 0x80824000u, 0x80828000u};
 static const patch_manager_write_t cmr2_##v##_wide_writes[] = { \
    {CMR2_ADDR(V, WIDE_SITE), JAL(CMR2_WIDE_CODE), JAL(CMR2_ADDR(V, DRAW_VIEW))} \
 }; \
+static const patch_manager_write_t cmr2_##v##_fps_writes[] = { \
+   {CMR2_ADDR(V, FPS_SITE), JAL(CMR2_FPS_CODE), JAL(CMR2_ADDR(V, GET_SCENE))} \
+}; \
 static const patch_manager_patch_t cmr2_##v##_patches[] = { \
+   { \
+      BEETLE_OPT(patch_cmr2_fps), \
+      "FPS Unlock", \
+      "Draws intermediate views of single-player stages at the selected " \
+      "frame rate. Physics and the stage clock keep their original timing.", \
+      cmr2_fps_values, cmr2_##v##_fps_writes, cmr2_##v##_fps_code, \
+      CMR2_FPS_CODE, 0x8082c000u, 0x8082c000u, \
+      cmr2_old_fps, COUNT(cmr2_old_fps), \
+      COUNT(cmr2_##v##_fps_code), 0x500, COUNT(cmr2_fps_values), \
+      COUNT(cmr2_##v##_fps_writes), NULL, 0, 0, \
+      PATCH_MANAGER_STATE_KEPT | PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_EXACT_WORDS, \
+      cmr2_fps_values_pal, COUNT(cmr2_fps_values_pal) \
+   }, \
    { \
       BEETLE_OPT(patch_cmr2_widescreen), \
       "Widescreen (Restart)", \

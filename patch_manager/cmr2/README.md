@@ -1,10 +1,10 @@
 # Colin McRae Rally 2.0
 
-| Disc | Boot serial | Single-player stage |
-| --- | --- | --- |
-| USA | SLUS-01222 | 512 by 240 |
-| Japan, The Rally 02 | SLPS-02878 | 512 by 240 |
-| Europe, original and revisions 1 and 2 | SLES-02605 | 512 by 256 |
+| Disc | Boot serial | Single-player stage | FPS Unlock labels |
+| --- | --- | --- | --- |
+| USA | SLUS-01222 | 512 by 240 | 59.83, 60, 90, 119.65, 119.88, 120 |
+| Japan, The Rally 02 | SLPS-02878 | 512 by 240 | Same as USA |
+| Europe, original and revisions 1 and 2 | SLES-02605 | 512 by 256 | 49.76, 50, 75, 99.52, 100 (119.88), 100 |
 
 Each patch checks the original instructions before installing. The
 Japanese release shares the US renderer but moves the race overlay.
@@ -12,6 +12,10 @@ All three European revisions share the calls and move the scene data.
 The offset in the game's scene getter selects the layout at draw time,
 including after a state load. The guest skips its extra drawing for
 unrecognised offsets.
+
+The PAL list keeps the NTSC option keys like the other racers. The
+native and double-native rates follow Core-Reported FPS Timing. Both
+fixed 100 fps entries preserve existing frontend choices.
 
 * **Widescreen (Restart)** uses the common aspect presets. The default, Auto,
   follows Widescreen (Hint). The menu keeps its original aspect until
@@ -23,12 +27,19 @@ unrecognised offsets.
   projects its lit and unlit pieces onto one fixed scale and clips
   them at the moving fill boundary. Each white split marker keeps
   its one-pixel width even when its ends round to the same X.
+* **FPS Unlock** draws one, two or three intermediate views from the
+  camera and car transforms on consecutive ticks. The core rolls back
+  each extra draw and presents its picture separately. The game still
+  updates at its own rate. Discontinuities skip interpolation.
 
 ## Patch memory
 
 The view hook runs at 0x8082a000. Each ordering table gets a 16 KiB
 HUD copy at 0x80850000 or 0x80854000. The hook gives the game back
 its scratchpad stack during the draw.
+
+FPS Unlock runs at 0x8083a000. Its samples and picture requests live
+at 0x8082c000 and survive the rollback of each intermediate view.
 
 ## Rebuilding
 
