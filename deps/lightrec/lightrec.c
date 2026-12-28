@@ -569,8 +569,13 @@ lightrec_mem_ops(struct lightrec_state *state, union code op, u32 *addr,
 		map = &state->maps[PSX_MAP_SCRATCH_PAD];
 		if (*addr - map->pc >= map->length) {
 			map = &state->maps[PSX_MAP_HW_REGISTERS];
-			if (*addr - map->pc >= map->length)
-				return NULL;
+			if (*addr - map->pc >= map->length) {
+				if (state->nb_maps <= PSX_MAP_PATCH)
+					return NULL;
+				map = &state->maps[PSX_MAP_PATCH];
+				if (*addr - map->pc >= map->length)
+					return NULL;
+			}
 		}
 	}
 
