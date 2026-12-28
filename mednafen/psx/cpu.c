@@ -722,6 +722,20 @@ static void cpu_refresh_cached_word(uint32_t address, const uint8_t *data)
          | ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
 }
 
+/* Whether the 64 bytes at a and b differ */
+static INLINE bool cpu_ram_differs(const uint8_t *a, const uint8_t *b)
+{
+   uint64_t x, y, d = 0;
+   unsigned i;
+   for (i = 0; i < 64; i += 8)
+   {
+      memcpy(&x, a + i, sizeof(x));
+      memcpy(&y, b + i, sizeof(y));
+      d |= x ^ y;
+   }
+   return d != 0;
+}
+
 /* Restore changed pages and refresh cached instructions in changed words. */
 static void cpu_put_back_ram(bool close)
 {
@@ -739,31 +753,40 @@ static void cpu_put_back_ram(bool close)
       const uint32_t a = page << 12;
       uint8_t *live = MainRAM->data8 + a;
       const uint8_t *kept = cpu_keep_ram + a;
+      uint32_t offset, block, lo = 0x1000, hi = 0;
+      if (!all && !(page & 31) && !cpu_keep_map[page >> 5])
+      {
+         page += 31;
+         continue;
+      }
       if (!all && !(cpu_keep_map[page >> 5] & (1u << (page & 31))))
          continue;
-      if (memcmp(live, kept, 0x1000))
+      if (!memcmp(live, kept, 0x1000))
+         continue;
+      /* Only the words that differ are refreshed in the cache, and only
+       * their span is code to compile again. */
+      for (block = 0; block < 0x1000; block += 64)
       {
-         uint32_t offset, lo = 0x1000, hi = 0;
-         /* Only the words that differ are written and refreshed in the
-          * cache, and only their span is code to compile again. */
-         for (offset = 0; offset < 0x1000; offset += 4)
+         if (!cpu_ram_differs(live + block, kept + block))
+            continue;
+         for (offset = block; offset < block + 64; offset += 4)
          {
             uint32_t live_word, kept_word;
             memcpy(&live_word, live + offset, 4);
             memcpy(&kept_word, kept + offset, 4);
             if (live_word == kept_word)
                continue;
-            memcpy(live + offset, &kept_word, 4);
             cpu_refresh_cached_word(0x80000000u | (a + offset), kept + offset);
             if (offset < lo)
                lo = offset;
             hi = offset + 4;
          }
-#ifdef HAVE_LIGHTREC
-         if (lightrec_state)
-            lightrec_invalidate(lightrec_state, 0x80000000u | (a + lo), hi - lo);
-#endif
+         memcpy(live + block, kept + block, 64);
       }
+#ifdef HAVE_LIGHTREC
+      if (lightrec_state)
+         lightrec_invalidate(lightrec_state, 0x80000000u | (a + lo), hi - lo);
+#endif
    }
    /* (left open, the pages kept stay kept: they are as at the opening) */
    if (close)
