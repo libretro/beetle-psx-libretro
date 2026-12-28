@@ -76,6 +76,53 @@ static OGLVertex recover(unsigned reg, uint32_t word)
    return vertex;
 }
 
+/* X = 40960 exceeds IR1. At H = 256 and Z = 32768 the full X
+ * projects to 320. Only CMR2's marked RTPT during a Far draw gets
+ * that position. Both paths keep the console's saturated IR1. */
+static int far_projection(uint32_t mode)
+{
+   extern int test_far_draw;
+   static const struct
+   {
+      uint32_t op;
+      int active;
+      float x;
+   } cases[] = {
+      {PATCH_MANAGER_RTPT_FAR, 0, 255.9921875f},
+      {0x4a280030u,            1, 255.9921875f},
+      {PATCH_MANAGER_RTPT_FAR, 1, 320.f},
+      {PATCH_MANAGER_RTPT_FAR, 0, 255.9921875f}
+   };
+   unsigned i, j;
+   int failed = 0;
+
+   PGXP_SetModes(PGXP_MODE_MEMORY | PGXP_MODE_GTE |
+         PGXP_TEXTURE_CORRECTION | mode);
+   for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+   {
+      OGLVertex v;
+      uint32_t word;
+      test_far_draw = cases[i].active;
+      configure_fractional(256, 32768);
+      GTE_WriteCR(5, 40960);
+      for (j = 0; j < 3; j++)
+         set_input(j, 0, 0, 0);
+      GTE_Instruction(cases[i].op);
+      word = GTE_ReadDR(14);
+      v = recover(14, word);
+      if (word != (uint32_t)cases[i].x || GTE_ReadDR(9) != 32767 ||
+            !v.valid_w || v.w != 32768.f ||
+            v.x != cases[i].x)
+      {
+         fprintf(stderr, "Far projection failed at step %u, mode %u, "
+               "word %08x, x %.9g, w %.9g\n", i, (unsigned)mode,
+               (unsigned)word, v.x, v.w);
+         failed = 1;
+      }
+   }
+   return failed;
+}
+
 static int fractional_projection(unsigned cpu_mode)
 {
    OGLVertex a, b, c, far, saturated, invalid, near, zero;
@@ -490,6 +537,8 @@ int main(void)
       fprintf(stderr, "precise projection failed\n");
       failed = 1;
    }
+   failed |= far_projection(0);
+   failed |= far_projection(PGXP_PRECISE_PROJECTION);
    failed |= fractional_projection(0);
    failed |= fractional_projection(PGXP_MODE_CPU);
    failed |= fractional_projection(PGXP_DEPTH_BUFFER);
