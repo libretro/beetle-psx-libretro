@@ -2523,9 +2523,12 @@ static void PatchManagerChain(uint32_t address)
    pm_chain_mem_t m;
    if (!MainRAM)
       return;
-   m.read32  = pm_chain_read32;
-   m.write32 = pm_chain_write32;
-   m.user    = NULL;
+   m.read32   = pm_chain_read32;
+   m.write32  = pm_chain_write32;
+   m.user     = NULL;
+   m.ram      = MainRAM->data8;
+   m.ram_end  = PSX_RAM_WINDOW_SIZE;
+   m.ram_mask = PSX_RAMMask();
    pm_chain_run(&m, address);
 }
 

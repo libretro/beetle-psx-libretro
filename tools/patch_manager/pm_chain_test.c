@@ -12,9 +12,11 @@
  *  - HEADS: the words of tables that lead into a range, by their index
  *    over the tables, whatever lies between the nodes there (a run with
  *    words that are no node's); a list with no room is not whole;
- *  - an op there is not does nothing.
+ *  - an op there is not does nothing;
+ *  - all of it the same with part of the memory lent, which is then read
+ *    where it lies and not asked for.
  *
- *   cc -std=c89 -Wall -o pm_chain_test pm_chain_test.c \
+ *   cc -std=c89 -Wall -I../../libretro-common/include -o pm_chain_test pm_chain_test.c \
  *      ../../patch_manager/patch_manager_chain.c
  *   ./pm_chain_test */
 #include <stdio.h>
@@ -28,6 +30,7 @@
 
 static uint32_t mem[MEM_WORDS];
 static int failures;
+static pm_chain_mem_t m;
 
 static void check(int ok, const char *what)
 {
@@ -41,6 +44,11 @@ static void check(int ok, const char *what)
 static uint32_t rd(void *user, uint32_t a)
 {
    (void)user;
+   if (m.ram && a < m.ram_end)
+   {
+      printf("FAIL: a word that is lent was asked for\n");
+      failures++;
+   }
    return a / 4u < MEM_WORDS ? mem[a / 4u] : END;
 }
 
@@ -50,8 +58,6 @@ static void wr(void *user, uint32_t a, uint32_t v)
    if (a / 4u < MEM_WORDS)
       mem[a / 4u] = v;
 }
-
-static const pm_chain_mem_t m = { rd, wr, NULL };
 
 #define W(a) mem[(a) / 4u]
 
@@ -242,9 +248,10 @@ static void test_mark(void)
    check(R(17) == 6, "mark: nodes walked");
 }
 
-int main(void)
+static void test_all(void)
 {
    uint32_t w[1];
+   memset(mem, 0, sizeof(mem));
    test_heads();
    test_move();
    test_drop();
@@ -255,6 +262,18 @@ int main(void)
    check(pm_chain_run(&m, REQ) == 0 && R(5) == 0 && R(8) == 0,
          "an op there is not does nothing");
    check(pm_chain_ops() == 0x3Cu, "the ops there are");
+}
+
+int main(void)
+{
+   m.read32   = rd;
+   m.write32  = wr;
+   test_all();
+   /* the nodes lent, the request and more of the tables not */
+   m.ram      = (const uint8_t*)mem;
+   m.ram_end  = 0x9000;
+   m.ram_mask = 0xFFFF;
+   test_all();
    if (failures)
    {
       printf("pm_chain: %d failures\n", failures);

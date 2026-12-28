@@ -67,10 +67,19 @@ static void gpu_lane_reset(void);
 /* (cold: only with a disc that has patches; kept out of the hot paths
  * that call it) */
 #if defined(__GNUC__)
-static void gpu_lane_set(bool free) __attribute__((noinline));
+static void gpu_lane_turn(bool free) __attribute__((noinline));
 #else
-static void gpu_lane_set(bool free);
+static void gpu_lane_turn(bool free);
 #endif
+/* The free lane is in */
+static bool gpu_lane_free;
+
+/* The lane wanted, which nearly always is the one in */
+static INLINE void gpu_lane_set(bool free)
+{
+   if (MDFN_UNLIKELY(free != gpu_lane_free))
+      gpu_lane_turn(free);
+}
 
 /* The GPU thread's side of the emulation thread (gpu_thread.c). */
 /* (into each of the FIFO's two entries, as into its one before) */
@@ -1399,8 +1408,14 @@ static void gpu_stock_advance(const int32_t sys_timestamp, int32_t sys_clocks)
 /* The system clocks to the end of the part of its line it is in */
 static int32_t gpu_stock_next(void)
 {
-   const int64_t left = (((int64_t)gpu_stock.line_clocks << 16)
-         - (int64_t)gpu_stock.clocks + gpu_stock.ratio - 1) / gpu_stock.ratio;
+   int64_t left = ((int64_t)gpu_stock.line_clocks << 16)
+         - (int64_t)gpu_stock.clocks + gpu_stock.ratio - 1;
+
+   /* (as in GPU_UpdateInt: 32 bits divide faster) */
+   if (left >= 0 && left <= 0xFFFFFFFF && gpu_stock.ratio > 0)
+      left = (uint32_t)left / (uint32_t)gpu_stock.ratio;
+   else
+      left = left / gpu_stock.ratio;
    return left < 1 ? 1 : (int32_t)left;
 }
 
@@ -1994,8 +2009,6 @@ typedef struct gpu_lane
 
 /* The lane not in the GPU now */
 static gpu_lane_t gpu_lane_kept;
-/* The free lane is in */
-static bool       gpu_lane_free;
 /* The game's caches and drawing settings, while the free lane is in */
 static uint16_t   gpu_lane_clut[256];
 static uint32_t   gpu_lane_clut_vb;
@@ -2110,12 +2123,10 @@ static bool gpu_lane_game_busy(void)
       || DMA_GPUBusy();
 }
 
-static void gpu_lane_set(bool free)
+static void gpu_lane_turn(bool free)
 {
    bool dropped = false;
 
-   if (MDFN_LIKELY(free == gpu_lane_free))
-      return;
    if (free)
    {
       DMA_WakeGPUStall();

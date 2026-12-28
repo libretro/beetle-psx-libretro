@@ -2,6 +2,7 @@
  * (patch_manager_chain.h). */
 #include "patch_manager_chain.h"
 #include "patch_manager.h"
+#include <retro_inline.h>
 
 #define CH_END   0xFFFFFFu
 #define CH_ADDR  0xFFFFFFu
@@ -9,11 +10,22 @@
  * that loops back on itself is walked no further */
 #define CH_STEPS 0x100000u
 
-#define RD(a)     (m->read32(m->user, (a) & CH_ADDR & ~3u))
+#define RD(a)     (ch_read(m, (a) & CH_ADDR & ~3u))
 #define WR(a, v)  (m->write32(m->user, (a) & CH_ADDR & ~3u, (v)))
 #define ARG(i)    RD(req + 4u * (i))
 #define OUT(i, v) WR(req + 4u * (i), (v))
 #define NEXT(a)   (RD(a) & CH_ADDR)
+
+static INLINE uint32_t ch_read(const pm_chain_mem_t *m, uint32_t a)
+{
+   if (m->ram && a < m->ram_end)
+   {
+      const uint8_t *p = m->ram + (a & m->ram_mask);
+      return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16)
+         | ((uint32_t)p[3] << 24);
+   }
+   return m->read32(m->user, a);
+}
 
 uint32_t pm_chain_ops(void)
 {
