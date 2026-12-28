@@ -47,6 +47,10 @@ fixed 100 fps entries preserve existing frontend choices.
   so fog can change.
   Track layout, sector boundaries and the game's other visibility tests
   still limit the view.
+* **Geometry Correction** offers the shared Internal and PGXP modes.
+  Internal follows projected vertices and their screen-coordinate
+  stores without general CPU or memory tracking. It overrides the
+  global PGXP settings for this game. PGXP uses those settings.
 
 ## Patch memory
 

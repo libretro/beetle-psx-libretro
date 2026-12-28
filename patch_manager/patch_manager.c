@@ -245,6 +245,12 @@ static const patch_manager_value_t pm_widescreen_values[] = {
    {"21:9",  "21:9",  36864u, 0, 0, 0, 0}
 };
 
+static const patch_manager_value_t pm_geometry_values[] = {
+   {"internal", "ON (Internal)", 0, 0, 0, 0, 0, 0, 0,
+      PATCH_MANAGER_GEOMETRY_INTERNAL},
+   {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
+};
+
 /* The waits the interpreter passes the turns of */
 /* libetc's VSync(): its wait for the count of vertical blanks, given up
  * after its turns */
@@ -2196,12 +2202,6 @@ static const patch_manager_write_t scus94301_gfx_writes[] = {
  * code and the writes */
 #include "wipeout/wo_geom_code.h"
 
-static const patch_manager_value_t scus94301_geometry_values[] = {
-   {"internal", "ON (Internal)", 0, 0, 0, 0, 0, 0, 0,
-      PATCH_MANAGER_GEOMETRY_INTERNAL},
-   {"pgxp", "ON (PGXP)", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PGXP}
-};
-
 static const patch_manager_value_t scus94301_gfx_values[] = {
    {"enabled", "ON", 1, 0, 0, 0, WO_GFX_GPU_SHIFT, 0, 0}
 };
@@ -2355,7 +2355,7 @@ static const patch_manager_patch_t scus94301_patches[] = {
       "Internal does it for this game alone at a fraction of PGXP's cost, "
       "and sets PGXP's own options aside while it is on; PGXP leaves it to "
       "PGXP's options.",
-      scus94301_geometry_values,
+      pm_geometry_values,
       scus94301_geometry_writes,
       wo_geom_code,
       WO_GEOM_CODE,
@@ -2363,7 +2363,7 @@ static const patch_manager_patch_t scus94301_patches[] = {
       WO_GEOM_PARAM,
       NULL, 0,
       COUNT(wo_geom_code), 2,
-      COUNT(scus94301_geometry_values),
+      COUNT(pm_geometry_values),
       COUNT(scus94301_geometry_writes),
       NULL, 0, 0,
       0, NULL, 0,
@@ -3018,6 +3018,14 @@ static const patch_manager_patch_t cmr2_##v##_patches[] = { \
       PATCH_MANAGER_STATE_KEPT | PATCH_MANAGER_EXACT_WORDS, \
       NULL, 0, NULL, NULL, 0, NULL, 0, {0, 0}, \
       cmr2_##v##_distance_gone, COUNT(cmr2_##v##_distance_gone) \
+   }, \
+   { \
+      BEETLE_OPT(patch_cmr2_geometry), \
+      "Geometry Correction", \
+      "Internal corrects vertex positions and texture perspective for this " \
+      "game independently of the PGXP settings. PGXP uses those settings.", \
+      pm_geometry_values, NULL, NULL, 0, 0, 0, NULL, 0, \
+      0, 0, COUNT(pm_geometry_values), 0, NULL, 0, 0, 0 \
    } \
 };
 
