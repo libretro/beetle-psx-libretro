@@ -4,7 +4,8 @@
  * tools/d3dhost/run.sh.
  *
  *  - every shader's words are the words wine's D3DAssemble makes of the
- *    same text (TEXTDIR/NAME.asm, written by d3d9_asm -E), so the tree's
+ *    same text (TEXTDIR/NAME.asm, written by d3d9_asm -E), but for a sub
+ *    and the place of a def, which are as Windows wants them, so the tree's
  *    assembler and another agree on the encoding. (Wine's does not know
  *    "dcl vPos.xy": it is given the text without that line, and the three
  *    words of it are held against what Direct3D 9 documents instead);
@@ -110,6 +111,32 @@ static void end(void)
       check(0, "the target could not be read back");
 }
 
+/* Wine's words as Microsoft's compiler writes them: every def before the
+ * first dcl, and a sub an add of the second source with its sign turned. */
+static void as_microsoft(DWORD *words, unsigned count)
+{
+   unsigned at = 1, defs = 1;
+   while (at < count && words[at] != 0x0000fffful)
+   {
+      const unsigned op = (unsigned)(words[at] & 0xffff);
+      const unsigned n  = 1 + (unsigned)((words[at] >> 24) & 15);
+      if (op == 3)
+      {
+         words[at]    ^= 1;
+         words[at + 3] ^= ((words[at + 3] >> 24) & 15) >= 11 ? 7ul << 24 : 1ul << 24;
+      }
+      else if (op == 0x51)
+      {
+         DWORD def[6];
+         memcpy(def, words + at, sizeof(def));
+         memmove(words + defs + 6, words + defs, (at - defs) * sizeof(DWORD));
+         memcpy(words + defs, def, sizeof(def));
+         defs += 6;
+      }
+      at += n;
+   }
+}
+
 int main(int argc, char **argv)
 {
    static const D3DVERTEXELEMENT9 color_elements[] = {
@@ -197,6 +224,7 @@ int main(int argc, char **argv)
          failures++;
          continue;
       }
+      as_microsoft((DWORD *)code->lpVtbl->GetBufferPointer(code), (unsigned)(code->lpVtbl->GetBufferSize(code) / 4));
       if (     code->lpVtbl->GetBufferSize(code) == ours_words * 4
             && !memcmp(code->lpVtbl->GetBufferPointer(code), ours,
                ours_words * 4))

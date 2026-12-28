@@ -32,10 +32,10 @@
  * outputs, dcl_2d for samplers, dcl for vPos; def; and the instructions
  * in the table below, with _sat and _pp on the mnemonic, a write mask on
  * the destination, and on a source a swizzle, a leading - and _abs.
- * No relative addressing, loops or subroutines. The words come in the
- * order of the lines; wine's D3DAssemble puts the inputs' and outputs'
- * dcl first, then every def, then the samplers' dcl, so the sources are
- * written in that order and the two agree word for word.
+ * No relative addressing, loops or subroutines. The words are the ones
+ * Microsoft's compiler would write, as Windows refuses some that wine and
+ * DXVK take: every def comes before the first dcl, and a sub is an add of
+ * the second source with its sign turned.
  * C89. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -205,6 +205,7 @@ static const struct { const char *name; unsigned code; } comparisons[] = {
 
 static u32    words[MAX_WORDS];
 static size_t n_words;
+static size_t def_words;              /* where the defs end */
 
 static void emit(u32 w)
 {
@@ -273,6 +274,33 @@ static void check_rules(const char *mnemonic, unsigned opcode, const u32 *w, int
    }
 }
 
+/* The def just read goes before the declarations, where Microsoft's
+ * compiler has them all. */
+static void constant_first(void)
+{
+   u32 def[6];
+   size_t k;
+   for (k = 0; k < 6; k++)
+      def[k] = words[n_words - 6 + k];
+   for (k = n_words - 1; k >= def_words + 6; k--)
+      words[k] = words[k - 6];
+   for (k = 0; k < 6; k++)
+      words[def_words + k] = def[k];
+   def_words += 6;
+}
+
+/* A source with its sign turned */
+static u32 negated(u32 source)
+{
+   switch ((source >> 24) & 15)
+   {
+      case 0: case 1:   return source ^ (1ul << 24);        /* a, -a */
+      case 11: case 12: return source ^ (7ul << 24);        /* |a|, -|a| */
+   }
+   fail("cannot be taken from anything", NULL);
+   return source;
+}
+
 static void assemble_line(char *line)
 {
    char *operands[5];
@@ -319,6 +347,7 @@ static void assemble_line(char *line)
       emit(parse_dest(operands[0], 0));
       for (i = 1; i < 5; i++)
          emit(float_bits(operands[i]));
+      constant_first();
       return;
    }
    if (!strncmp(mnemonic, "dcl", 3) && (mnemonic[3] == 0 || mnemonic[3] == '_'))
@@ -389,6 +418,13 @@ static void assemble_line(char *line)
          emit(parse_dest(operands[k++], modifier));
       for (; k < n_operands; k++)
          emit(parse_source(operands[k]));
+      /* Windows makes no shader with a sub in it, which Microsoft's own
+       * assembler writes as an add too */
+      if (ops[i].opcode == 3)
+      {
+         words[n_words - 4] = 2ul | (3ul << 24);
+         words[n_words - 1] = negated(words[n_words - 1]);
+      }
       check_rules(mnemonic, ops[i].opcode, words + n_words - n_operands, ops[i].has_dest, n_operands);
    }
 }
@@ -563,6 +599,7 @@ static void assemble_file(const char *path, char defs[MAX_DEFS][64], int n_defs,
    asm_file = path;
    asm_line = 0;
    n_words  = 0;
+   def_words = 1;
    n_macros = 0;
    depth    = 0;
    keep[0]  = 1;
