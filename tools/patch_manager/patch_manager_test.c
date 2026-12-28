@@ -6148,6 +6148,48 @@ static void stock_reanchor(struct core *c, const char *cue)
    opt_value = NULL;
 }
 
+/* A state made with more pictures than fields, loaded with every patch
+ * off: the core goes on from it, at the console's own rate by the next
+ * run, and its fields go by */
+static void stock_state_off(struct core *c, const char *cue)
+{
+   size_t size = 0;
+   uint8_t *st = NULL;
+   uint32_t from = 0;
+   unsigned i;
+
+   if (stock_mid_field(c, cue, "119.65"))
+   {
+      size = c->serialize_size();
+      st   = (uint8_t *)malloc(size ? size : 1);
+      if (st && !c->serialize(st, size))
+      {
+         free(st);
+         st = NULL;
+      }
+      unload(c);
+   }
+   check(st != NULL, "a state is made at more pictures than fields");
+   opt_value = NULL;
+   if (st && load(c, cue))
+   {
+      for (i = 0; i < 3; i++)
+         c->run();
+      check(c->unserialize(st, size), "and loads with the patches off");
+      for (i = 0; i < 12; i++)
+      {
+         c->run();
+         if (i == 1)
+            from = (uint32_t)state_int(c, "GPU", "scanline");
+      }
+      check(state_int(c, "GPUSTOCK", "scanline") < 0
+            && (uint32_t)state_int(c, "GPU", "scanline") == from,
+            "and the console's own frames follow");
+      unload(c);
+   }
+   free(st);
+}
+
 /* A display moved while the console's own field is in its vertical
  * blank (tools/patch_manager/flip_test.S): at a setting of more pictures
  * than fields the scan has shown the first lines of its picture by then,
@@ -6417,7 +6459,9 @@ static int stock_mode(const char *core_path, const char *dynarec)
     * open) */
    free_read_test(&c, "120");
    stock_reanchor(&c, "pm_lane.cue");
+   stock_state_off(&c, "pm_lane.cue");
    stock_reanchor(&c, "pm_lane_pal.cue");
+   stock_state_off(&c, "pm_lane_pal.cue");
    stock_irq_disc(&c, "pm_lane.cue", 0, !strcmp(dynarec, "disabled"));
    stock_irq_disc(&c, "pm_lane_pal.cue", 1, !strcmp(dynarec, "disabled"));
    /* and with the drawing sent as a linked list by DMA */

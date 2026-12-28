@@ -5604,9 +5604,14 @@ void     (*GPU_WakeVirtual)(void) = GPU_WakeVirtualGame;
 
 void GPU_SetFreeCapable(bool capable)
 {
+   /* the console's clock stands: a state can put its time back in where
+    * no option made it anew (GPU_RecalcClockRatio) */
+   const int32_t ratio = gpu_stock.ratio;
+
    gpu_lane_reset();
-   /* (nothing of a game before is kept) */
+   /* (nothing else of a game before is kept) */
    memset(&gpu_stock, 0, sizeof(gpu_stock));
+   gpu_stock.ratio   = ratio;
    GPU_StockFrameEnd = false;
    if (capable || pm_pic.mem)
       pm_pic_fit(capable);
