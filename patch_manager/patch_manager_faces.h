@@ -39,8 +39,18 @@ typedef struct pm_faces_mem
    uint8_t *(*lend)(void *user, uint32_t address, uint32_t bytes);
    /* the word at address is about to be written through a loan */
    void (*write)(void *user, uint32_t address);
+   /* Both NULL, or what follows a value from the GTE to memory: a corner's
+    * place on the screen is read from a register, as its corner'th */
+   void (*moved)(void *user, unsigned corner, unsigned reg, uint32_t value);
+   /* and a word of a packet is written: a corner's place (0 to 3), a
+    * register's (PM_FACES_REG and up), or anything else's */
+   void (*stored)(void *user, unsigned from, uint32_t address,
+         uint32_t value);
    void *user;
 } pm_faces_mem_t;
+
+#define PM_FACES_REG  16u
+#define PM_FACES_NONE 0xFFu
 
 /* The request at address; nonzero if it was done. Nothing is written and
  * the GTE is as it was where it was not */

@@ -314,7 +314,7 @@ the final ones; the notes' earlier trees used others (see 15).
 | 0x1F802080 | PATCH_MANAGER_UNPACK_PORT | Fast I/O's unpacking on the host: the modules' gzip, the streamed files' LZSS (4.12) |
 | 0x1F802088 | PATCH_MANAGER_TERRAIN_PORT | the world map's land drawn far out on the host (7.3) |
 | 0x1F802084 | PATCH_MANAGER_CHAIN_PORT | the battle's walks of its ordering tables on the host: frame k's draws taken out, the other packets found, the pictures' packets spliced into frame k's entries, the tables they are drawn into cleared (6.3) |
-| 0x1F80208C | PATCH_MANAGER_FACES_PORT | in the battle's pictures, the faces of a model turned and put into the table on the host, in the place of the parts draw's loops (0x800D2AB4 to 0x800D3274): patch_manager/patch_manager_faces.c. Not done with PGXP on: the game's loops run then (6.3) |
+| 0x1F80208C | PATCH_MANAGER_FACES_PORT | in the battle's pictures, the faces of a model turned and put into the table on the host, in the place of the parts draw's loops (0x800D2AB4 to 0x800D3274): patch_manager/patch_manager_faces.c. Not done with PGXP's "memory + CPU": the game's loops run then (6.3) |
 
 Idle loops of the game's own are not part of this tree's FF7 patch (11).
 

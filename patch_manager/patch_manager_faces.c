@@ -56,6 +56,25 @@ static INLINE void fc_put16(uint8_t *p, uint32_t v)
    p[1] = (uint8_t)(v >> 8);
 }
 
+/* A word of a packet, which is at address */
+static INLINE void fc_word(const pm_faces_mem_t *m, uint8_t *p,
+      uint32_t address, unsigned offset, unsigned from, uint32_t v)
+{
+   fc_put(p + offset, v);
+   if (m->stored)
+      m->stored(m->user, from, address + offset, v);
+}
+
+/* A corner's place on the screen from a register of the GTE's */
+static INLINE uint32_t fc_place(const pm_faces_mem_t *m, unsigned corner,
+      unsigned reg)
+{
+   const uint32_t v = GTE_ReadDR(reg);
+   if (m->moved)
+      m->moved(m->user, corner, reg, v);
+   return v;
+}
+
 /* A corner into the GTE's vector n */
 static INLINE void fc_corner(unsigned n, const uint8_t *v)
 {
@@ -172,14 +191,14 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
             if (side && (int32_t)((uint32_t)side ^ r[PM_FACES_TURNED]) < 0)
                continue;
          }
-         xy[0] = GTE_ReadDR(12);
-         xy[1] = GTE_ReadDR(13);
-         xy[2] = GTE_ReadDR(14);
+         xy[0] = fc_place(m, 0, 12);
+         xy[1] = fc_place(m, 1, 13);
+         xy[2] = fc_place(m, 2, 14);
          if (corners == 4)
          {
             fc_corner(0, corner + fc_gets16(q + 6));
             GTE_Instruction(FC_RTPS);
-            xy[3] = GTE_ReadDR(14);
+            xy[3] = fc_place(m, 3, 14);
          }
          if (fc_off(xy, corners))
             continue;
@@ -191,7 +210,7 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
          if (kept != at >> 12)
             m->write(m->user, at + bytes - 4);
          for (i = 0; i < corners; i++)
-            fc_put(p + 8 + 8 * i, xy[i]);
+            fc_word(m, p, at, 8 + 8 * i, i, xy[i]);
 
          GTE_Instruction(corners == 4 ? FC_AVSZ4 : FC_AVSZ3);
          entry = (GTE_ReadDR(7) >> shift) * 4;
@@ -211,19 +230,21 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
                GTE_WriteDR(6, v);
                GTE_WriteDR(8, tint & 0xFFFFu);
                GTE_Instruction(FC_DPCT);
-               fc_put(p + 20, GTE_ReadDR(20));
-               fc_put(p + 12, GTE_ReadDR(21));
-               fc_put(p + 4, GTE_ReadDR(22) | (tint & 0xFFFF0000u));
+               fc_word(m, p, at, 20, PM_FACES_REG + 20, GTE_ReadDR(20));
+               fc_word(m, p, at, 12, PM_FACES_REG + 21, GTE_ReadDR(21));
+               fc_word(m, p, at, 4, PM_FACES_NONE,
+                     GTE_ReadDR(22) | (tint & 0xFFFF0000u));
                if (corners == 4)
-                  fc_put(p + 28, fc_far(fc_get(c + 12), tint));
+                  fc_word(m, p, at, 28, PM_FACES_REG + 22,
+                        fc_far(fc_get(c + 12), tint));
             }
             else
             {
-               fc_put(p + 4, v | tint);
-               fc_put(p + 12, fc_get(c + 4));
-               fc_put(p + 20, fc_get(c + 8));
+               fc_word(m, p, at, 4, PM_FACES_NONE, v | tint);
+               fc_word(m, p, at, 12, PM_FACES_NONE, fc_get(c + 4));
+               fc_word(m, p, at, 20, PM_FACES_NONE, fc_get(c + 8));
                if (corners == 4)
-                  fc_put(p + 28, fc_get(c + 12));
+                  fc_word(m, p, at, 28, PM_FACES_NONE, fc_get(c + 12));
             }
          }
          else
@@ -233,7 +254,8 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
                fc_gets16(corners == 4 ? q + 18 : q + 6);
             uint32_t v, code = 0;
 
-            fc_put(p + 12, fc_get(c) + r[PM_FACES_CLUT] + uv);
+            fc_word(m, p, at, 12, PM_FACES_NONE,
+                  fc_get(c) + r[PM_FACES_CLUT] + uv);
             fc_put16(p + 20, fc_get16(c + 4) + uv);
             fc_put16(p + 28, fc_get16(c + 6) + uv);
             if (corners == 4)
@@ -246,6 +268,9 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
                if (flags & FC_CODED)
                   code = (look & 0xFF00u) << 16;
             }
+            if (m->stored)
+               for (i = 20; i < bytes; i += 8)
+                  m->stored(m->user, PM_FACES_NONE, at + i, fc_get(p + i));
             v = corners == 4 ? 0x2C000000u : 0x24000000u;
             if (flags & FC_GREY)
             {
@@ -257,7 +282,7 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
             }
             else
                v |= tint;
-            fc_put(p + 4, v | code);
+            fc_word(m, p, at, 4, PM_FACES_NONE, v | code);
          }
          at    += bytes;
          shown += 1u << (kind & 1);

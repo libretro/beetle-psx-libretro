@@ -39,6 +39,7 @@ retro_input_state_t dbg_input_state_cb = 0;
 #include "pgxp/pgxp_mem.h"
 #include "pgxp/pgxp_state.h"
 #include "pgxp/pgxp_gte.h"
+#include "pgxp/pgxp_cpu.h"
 #include "pgxp/pgxp_gpu.h"
 #include "rhi/hdr_display.h"
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
@@ -2585,14 +2586,41 @@ static void pm_faces_write(void *user, uint32_t address)
       CPU_KeepRAMWrite(address & PSX_RAMMask());
 }
 
+/* PGXP's own tracking of memory follows the values as it does for the
+ * game's code: mfc2 $t0+corner, $reg, then sw of that, or swc2 */
+static void pm_faces_moved(void *user, unsigned corner, unsigned reg,
+      uint32_t value)
+{
+   (void)user;
+   PGXP_GTE_MFC2(0x48000000u | ((8u + corner) << 16) | (reg << 11),
+         value, value);
+}
+
+static void pm_faces_stored(void *user, unsigned from, uint32_t address,
+      uint32_t value)
+{
+   (void)user;
+   if (from < 4)
+      PGXP_CPU_SW(0xAC000000u | ((8u + from) << 16), value, address);
+   else if (from < PM_FACES_NONE)
+      PGXP_GTE_SWC2(0xE8000000u | ((from - PM_FACES_REG) << 16), value,
+            address);
+   else
+      PGXP_InvalidateMem(address);
+}
+
 static void PatchManagerFaces(uint32_t address)
 {
    pm_faces_mem_t m;
-   if (!MainRAM || PGXP_GetModes())
+   const uint32_t modes = PGXP_GetModes();
+   /* (what PGXP makes of the processor's own work is not made here) */
+   if (!MainRAM || (modes & PGXP_MODE_CPU))
       return;
-   m.lend  = pm_faces_lend;
-   m.write = pm_faces_write;
-   m.user  = NULL;
+   m.lend   = pm_faces_lend;
+   m.write  = pm_faces_write;
+   m.moved  = (modes & PGXP_MODE_MEMORY) ? pm_faces_moved : NULL;
+   m.stored = (modes & PGXP_MODE_MEMORY) ? pm_faces_stored : NULL;
+   m.user   = NULL;
    pm_faces_run(&m, address);
 }
 

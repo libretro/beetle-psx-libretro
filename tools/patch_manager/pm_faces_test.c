@@ -4,6 +4,9 @@
  *  - what it leaves in memory and in the GTE, summed over all of them, is
  *    what the code it stands for leaves, which this was taken from;
  *  - every page written to was told of before;
+ *  - where values are followed, each word of a packet but its first is told
+ *    of with what is in memory, a corner's with the place its corner had
+ *    and a register's with the register's, and nothing else changes;
  *  - a request it cannot do (memory that is not lent, a count or an address
  *    no list has) changes nothing at all.
  *
@@ -114,6 +117,53 @@ static void told_of(void *user, uint32_t address)
    const uint32_t page = (address & 0x1FFFFFFFu) >> 12;
    (void)user;
    told[page >> 5] |= 1u << (page & 31);
+}
+
+/* What follows the values: the corners read, and the words told of */
+static uint32_t places[4];
+static uint8_t  words_told[MEM_BYTES / 4];
+
+static void moved(void *user, unsigned corner, unsigned reg, uint32_t value)
+{
+   (void)user;
+   if (corner > 3 || reg < 12 || reg > 14 || GTE_ReadDR(reg) != value)
+   {
+      printf("FAIL: a corner is read that is not there\n");
+      failures++;
+      return;
+   }
+   places[corner] = value;
+}
+
+static void stored(void *user, unsigned from, uint32_t address,
+      uint32_t value)
+{
+   const uint32_t a = address & 0x1FFFFFFFu;
+   (void)user;
+   if (       (a & 3) || a >= MEM_BYTES || get(a) != value
+         || (from < 4 && places[from] != value)
+         || (from >= 4 && from != PM_FACES_NONE
+            && GTE_ReadDR(from - PM_FACES_REG) != value))
+   {
+      printf("FAIL: a word is told of that is not what it was\n");
+      failures++;
+      return;
+   }
+   words_told[a >> 2] = 1;
+}
+
+/* Each packet from a on to end: its words but the first told of */
+static int packets_told(uint32_t a, uint32_t end)
+{
+   while (a < end)
+   {
+      uint32_t i, n = mem[a + 3];
+      for (i = 1; i <= n; i++)
+         if (!words_told[(a >> 2) + i])
+            return 0;
+      a += 4 * (n + 1);
+   }
+   return a == end;
 }
 
 static uint32_t sum(uint32_t s, const uint8_t *p, uint32_t n)
@@ -228,9 +278,19 @@ int main(int argc, char **argv)
       shown -= get(REQ + 4 * PM_FACES_SHOWN);
       memcpy(was, mem, sizeof(mem));
       memset(told, 0, sizeof(told));
+      memset(words_told, 0, sizeof(words_told));
+      j        = get(REQ + 4 * PM_FACES_AT) & 0x1FFFFFFFu;
+      m.moved  = (i & 1) ? moved : NULL;
+      m.stored = (i & 1) ? stored : NULL;
       if (!FACES_RUN(&m))
       {
          printf("FAIL: model %lu is not done\n", (unsigned long)i);
+         failures++;
+      }
+      if ((i & 1) && !packets_told(j,
+               get(REQ + 4 * PM_FACES_AT) & 0x1FFFFFFFu))
+      {
+         printf("FAIL: a packet's word is not told of\n");
          failures++;
       }
       all   += get(REQ + 4 * PM_FACES_ALL);

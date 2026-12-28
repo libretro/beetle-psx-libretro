@@ -280,7 +280,7 @@ RETRO_BEGIN_DECLS
  * the GTE are what it holds, and it is left as the game's code leaves it.
  * The op's top bit is set where it was done: otherwise nothing was, and the
  * game's own code has it to do (memory other than the console's RAM and
- * patch memory, or PGXP on, which follows the processor's own work). */
+ * patch memory, or PGXP following the processor's own work, "memory + CPU"). */
 #define PATCH_MANAGER_FACES_PORT 0x1F80208Cu
 
 /* NCLIP's unused bits let an opted-in game patch name the original
