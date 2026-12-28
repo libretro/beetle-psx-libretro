@@ -2061,9 +2061,19 @@ static void rhi_d3d9_release_all(void)
    rhi_d3d9.d3d9_scale = 0;
 }
 
+/* Whether the device made @what; the log has it when not */
+static bool rhi_d3d9_made(HRESULT result, const char *what, unsigned scale)
+{
+   if (SUCCEEDED(result))
+      return true;
+   if (log_cb)
+      log_cb(RETRO_LOG_ERROR, "[D3D9] the device did not make the %s at %ux (%08lx)\n",
+            what, scale, (unsigned long)result);
+   return false;
+}
+
 /* With the device held: everything the renderer has on it, at the
- * internal resolution asked for or the largest the device's textures
- * allow. */
+ * internal resolution asked for or the largest the device takes. */
 static bool rhi_d3d9_make_all(void)
 {
    static const D3DVERTEXELEMENT9 rect_elements[] = {
@@ -2105,35 +2115,36 @@ static bool rhi_d3d9_make_all(void)
             || RHI_D3D9_VRAM_H * scale > caps.MaxTextureHeight))
       scale /= 2;
 
+again:
    for (i = 0; i < RHI_D3D9_SYNC_INDICES; i++)
-      if ((mask & (1ul << i)) && FAILED(IDirect3DDevice9_CreateTexture(device,
+      if ((mask & (1ul << i)) && !rhi_d3d9_made(IDirect3DDevice9_CreateTexture(device,
                   MEDNAFEN_CORE_GEOMETRY_MAX_W * scale, MEDNAFEN_CORE_GEOMETRY_MAX_H * scale, 1,
-                  D3DUSAGE_RENDERTARGET, D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_frame[i], NULL)))
+                  D3DUSAGE_RENDERTARGET, D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_frame[i], NULL), "frame", scale))
          goto failed;
-   if (     FAILED(IDirect3DDevice9_CreateTexture(device, RHI_D3D9_VRAM_W, RHI_D3D9_VRAM_H, 1, 0,
-               D3DFMT_A1R5G5B5, D3DPOOL_SYSTEMMEM, &rhi_d3d9.d3d9_vram_staged, NULL))
-         || FAILED(IDirect3DDevice9_CreateTexture(device, RHI_D3D9_VRAM_W, RHI_D3D9_VRAM_H, 1, 0,
-               D3DFMT_A1R5G5B5, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_vram, NULL))
-         || FAILED(IDirect3DDevice9_CreateTexture(device, RHI_D3D9_VRAM_W * scale, RHI_D3D9_VRAM_H * scale, 1,
-               D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_picture, NULL))
-         || FAILED(IDirect3DDevice9_CreateTexture(device, RHI_D3D9_COPY_SIZE * scale, RHI_D3D9_COPY_SIZE * scale, 1,
-               D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_copied, NULL))
-         || FAILED(IDirect3DDevice9_CreateTexture(device, RHI_D3D9_VRAM_W, RHI_D3D9_VRAM_H, 1, 0,
-               D3DFMT_A1R5G5B5, D3DPOOL_SYSTEMMEM, &rhi_d3d9.d3d9_upload_staged, NULL))
-         || FAILED(IDirect3DDevice9_CreateTexture(device, RHI_D3D9_VRAM_W, RHI_D3D9_VRAM_H, 1, 0,
-               D3DFMT_A1R5G5B5, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_upload, NULL))
-         || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_move, &rhi_d3d9.d3d9_ps_move))
-         || FAILED(IDirect3DDevice9_CreateVertexDeclaration(device, rect_elements, &rhi_d3d9.d3d9_rect_decl))
-         || FAILED(IDirect3DDevice9_CreateVertexShader(device, rhi_d3d9_code_vs_rect, &rhi_d3d9.d3d9_vs_rect))
-         || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_show, &rhi_d3d9.d3d9_ps_show))
-         || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_vram, &rhi_d3d9.d3d9_ps_vram))
-         || FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_scan24, &rhi_d3d9.d3d9_ps_scan24))
-         || FAILED(IDirect3DDevice9_CreateVertexDeclaration(device, draw_elements, &rhi_d3d9.d3d9_draw_decl))
-         || FAILED(IDirect3DDevice9_CreateVertexBuffer(device,
+   if (     !rhi_d3d9_made(IDirect3DDevice9_CreateTexture(device, RHI_D3D9_VRAM_W, RHI_D3D9_VRAM_H, 1, 0,
+               D3DFMT_A1R5G5B5, D3DPOOL_SYSTEMMEM, &rhi_d3d9.d3d9_vram_staged, NULL), "VRAM to upload", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreateTexture(device, RHI_D3D9_VRAM_W, RHI_D3D9_VRAM_H, 1, 0,
+               D3DFMT_A1R5G5B5, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_vram, NULL), "VRAM", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreateTexture(device, RHI_D3D9_VRAM_W * scale, RHI_D3D9_VRAM_H * scale, 1,
+               D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_picture, NULL), "picture", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreateTexture(device, RHI_D3D9_COPY_SIZE * scale, RHI_D3D9_COPY_SIZE * scale, 1,
+               D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_copied, NULL), "copied area", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreateTexture(device, RHI_D3D9_VRAM_W, RHI_D3D9_VRAM_H, 1, 0,
+               D3DFMT_A1R5G5B5, D3DPOOL_SYSTEMMEM, &rhi_d3d9.d3d9_upload_staged, NULL), "uploads to send", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreateTexture(device, RHI_D3D9_VRAM_W, RHI_D3D9_VRAM_H, 1, 0,
+               D3DFMT_A1R5G5B5, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_upload, NULL), "uploads", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_move, &rhi_d3d9.d3d9_ps_move), "move shader", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreateVertexDeclaration(device, rect_elements, &rhi_d3d9.d3d9_rect_decl), "rectangle declaration", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreateVertexShader(device, rhi_d3d9_code_vs_rect, &rhi_d3d9.d3d9_vs_rect), "rectangle vertex shader", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_show, &rhi_d3d9.d3d9_ps_show), "show shader", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_vram, &rhi_d3d9.d3d9_ps_vram), "VRAM shader", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_scan24, &rhi_d3d9.d3d9_ps_scan24), "24 bit shader", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreateVertexDeclaration(device, draw_elements, &rhi_d3d9.d3d9_draw_decl), "drawing declaration", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreateVertexBuffer(device,
                RHI_D3D9_BUFFER_VERTICES * sizeof(rhi_d3d9_draw_vertices[0]), D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY,
-               0, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_vertex_buffer, NULL))
-         || FAILED(IDirect3DDevice9_CreateVertexShader(device, rhi_d3d9_code_vs_color, &rhi_d3d9.d3d9_vs_color))
-         || FAILED(IDirect3DDevice9_CreateVertexShader(device, rhi_d3d9_code_vs_texture, &rhi_d3d9.d3d9_vs_texture)))
+               0, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_vertex_buffer, NULL), "vertex buffer", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreateVertexShader(device, rhi_d3d9_code_vs_color, &rhi_d3d9.d3d9_vs_color), "colour vertex shader", scale)
+         || !rhi_d3d9_made(IDirect3DDevice9_CreateVertexShader(device, rhi_d3d9_code_vs_texture, &rhi_d3d9.d3d9_vs_texture), "texture vertex shader", scale))
       goto failed;
    for (i = 0; i < RHI_D3D9_FILTERS * RHI_D3D9_DRAWS; i++)
    {
@@ -2158,7 +2169,10 @@ static bool rhi_d3d9_make_all(void)
          unsigned k;
          rhi_d3d9.d3d9_ps_draw[filter][draw] = NULL;
          if (filter <= RHI_D3D9_3POINT)
+         {
+            rhi_d3d9_made(E_FAIL, "drawing shaders", scale);
             goto failed;
+         }
          /* xBR and JINC2 are longer than the 512 instructions shader model
           * 3 is sure to take: without one of its shaders a filter is not had */
          if (log_cb)
@@ -2188,9 +2202,14 @@ static bool rhi_d3d9_make_all(void)
    return true;
 
 failed:
-   if (log_cb)
-      log_cb(RETRO_LOG_ERROR, "[D3D9] the renderer's textures and shaders could not be made\n");
    rhi_d3d9_release_all();
+   if (scale > 1)
+   {
+      scale /= 2;
+      goto again;
+   }
+   if (log_cb)
+      log_cb(RETRO_LOG_ERROR, "[D3D9] the software rasterizer's frames are shown\n");
    return false;
 }
 
@@ -2972,8 +2991,15 @@ void rhi_d3d9_finalize_frame(const void *fb, unsigned width,
    const bool         hidden = psx_frame_hidden;
    bool               shown = false;
 
-   (void)width; (void)height; (void)pitch;
-   if (!fb || !iface || !rhi_d3d9.d3d9_scale)
+   /* (nothing could be made on the device: a picture all the same) */
+   if (fb && iface && !rhi_d3d9.d3d9_scale)
+   {
+      rhi_d3d9.d3d9_ops_at_frame = 0;
+      rhi_d3d9_forget_list();
+      video_cb(psx_frame_hidden ? NULL : fb, width, height, pitch);
+      return;
+   }
+   if (!fb || !iface)
    {
       video_cb(NULL, rhi_d3d9.d3d9_shown_width, rhi_d3d9.d3d9_shown_height, 0);
       return;
