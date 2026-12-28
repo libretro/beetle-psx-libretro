@@ -252,7 +252,7 @@ bool DMA_SPUStarted(void)
 
 bool DMA_VirtualRow(const int32_t event_time)
 {
-   return idle_virtual && !dma_gpu_stall && !psx_overclock_factor
+   return (idle_virtual || dma_gpu_stall) && !psx_overclock_factor
       && DMACycleCounter == event_time - lastts;
 }
 

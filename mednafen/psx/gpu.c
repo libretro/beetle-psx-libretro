@@ -5349,6 +5349,20 @@ int32_t GPU_DrawPaidTS(void)
    return GPU.lastts + (int32_t)(((-avail) + ((int64_t)1 << sh) - 1) >> sh);
 }
 
+int32_t GPU_OwedRowEnd(void)
+{
+   int32_t paid;
+
+   /* (lazy: no interrupt can come of it, and no timer counts its dots) */
+   if(!GPU.lazy || GPU.idle_virtual || GPU.idle_write_seen
+         || GPU.idle_streak < 2 || GPU_StockTime() || TIMER_DotClockActive()
+         || !GPU_DrawOwedAt(GPU.lastts))
+      return 0;
+
+   paid = GPU_DrawPaidTS();
+   return paid < GPU.part_end ? paid : GPU.part_end;
+}
+
 bool GPU_DrawOwedAt(const int32_t sys_timestamp)
 {
    int64_t avail = GPU.DrawTimeAvail;

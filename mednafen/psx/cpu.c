@@ -3298,10 +3298,8 @@ static int32_t wait_load(struct lightrec_state *state, uint32_t kaddr,
 	if ((kaddr & ~7U) == 0x1F801070)
 		*value = IRQ_Read(kaddr & ~3U);
 	else if (kaddr >= 0x1F801080 && kaddr <= 0x1F8010FF)
-	{
-		ts     = PSX_NextChangeTS();
+		/* (the processor stops where a channel that is started moves) */
 		*value = DMA_Read(0, kaddr & ~3U);
-	}
 	else if ((kaddr & ~3U) == 0x1F801814)
 	{
 		ts     = PSX_NextChangeTS();

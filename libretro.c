@@ -1693,9 +1693,9 @@ int32_t PSX_StateStopTS(void)
    return FirstRealEventTS(true);
 }
 
-/* Up to when a register of the GPU's or the DMA controller's is read the
- * same: the next event that does something, whether the processor stops for
- * it or not. An idle device's do nothing. */
+/* Up to when a register of the GPU's is read the same: the next event that
+ * does something, whether the processor stops for it or not. An idle
+ * device's do nothing. */
 int32_t PSX_NextChangeTS(void)
 {
    const struct event_list_entry *e = events[PSX_EVENT__SYNFIRST].next;
@@ -1994,22 +1994,26 @@ void ForceEventUpdates(const int32_t timestamp)
 
 /* The idle GPU's and DMA's events, first and second in the list, up to
  * limit: rows of them EventCycles apart that do nothing but move on, run at
- * once. The list ends up as one PSX_SetEventNT() each would leave it.
+ * once. So do those of a GPU that owes drawing time, and of the channel that
+ * waits for it. The list ends up as one PSX_SetEventNT() each would leave it.
  * False where not even one of each is. */
 static bool VirtualRows(struct event_list_entry *e, int32_t limit)
 {
    struct event_list_entry *f = e->next;
    struct event_list_entry *gpu = e->which == PSX_EVENT_GPU ? e : f;
    struct event_list_entry *dma = e->which == PSX_EVENT_GPU ? f : e;
-   int32_t steps_gpu, steps_dma, steps_f;
+   const bool owed = !(virtual_events & (1U << PSX_EVENT_GPU));
+   int32_t steps_gpu, steps_dma, steps_f, end;
 
    /* (they are the game's) */
    if(cpu_free_capable)
       GPU_GameLane();
 
-   /* Short of the GPU's last one in the line, which wakes both */
-   if(limit > GPU_IdleLineEnd() - EventCycles - 1)
-      limit = GPU_IdleLineEnd() - EventCycles - 1;
+   /* Short of the GPU's last one in the line, which wakes both, or of the
+    * channel's that finds the time paid at the next */
+   end = owed ? GPU_OwedRowEnd() : GPU_IdleLineEnd();
+   if(limit > end - EventCycles - 1)
+      limit = end - EventCycles - 1;
    if(limit > f->next->event_time - 1)
       limit = f->next->event_time - 1;
    if(limit < f->event_time || !DMA_VirtualRow(dma->event_time))
@@ -2017,7 +2021,11 @@ static bool VirtualRows(struct event_list_entry *e, int32_t limit)
 
    steps_gpu = (limit - gpu->event_time) / EventCycles + 1;
    steps_dma = (limit - dma->event_time) / EventCycles + 1;
-   GPU_VirtualRun(gpu->event_time + (steps_gpu - 1) * EventCycles);
+   /* (an update is exact over any span) */
+   if(owed)
+      GPU_Update(gpu->event_time + (steps_gpu - 1) * EventCycles);
+   else
+      GPU_VirtualRun(gpu->event_time + (steps_gpu - 1) * EventCycles);
    DMA_VirtualRun(dma->event_time + (steps_dma - 1) * EventCycles);
 
    /* Where both are due at one time they take turns at being first */
@@ -2047,7 +2055,7 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
       struct event_list_entry *prev = e->prev;
 
       /* (one or two of each are as soon run one by one) */
-      if((virtual_events & VIRTUAL_PAIR) == VIRTUAL_PAIR
+      if((virtual_events & (1U << PSX_EVENT_DMA))
             && timestamp - e->event_time >= 2 * EventCycles
             && ((1U << e->which) | (1U << e->next->which)) == VIRTUAL_PAIR
             && e->next->next->event_time - e->event_time > 2 * EventCycles

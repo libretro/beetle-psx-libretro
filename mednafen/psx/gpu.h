@@ -399,6 +399,9 @@ bool     GPU_DMACanWrite(void);
  * GPU_WriteDMA() takes them one by one: how many, 0 where it has to */
 uint32_t GPU_WriteDMAPixels(const uint32_t *src, uint32_t n);
 int32_t  GPU_DrawPaidTS(void);
+/* Up to when the GPU's updates find it owing that time and nothing else to
+ * do, in the line's part it is in: 0 where one may do more */
+int32_t  GPU_OwedRowEnd(void);
 bool     GPU_DrawOwedAt(const int32_t sys_timestamp);
 /* (GPU_Update, GPU_Write, GPU_Read, GPU_VirtualAdvance and GPU_WakeVirtual
  * are reached through pointers: see GPU_SetFreeCapable) */

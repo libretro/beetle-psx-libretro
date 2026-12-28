@@ -19,10 +19,10 @@ $CC -O1 -Ilibretro-common/include -o "$WORK/host" tools/lightrec/lightrec_host.c
 python3 tools/lightrec/gen_wait_exe.py "$WORK/wait.exe"
 
 fail=0
-for pinned in disabled:4081332499 run_interpreter:4220289360 execute:4220289360; do
+for pinned in disabled:1408283271 run_interpreter:212053138 execute:212053138; do
    cpu="${pinned%%:*}"
    if LRHOST_VARS="beetle_psx_hw_cpu_dynarec=$cpu;beetle_psx_hw_skip_bios=enabled" \
-      timeout 120 "$WORK/host" "$CORE" "$WORK/wait.exe" 300 "$cpu" "" \
+      timeout 120 "$WORK/host" "$CORE" "$WORK/wait.exe" 600 "$cpu" "" \
       "sum=${pinned##*:}" > "$WORK/log" 2>&1; then
       echo "[wait] cpu $cpu: OK"
    else

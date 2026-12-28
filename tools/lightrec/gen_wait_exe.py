@@ -3,7 +3,8 @@
 turns that are all alike. Each pass has a timer make an interrupt at random
 and waits for it: on the interrupt register, on a word that the handler
 writes, on both, in loops of several shapes; then for the GPU to have drawn
-and for a DMA to have ended, also with several registers read in a turn. After each loop a timer that counts the
+and for a DMA to have ended, also with several registers read in a turn.
+After each loop a timer that counts the
 processor's cycles goes into a sum: a turn more or less changes it. Among
 them are loops that must not be passed: one that counts its turns, one that
 waits on a timer's counter, one that follows a pointer.
@@ -183,6 +184,17 @@ for offsets in ((0x70, 0xa8), (0xa8, 0x70), (0xf4, 0xa8, 0x70)):
     branch(5, 9, 0, wait)
     for n in range(len(offsets)):
         add(12 + n)
+    clock()
+# code that does not stop runs past the time at which the GPU has drawn what
+# the DMA waits for: the DMA goes on at that time
+for length in (300, 900, 2100):
+    dma()
+    code.extend([0] * length)
+    code.append(i(35, 20, 12, 0xa0))
+    wait = label()
+    code.extend((i(35, 20, 9, 0xa8), 0, r(36, 9, 11, 9)))
+    branch(5, 9, 0, wait)
+    add(12)
     clock()
 # into the middle of a loop once the interrupt is there: its branch is taken
 # for what was in the register, and the next turn is not like that one
