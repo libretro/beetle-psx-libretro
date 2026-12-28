@@ -282,9 +282,10 @@ static int hold_ready;
 
 static void set_ready(uint8_t *ram, const patch_manager_ready_t *r, int on)
 {
+   uint32_t value = r->value ? r->value : r->mask;
    if (r->mask)
       wr32(ram, r->address, (rd32(ram, r->address) & ~r->mask)
-            | (on ? r->mask : 0));
+            | (on ? value : 0));
 }
 
 /* One frame: nonzero where a patch went in or out */
@@ -685,6 +686,39 @@ static void geometry_perspective_test(uint8_t *ram,
    off_again = !rd32(ram, geometry->param_address);
    check(off && on && off_again,
          "whole faces follow the core's perspective");
+   patch_manager_set_game(NULL);
+}
+
+static void cmr2_widescreen_test(uint8_t *ram, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *p = patch_named(game, "_widescreen");
+   uint32_t mode = !strcmp(game->serial, "SLES-02605") ? 0x80050888u : 0x80050898u;
+
+   memset(ram, 0, RAM_SIZE);
+   patch_manager_set_game(game);
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   patch_manager_select((unsigned)(p - game->patches), "16:9");
+   plant(ram, p);
+   wr32(ram, mode, 2);
+   patch_manager_frame(ram, note_written);
+   check(!patch_manager_widescreen_aspect && sites_are(ram, p, 0),
+         "loading the stage overlay leaves the rally menu alone");
+   wr32(ram, mode, 7);
+   patch_manager_frame(ram, note_written);
+   check(!patch_manager_widescreen_aspect,
+         "another video mode with the stage bits set stays at the original aspect");
+   wr32(ram, mode, 0x10005);
+   patch_manager_frame(ram, note_written);
+   check(patch_manager_widescreen_aspect == 16.0f / 9.0f && sites_are(ram, p, 1),
+         "the stage display switches to widescreen");
+   wr32(ram, mode, 0x10002);
+   patch_manager_frame(ram, note_written);
+   check(!patch_manager_widescreen_aspect && sites_are(ram, p, 1),
+         "a menu restored with the hook still installed keeps its own aspect");
+   wr32(ram, mode, 5);
+   patch_manager_frame(ram, note_written);
+   check(patch_manager_widescreen_aspect == 16.0f / 9.0f,
+         "the other stage buffer also gets widescreen");
    patch_manager_set_game(NULL);
 }
 
@@ -1435,6 +1469,9 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
    if (spyro_frame_user(game->patches))
       spyro_region_test(ram, game);
+   if (!strcmp(serial, "SLUS-01222") || !strcmp(serial, "SLES-02605")
+         || !strcmp(serial, "SLPS-02878"))
+      cmr2_widescreen_test(ram, game);
    if (!strcmp(serial, "SCUS-94228"))
    {
       spyro_geometry_test(ram, game);
@@ -1538,7 +1575,7 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
             patch_manager_frame(ram, note_written);
             wr32(ram, p->state_address, 1);
             check(!patch_manager_widescreen_project(), "projection waits for the game");
-            wr32(ram, p->ready.address, p->ready.mask);
+            set_ready(ram, &p->ready, 1);
             check(patch_manager_frame(ram, note_written)
                   && patch_manager_widescreen_scale, "widescreen follows readiness");
             check(!patch_manager_widescreen_project(), "menu draws use the game's projection");
@@ -1557,8 +1594,11 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
             wr32(ram, p->ready.address, 0);
             wr32(ram, p->state_address, 1);
             check(patch_manager_frame(ram, note_written)
-                  && !patch_manager_widescreen_project() && patch_manager_widescreen_scale,
-                  "reset clears projection and preserves the selected aspect");
+                  && !patch_manager_widescreen_project(),
+                  "reset clears projection");
+            check((patch_manager_widescreen_scale != 0)
+                  == !(p->flags & PATCH_MANAGER_WIDESCREEN_IN),
+                  "only an aspect tied to the running game clears on reset");
          }
          else
          {
@@ -1585,7 +1625,7 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
          }
          /* every aspect: its scale to the GTE and the patch's code, and
           * the frontend aspect that scale makes of 4:3 */
-         wr32(ram, p->ready.address, p->ready.mask);
+         set_ready(ram, &p->ready, 1);
          for (i = 0; i < p->num_values; i++)
          {
             const double want = p->values[i].param
@@ -2081,11 +2121,18 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
                if (!(pass & 1) && p->state_words
                      && p->state_address + 4 * (p->state_words - 1)
                         != p->param_address)
-                  check((rd32(ram, p->state_address
-                              + 4 * (p->state_words - 1)) == 0x33333333u)
-                        == ((p->flags & PATCH_MANAGER_STATE_KEPT) != 0),
-                        "what an earlier version kept is kept where the "
-                        "patch says so, and cleared where not");
+               {
+                  /* Pass 2 leaves the last site original. With just one
+                   * site that is a fresh install, even for a patch that
+                   * keeps state when upgrading an earlier version. */
+                  int keep = (p->flags & PATCH_MANAGER_STATE_KEPT)
+                        && (pass != 2 || p->num_writes > 1);
+                  check(rd32(ram, p->state_address
+                              + 4 * (p->state_words - 1))
+                           == (keep ? 0x33333333u : 0),
+                        "an upgrade keeps state only where requested, "
+                        "and a fresh install clears it");
+               }
                for (i = 0; i < p->num_gone; i++)
                   check(rd32(ram, p->gone[i].address) == (pass == 2
                            ? 0x22222222u : p->gone[i].original),

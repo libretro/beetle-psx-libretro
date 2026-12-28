@@ -452,14 +452,14 @@ typedef struct patch_manager_shared
    unsigned num_loops;
 } patch_manager_shared_t;
 
-/* A condition for putting a patch or a group in: the word at address,
- * masked, is not zero. A mask of zero is no condition. A program that
- * clears memory as it starts, or a part of the game that is loaded
- * before it starts, says with such a word that it has started */
+/* A condition for putting a patch or a group in. The masked word
+ * must match value, or be nonzero if no value is given. A mask of
+ * zero is no condition. */
 typedef struct patch_manager_ready
 {
    uint32_t address;
    uint32_t mask;
+   uint32_t value;
 } patch_manager_ready_t;
 
 /* Words of a part of the game that is not always in memory, such as an
