@@ -234,9 +234,13 @@ while IFS='|' read -r name content layers vars; do
       fail=1
    fi
    if [ -n "$layers" ]; then
-      n=$(grep -c "Validation Error" "$T/d3d_$name.log" || true)
+      # (a layer older than the driver does not know every structure that
+      # vkd3d-proton asks the driver about, and says so: nothing of ours)
+      grep "Validation Error" "$T/d3d_$name.log" |
+         grep -v "structure with unknown VkStructureType" > "$T/said_$name.txt" || true
+      n=$(wc -l < "$T/said_$name.txt")
       if [ "$n" != 0 ]; then
-         grep -m3 "Validation Error" "$T/d3d_$name.log" | cut -c1-400
+         head -n 3 "$T/said_$name.txt" | cut -c1-400
          echo "$name: $n Vulkan validation errors under vkd3d-proton"
          fail=1
       fi
