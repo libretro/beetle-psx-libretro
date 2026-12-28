@@ -145,6 +145,14 @@ static void DrawLine_##SUFFIX(PS_GPU *gpu, line_point *points) \
    int32_t delta_y = abs(points[1].y - points[0].y); \
    int32_t k       = (delta_x > delta_y) ? delta_x : delta_y; \
    const uint8_t band = gpu->band_lanes; \
+   const int32_t clip_x0 = gpu->ClipX0, clip_x1 = gpu->ClipX1; \
+   const int32_t clip_y0 = gpu->ClipY0, clip_y1 = gpu->ClipY1; \
+   const bool dither = DitherEnabled(gpu); \
+   const bool field  = (gpu->DisplayMode & 0x24) == 0x24; \
+   uint8_t r         = points[0].r; \
+   uint8_t g         = points[0].g; \
+   uint8_t b         = points[0].b; \
+   uint16_t pix      = 0x8000 | ((r >> 3) << 0) | ((g >> 3) << 5) | ((b >> 3) << 10); \
    /* Also when straight up or down: which end it starts from is how its shades round */ \
    if (points[0].x >= points[1].x && k) \
       vertex_swap(line_point, points[1], points[0]); \
@@ -154,35 +162,27 @@ static void DrawLine_##SUFFIX(PS_GPU *gpu, line_point *points) \
    for (i = 0; i <= k; i++)  /* <= is not a typo. */ \
    { \
       /* Sign extension is not necessary here for x and y, due to the maximum values that ClipX1 and ClipY1 can contain. */ \
-      int32_t x = (cur_point.x >> LINE_XY_FRACTBITS) & 2047; \
-      int32_t y = (cur_point.y >> LINE_XY_FRACTBITS) & 2047; \
-      if (!LineSkipTest(gpu, y) && (!band || GPU_ROW_MINE(gpu, y))) \
+      const int32_t x = (cur_point.x >> LINE_XY_FRACTBITS) & 2047; \
+      const int32_t y = (cur_point.y >> LINE_XY_FRACTBITS) & 2047; \
+      if (x >= clip_x0 && x <= clip_x1 && y >= clip_y0 && y <= clip_y1 \
+            && !(field && LineSkipTest(gpu, y)) \
+            && (!band || GPU_ROW_MINE(gpu, y))) \
       { \
-         uint8_t r, g, b; \
-         uint16_t pix; \
          if (GOURAUD_LIT) \
          { \
             r = cur_point.r >> LINE_RGB_FRACTBITS; \
             g = cur_point.g >> LINE_RGB_FRACTBITS; \
             b = cur_point.b >> LINE_RGB_FRACTBITS; \
          } \
-         else \
-         { \
-            r = points[0].r; \
-            g = points[0].g; \
-            b = points[0].b; \
-         } \
-         if (DitherEnabled(gpu)) \
+         if (dither) \
          { \
             pix = 0x8000 | (gpu->DitherLUT[y & 3][r][x & 3] << 0) | \
                            (gpu->DitherLUT[y & 3][g][x & 3] << 5) | \
                            (gpu->DitherLUT[y & 3][b][x & 3] << 10); \
          } \
-         else \
+         else if (GOURAUD_LIT) \
             pix = 0x8000 | ((r >> 3) << 0) | ((g >> 3) << 5) | ((b >> 3) << 10); \
-         /* FIXME: There has to be a faster way than checking for being inside the drawing area for each pixel. */ \
-         if (x >= gpu->ClipX0 && x <= gpu->ClipX1 && y >= gpu->ClipY0 && y <= gpu->ClipY1) \
-            PlotNativePixel_##BM_TAG##_ME##MASKEVAL_LIT##_T0(gpu, x, y, pix); \
+         PlotNativePixel_##BM_TAG##_ME##MASKEVAL_LIT##_T0(gpu, x, y, pix); \
       } \
       AddLineStep_g##GOURAUD_LIT(&cur_point, &step); \
    } \

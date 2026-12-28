@@ -28,166 +28,25 @@
  * samples the right texels.
  */
 
+/* A row of a flat sprite at the console's resolution: how much of it is
+ * drawn here. fill_color has bit 15 set. */
+GPU_SPAN_INLINE int sprite_fill_row(PS_GPU *gpu, int32_t x, int32_t y,
+      int32_t w, uint16_t fill_color, const int BM_VAL, const int ME_LIT)
+{
+   if (w <= 0)
+      return 0;
+   if (BM_VAL < 0 && !ME_LIT)
+      gpu_fill_span(GPU_NATIVE_ROW(gpu, y, x, w) + x, w,
+            (fill_color & 0x7FFF) | gpu->MaskSetOR);
+   else
 #if defined(__SSE2__) || defined(GPU_HAVE_NEON)
-/*
- * Vectorised inner loop for a *flat* (non-textured) sprite fill row
- * at native resolution.  The colour is the constant fill_color (which
- * always carries 0x8000), so this is the non-textured polygon span
- * with zero interpolation and no dither: build is trivial, only the
- * blend / mask-eval / mask-set vary.  Processes the row in SIMD
- * chunks and returns the pixel count consumed; the caller's scalar
- * loop finishes the remainder.
- *
- * Bit-exact with PlotNativePixel_*_T0:
- *   - BM_VAL >= 0: blend fill_color against the framebuffer with the
- *     same SWAR math as PlotPixelBlend_* (AVG/ADD/ADD_FOURTH in 16-bit
- *     lanes 8 px/iter; SUBTRACT in 32-bit lanes 4 px/iter, since its
- *     0x108420 borrow mask has a bit above lane 15);
- *   - ME_LIT: keep the destination word where its 0x8000 bit is set;
- *   - store (pix & 0x7FFF) | MaskSetOR.
- * Caller gates on upscale_factor == 1 (texel_put then reduces to a
- * single vram_put into the native row) and on a contiguous run within
- * [0,1023] (sprite x is clipped to ClipX0..ClipX1, so no x==1024 wrap).
- */
-static INLINE int DrawSpriteFillVec(PS_GPU *gpu, int32_t x, int32_t y,
-      int32_t w, uint16_t fill_color, const int BM_VAL, const int ME_LIT)
-{
-   uint16_t      *row  = GPU_NATIVE_ROW(gpu, y, x, w);
-   const uint16_t mso  = gpu->MaskSetOR;
-   const int      step = (BM_VAL == BLEND_MODE_SUBTRACT) ? 4 : 8;
-   int32_t        done = 0;
-#if defined(__SSE2__)
-   const __m128i  FP    = _mm_set1_epi16((short)fill_color);
-   const __m128i  v7FFF = _mm_set1_epi16(0x7FFF);
-   const __m128i  v8000 = _mm_set1_epi16((short)0x8000);
-   const __m128i  vmso  = _mm_set1_epi16((short)mso);
-
-   for (; done + step <= w; done += step)
-   {
-      const int32_t bx = x + done;
-      __m128i pix = FP, bg = _mm_loadu_si128((const __m128i*)&row[bx]), out;
-
-      if (BM_VAL == BLEND_MODE_AVERAGE)
-      {
-         __m128i bgo = _mm_or_si128(bg, v8000);
-         /* carry-free per-channel average, as in DrawSpanVec_NT */
-         __m128i hx  = _mm_srli_epi16(_mm_and_si128(_mm_xor_si128(pix, bgo), _mm_set1_epi16(0x7BDE)), 1);
-         pix = _mm_add_epi16(_mm_and_si128(pix, bgo), hx);
-      }
-      else if (BM_VAL == BLEND_MODE_ADD)
-      {
-         __m128i b2  = _mm_andnot_si128(v8000, bg);
-         __m128i sum = _mm_add_epi16(pix, b2);
-         __m128i car = _mm_and_si128(_mm_sub_epi16(sum, _mm_and_si128(_mm_xor_si128(pix, b2), _mm_set1_epi16((short)0x8421))), _mm_set1_epi16((short)0x8420));
-         pix = _mm_or_si128(_mm_sub_epi16(sum, car), _mm_sub_epi16(car, _mm_srli_epi16(car, 5)));
-      }
-      else if (BM_VAL == BLEND_MODE_ADD_FOURTH)
-      {
-         __m128i b2  = _mm_andnot_si128(v8000, bg);
-         __m128i fp2 = _mm_or_si128(_mm_and_si128(_mm_srli_epi16(pix, 2), _mm_set1_epi16(0x1CE7)), v8000);
-         __m128i sum = _mm_add_epi16(fp2, b2);
-         __m128i car = _mm_and_si128(_mm_sub_epi16(sum, _mm_and_si128(_mm_xor_si128(fp2, b2), _mm_set1_epi16((short)0x8421))), _mm_set1_epi16((short)0x8420));
-         pix = _mm_or_si128(_mm_sub_epi16(sum, car), _mm_sub_epi16(car, _mm_srli_epi16(car, 5)));
-      }
-      else if (BM_VAL == BLEND_MODE_SUBTRACT)
-      {
-         __m128i z   = _mm_setzero_si128();
-         __m128i m84 = _mm_set1_epi32(0x108420), m80 = _mm_set1_epi32(0x8000);
-         __m128i fp32 = _mm_unpacklo_epi16(pix, z);
-         __m128i bg32 = _mm_unpacklo_epi16(bg, z);
-         __m128i bgo  = _mm_or_si128(bg32, m80);
-         __m128i fpc  = _mm_andnot_si128(m80, fp32);
-         __m128i diff = _mm_add_epi32(_mm_sub_epi32(bgo, fpc), m84);
-         __m128i xr   = _mm_and_si128(_mm_xor_si128(bgo, fpc), m84);
-         __m128i bor  = _mm_and_si128(_mm_sub_epi32(diff, xr), m84);
-         __m128i res  = _mm_and_si128(_mm_sub_epi32(diff, bor), _mm_sub_epi32(bor, _mm_srli_epi32(bor, 5)));
-         res = _mm_and_si128(res, _mm_set1_epi32(0xFFFF));
-         pix = _mm_add_epi16(_mm_packs_epi32(_mm_sub_epi32(res, _mm_set1_epi32(0x8000)), z), _mm_set1_epi16((short)0x8000));
-      }
-
-      out = _mm_or_si128(_mm_and_si128(pix, v7FFF), vmso);
-      if (ME_LIT)
-      {
-         __m128i keep = _mm_srai_epi16(bg, 15);
-         out = _mm_or_si128(_mm_and_si128(keep, bg), _mm_andnot_si128(keep, out));
-      }
-      if (step == 8)
-         _mm_storeu_si128((__m128i*)&row[bx], out);
-      else
-         _mm_storel_epi64((__m128i*)&row[bx], out);
-   }
-#else /* GPU_HAVE_NEON */
-   const uint16x8_t FP    = vdupq_n_u16(fill_color);
-   const uint16x8_t v7FFF = vdupq_n_u16(0x7FFF);
-   const uint16x8_t v8000 = vdupq_n_u16(0x8000);
-   const uint16x8_t vmso  = vdupq_n_u16(mso);
-
-   for (; done + step <= w; done += step)
-   {
-      const int32_t bx = x + done;
-      uint16x8_t pix = FP, bg = vld1q_u16(&row[bx]), out;
-
-      if (BM_VAL == BLEND_MODE_AVERAGE)
-      {
-         uint16x8_t bgo = vorrq_u16(bg, v8000);
-         /* carry-free per-channel average, as in DrawSpanVec_NT */
-         uint16x8_t hx  = vshrq_n_u16(vandq_u16(veorq_u16(pix, bgo), vdupq_n_u16(0x7BDE)), 1);
-         pix = vaddq_u16(vandq_u16(pix, bgo), hx);
-      }
-      else if (BM_VAL == BLEND_MODE_ADD)
-      {
-         uint16x8_t b2  = vbicq_u16(bg, v8000);
-         uint16x8_t sum = vaddq_u16(pix, b2);
-         uint16x8_t car = vandq_u16(vsubq_u16(sum, vandq_u16(veorq_u16(pix, b2), vdupq_n_u16(0x8421))), vdupq_n_u16(0x8420));
-         pix = vorrq_u16(vsubq_u16(sum, car), vsubq_u16(car, vshrq_n_u16(car, 5)));
-      }
-      else if (BM_VAL == BLEND_MODE_ADD_FOURTH)
-      {
-         uint16x8_t b2  = vbicq_u16(bg, v8000);
-         uint16x8_t fp2 = vorrq_u16(vandq_u16(vshrq_n_u16(pix, 2), vdupq_n_u16(0x1CE7)), v8000);
-         uint16x8_t sum = vaddq_u16(fp2, b2);
-         uint16x8_t car = vandq_u16(vsubq_u16(sum, vandq_u16(veorq_u16(fp2, b2), vdupq_n_u16(0x8421))), vdupq_n_u16(0x8420));
-         pix = vorrq_u16(vsubq_u16(sum, car), vsubq_u16(car, vshrq_n_u16(car, 5)));
-      }
-      else if (BM_VAL == BLEND_MODE_SUBTRACT)
-      {
-         uint32x4_t m84 = vdupq_n_u32(0x108420), m80 = vdupq_n_u32(0x8000);
-         uint32x4_t fp32 = vmovl_u16(vget_low_u16(pix));
-         uint32x4_t bg32 = vmovl_u16(vget_low_u16(bg));
-         uint32x4_t bgo  = vorrq_u32(bg32, m80);
-         uint32x4_t fpc  = vbicq_u32(fp32, m80);
-         uint32x4_t diff = vaddq_u32(vsubq_u32(bgo, fpc), m84);
-         uint32x4_t xr   = vandq_u32(veorq_u32(bgo, fpc), m84);
-         uint32x4_t bor  = vandq_u32(vsubq_u32(diff, xr), m84);
-         uint32x4_t res  = vandq_u32(vsubq_u32(diff, bor), vsubq_u32(bor, vshrq_n_u32(bor, 5)));
-         pix = vcombine_u16(vmovn_u32(res), vdup_n_u16(0));
-      }
-
-      out = vorrq_u16(vandq_u16(pix, v7FFF), vmso);
-      if (ME_LIT)
-      {
-         uint16x8_t keep = vcgeq_u16(bg, v8000);
-         out = vbslq_u16(keep, bg, out);
-      }
-      if (step == 8)
-         vst1q_u16(&row[bx], out);
-      else
-         vst1_u16(&row[bx], vget_low_u16(out));
-   }
+      gpu_flat_row(gpu, GPU_NATIVE_ROW(gpu, y, x, w), x, w, fill_color,
+            BM_VAL, ME_LIT);
+#else
+      return 0;
 #endif
-   return done;
+   return w;
 }
-#else /* SSE2 || NEON */
-/* Scalar-only build (e.g. baseline i686): no vector fast path. The
- * caller treats the return value as the number of pixels consumed by
- * the vector path and lets the scalar loop finish the remainder, so
- * returning zero hands the whole run to the scalar loop. */
-static INLINE int DrawSpriteFillVec(PS_GPU *gpu, int32_t x, int32_t y,
-      int32_t w, uint16_t fill_color, const int BM_VAL, const int ME_LIT)
-{
-   return 0;
-}
-#endif /* SSE2 || NEON */
 
 /* With the band lanes built, each with the variant they draw with (_tk).
  * A sprite routine is one of the drawing routines (gpu_raster.h: compiled
@@ -283,11 +142,13 @@ static NO_INLINE void DrawSpriteRowHeld(PS_GPU *gpu, int32_t x, int32_t y,
  * they are in, which are the same ones in every row: after 256 columns they
  * come again, so a longer row is taken 256 at a time. */
 #define SPR_COLUMNS 256
+#define SPR_ALONG 1   /* its texels are read one after the other, at 1x */
 typedef struct
 {
    int      n;                       /* columns */
    int      lines;                   /* changes of the line */
-   uint16_t line[SPR_COLUMNS];       /* the line's place in a row of VRAM */
+   uint16_t line[SPR_COLUMNS];       /* the line's place in a row of VRAM, a
+                                      * multiple of 4, and SPR_ALONG */
    uint16_t first[SPR_COLUMNS + 1];  /* the first column in it, and the end */
    uint8_t  texel[SPR_COLUMNS];      /* which of the line's texels */
 } sprite_columns;
@@ -318,10 +179,15 @@ static void sprite_columns_set(const PS_GPU *gpu, sprite_columns *cols,
          at = (u & gpu->SUCV.TWX_AND) + gpu->SUCV.TWX_ADD;
       line           = (at >> (2 - mo)) & 1023 & ~3u;
       cols->texel[i] = (uint8_t)(at & in_line);
-      if (line != prev)
+      if (line == prev)
+      {
+         if (cols->texel[i] != cols->texel[i - 1] + 1)
+            cols->line[cols->lines - 1] &= ~SPR_ALONG;
+      }
+      else
       {
          prev                       = line;
-         cols->line[cols->lines]    = (uint16_t)line;
+         cols->line[cols->lines]    = (uint16_t)(line | SPR_ALONG);
          cols->first[cols->lines++] = (uint16_t)i;
       }
    }
@@ -329,10 +195,34 @@ static void sprite_columns_set(const PS_GPU *gpu, sprite_columns *cols,
 }
 
 #if defined(GPU_DRAW_PART) && (defined(__SSE2__) || defined(GPU_HAVE_NEON))
+/* Four pixels from a general register (a fortified memcpy is a call here) */
+#if defined(__SSE2__)
+#define GPU_PUT_4(at, four) \
+   _mm_storel_epi64((__m128i*)(at), _mm_cvtsi64_si128((int64_t)(four)))
+#define GPU_PUT_8(at, low, high) \
+   _mm_storeu_si128((__m128i*)(at), _mm_unpacklo_epi64( \
+            _mm_cvtsi64_si128((int64_t)(low)), \
+            _mm_cvtsi64_si128((int64_t)(high))))
+#else
+#define GPU_PUT_4(at, four) vst1_u16((at), vcreate_u16(four))
+#define GPU_PUT_8(at, low, high) \
+   vst1q_u16((at), vcombine_u16(vcreate_u16(low), vcreate_u16(high)))
+#endif
+
+/* The colors of the next four texels of a line, 4 or 8 bits each */
+#define SPR_COLOR(word, n) \
+   ((uint64_t)gpu->CLUT_Cache[((word) >> ((n) * (4 << MO_LIT))) \
+      & ((1u << (4 << (MO_LIT & 1))) - 1)])
+#define SPR_FOUR(word) (SPR_COLOR(word, 0) | (SPR_COLOR(word, 1) << 16) \
+      | (SPR_COLOR(word, 2) << 32) | (SPR_COLOR(word, 3) << 48))
+
+/* (At an upscale, not ALONG, a line comes from VRAM a texel at a time, and
+ * reading it whole right after that is no faster.) */
 /* The first n texels of a row, eight of 0 after them: what GetTexel gives
  * for each in pixel order, with its cache fills and their charges */
 GPU_SPAN_INLINE void sprite_row_read(PS_GPU *gpu, const sprite_columns *cols,
-      uint8_t v, int n, uint16_t *tex, const int MO_LIT, const int TRACK)
+      uint8_t v, int n, uint16_t *tex, const int MO_LIT, const int TRACK,
+      const int ALONG)
 {
    const uint32_t row   = ((v & gpu->SUCV.TWY_AND) + gpu->SUCV.TWY_ADD) << 10;
    const PS_GPU_TexCache_t *c = (const PS_GPU_TexCache_t*)gpu->last_tex_c;
@@ -340,13 +230,45 @@ GPU_SPAN_INLINE void sprite_row_read(PS_GPU *gpu, const sprite_columns *cols,
    int            i     = 0, k;
    for (k = 0; i < n; k++)
    {
-      const uint32_t line = row + cols->line[k];
+      const uint32_t line = row + (cols->line[k] & ~SPR_ALONG);
       const int      end  = cols->first[k + 1] < n ? cols->first[k + 1] : n;
       if (line != last)
       {
          c    = gpu_texel_line(gpu, line, MO_LIT, TRACK);
          last = line;
       }
+#ifdef GPU_TEXELS_IN_REGS
+      if (ALONG && (cols->line[k] & SPR_ALONG))
+      {
+         /* as they are in the line, four at a time */
+         uint64_t word;
+         memcpy(&word, c->Data, sizeof(word));
+         word >>= (uint32_t)cols->texel[i] * (4u << MO_LIT);
+         for (; end - i >= 8 && MO_LIT < 2; i += 8)
+         {
+            /* (stored whole, as they are read next) */
+            uint64_t low = SPR_FOUR(word), high;
+            word >>= 16 << MO_LIT;
+            high   = SPR_FOUR(word);
+            word   = (MO_LIT == 0) ? word >> 16 : 0;
+            GPU_PUT_8(&tex[i], low, high);
+         }
+         for (; end - i >= 4; i += 4)
+         {
+            const uint64_t four = (MO_LIT == 2) ? word : SPR_FOUR(word);
+            word = (MO_LIT == 0) ? word >> 16 : (MO_LIT == 1) ? word >> 32 : 0;
+            GPU_PUT_4(&tex[i], four);
+         }
+         for (; i < end; i++)
+         {
+            tex[i] = (MO_LIT == 0) ? gpu->CLUT_Cache[word & 0xF]
+               : (MO_LIT == 1) ? gpu->CLUT_Cache[word & 0xFF]
+               : (uint16_t)word;
+            word >>= 4 << MO_LIT;
+         }
+         continue;
+      }
+#endif
       if (MO_LIT == 0)
       {
          /* the line's 16 halves of a byte, a byte each */
@@ -390,6 +312,56 @@ static void sprite_row_put(const PS_GPU *gpu, uint16_t *dest,
 {
    const unsigned scale = gpu->upscale_factor;
    int i = 0;
+   /* eight at a time to both rows of a block of four, those not written
+    * with what is there */
+   for (; scale == 2 && n - i >= 8; i += 8)
+   {
+      uint16_t *at    = dest + (unsigned)i * 2;
+      uint16_t *under = at + gpu->vram_pitch;
+#if defined(__SSE2__)
+      const __m128i eight = _mm_loadu_si128((const __m128i*)&pix[i]);
+      const __m128i none  = _mm_cmpeq_epi8(_mm_loadl_epi64(
+               (const __m128i*)&wrote[i]), _mm_setzero_si128());
+      const __m128i no    = _mm_unpacklo_epi8(none, none);
+      const int     kept  = _mm_movemask_epi8(no);
+      __m128i       lo    = _mm_unpacklo_epi16(eight, eight);
+      __m128i       hi    = _mm_unpackhi_epi16(eight, eight);
+      if (kept == 0xFFFF)
+         continue;
+      if (kept)
+      {
+         const __m128i nl = _mm_unpacklo_epi16(no, no);
+         const __m128i nh = _mm_unpackhi_epi16(no, no);
+         const __m128i l1 = _mm_and_si128(nl, _mm_loadu_si128((const __m128i*)under));
+         const __m128i h1 = _mm_and_si128(nh, _mm_loadu_si128((const __m128i*)(under + 8)));
+         const __m128i l0 = _mm_and_si128(nl, _mm_loadu_si128((const __m128i*)at));
+         const __m128i h0 = _mm_and_si128(nh, _mm_loadu_si128((const __m128i*)(at + 8)));
+         lo = _mm_andnot_si128(nl, lo);
+         hi = _mm_andnot_si128(nh, hi);
+         _mm_storeu_si128((__m128i*)under, _mm_or_si128(lo, l1));
+         _mm_storeu_si128((__m128i*)(under + 8), _mm_or_si128(hi, h1));
+         lo = _mm_or_si128(lo, l0);
+         hi = _mm_or_si128(hi, h0);
+      }
+      else
+      {
+         _mm_storeu_si128((__m128i*)under, lo);
+         _mm_storeu_si128((__m128i*)(under + 8), hi);
+      }
+      _mm_storeu_si128((__m128i*)at, lo);
+      _mm_storeu_si128((__m128i*)(at + 8), hi);
+#else
+      const uint16x8_t   eight = vld1q_u16(&pix[i]);
+      const uint8x8_t    w8    = vld1_u8(&wrote[i]);
+      const uint16x8_t   wr    = vtstq_u16(vmovl_u8(w8), vmovl_u8(w8));
+      const uint16x8x2_t two   = vzipq_u16(eight, eight);
+      const uint16x8x2_t mask  = vzipq_u16(wr, wr);
+      vst1q_u16(under, vbslq_u16(mask.val[0], two.val[0], vld1q_u16(under)));
+      vst1q_u16(under + 8, vbslq_u16(mask.val[1], two.val[1], vld1q_u16(under + 8)));
+      vst1q_u16(at, vbslq_u16(mask.val[0], two.val[0], vld1q_u16(at)));
+      vst1q_u16(at + 8, vbslq_u16(mask.val[1], two.val[1], vld1q_u16(at + 8)));
+#endif
+   }
    while (i < n)
    {
       uint16_t *run;
@@ -497,7 +469,10 @@ GPU_SPAN_INLINE bool sprite_row(PS_GPU *gpu, const sprite_columns *cols,
    while (w > 0)
    {
       const int n = w < cols->n ? w : cols->n;
-      sprite_row_read(gpu, cols, v, n, tex, MO_LIT, TRACK);
+      if (gpu->upscale_factor == 1)
+         sprite_row_read(gpu, cols, v, n, tex, MO_LIT, TRACK, 1);
+      else
+         sprite_row_read(gpu, cols, v, n, tex, MO_LIT, TRACK, 0);
       draw(gpu, x, y, n, tex, color);
       x += n;
       w -= n;
@@ -589,7 +564,7 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
           * the x==1024 VRAM wrap. */ \
          if (!(T_LIT) && gpu->upscale_factor == 1) \
          { \
-            int _vn = DrawSpriteFillVec(gpu, x_start, y, x_bound - x_start, \
+            int _vn = sprite_fill_row(gpu, x_start, y, x_bound - x_start, \
                   fill_color, (BM_VAL), (ME_LIT)); \
             x = x_start + _vn; \
          } \
@@ -649,7 +624,7 @@ static void TimingColumns_TM##MO_LIT(PS_GPU *gpu, const sprite_columns *cols, \
    { \
       int k; \
       for (k = 0; k < cols->lines && cols->first[k] < w; k++) \
-         TimingLine_TM##MO_LIT(gpu, row + cols->line[k]); \
+         TimingLine_TM##MO_LIT(gpu, row + (cols->line[k] & ~SPR_ALONG)); \
    } \
 }
 DEFINE_TimingColumns(0)

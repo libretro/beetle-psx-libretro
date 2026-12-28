@@ -92,7 +92,12 @@ def command():
     if kind == "e":                     # what the ones after are drawn with
         return [rnd.choice((0xe1000400 | rnd.getrandbits(9) | rnd.getrandbits(1) << 9,
                             0xe2000000 | rnd.getrandbits(20),
-                            0xe3000000, 0xe407ffff, 0xe5000000,
+                            0xe3000000 | rnd.choice((0, rnd.randrange(60) << 10
+                                                     | rnd.randrange(80))),
+                            0xe4000000 | rnd.choice((0x7ffff,
+                                                     rnd.randrange(100, 230) << 10
+                                                     | rnd.randrange(150, 310))),
+                            0xe5000000,
                             0xe6000000 | rnd.choice((0, 0, 1, 2))))]
     if kind == "f":                     # a fill
         return [0x02000000 | color(), rnd.randrange(512) << 16 | rnd.randrange(1024),

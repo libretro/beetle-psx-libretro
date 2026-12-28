@@ -50,6 +50,7 @@ $CC -O1 -Ilibretro-common/include -o "$SPAN_HOST" \
    tools/lightrec/lightrec_host.c $LIBS
 python3 tools/gpu_span/gen_pgxp_exe.py "$WORK/pgxp.exe"
 python3 tools/gpu_span/gen_pgxp_exe.py "$WORK/sprites.exe" sprites
+python3 tools/lightrec/gen_list_exe.py "$WORK/list.exe"
 mkdir -p /tmp/lrhost_sys
 [ -f /tmp/lrhost_sys/scph5501.bin ] \
    || head -c 524288 /dev/zero > /tmp/lrhost_sys/scph5501.bin
@@ -60,11 +61,11 @@ pgxp()
       vars="$vars${p}skip_bios=enabled;${p}renderer=software;"
       vars="$vars${p}internal_resolution=$1;${p}pgxp_vertex=enabled;"
       vars="$vars${p}pgxp_mode=$2;${p}pgxp_texture=$3;"
-      vars="$vars${p}gpu_thread=$4;"
+      vars="$vars${p}gpu_thread=$4;${p}dither_mode=${DITHER:-1x(native)};"
    done
    exe="${6:-pgxp}"
    if LRHOST_VARS="$vars" ${RUN:-} "$SPAN_HOST" "$CORE" "$WORK/$exe.exe" \
-      700 disabled "" "sum=$5" > "$WORK/log" 2>&1; then
+      "${FRAMES:-700}" disabled "" "sum=$5" > "$WORK/log" 2>&1; then
       echo "[gpu_span] $exe $1, PGXP $2, GPU thread $4: OK"
    else
       grep "FAIL" "$WORK/log" || tail -3 "$WORK/log"
@@ -101,6 +102,20 @@ for thread in disabled enabled 4; do
       pgxp "${p%% *}" disabled disabled $thread 1317746986 sprites
       unset LRHOST_PICTURE
    done
+   # commands of every kind, shaded, blended, dithered, clipped and masked
+   FRAMES=1100
+   DITHER="1x(native)"
+   for p in "1x(native) 3806f265 2474378829" "2x ea2021c5 417412577" \
+      "4x da6a3c85 2704618269" "" "2x 230a05dd 3590869408" \
+      "4x c20a0985 1033113137"; do
+      [ -n "$p" ] || { DITHER="internal resolution"; continue; }
+      sum="${p##* }"
+      p="${p% *}"
+      export LRHOST_PICTURE="${p##* }"
+      pgxp "${p%% *}" disabled disabled $thread "$sum" list
+      unset LRHOST_PICTURE
+   done
+   unset FRAMES DITHER
 done
 rm -f "$HOST"
 exit $fail

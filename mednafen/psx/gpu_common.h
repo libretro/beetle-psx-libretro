@@ -89,6 +89,22 @@ static INLINE void gpu_fill_span(uint16_t *dest, unsigned count, uint16_t color)
       count -= 32;
    }
 #endif
+#if defined(__SSE2__) || defined(GPU_HAVE_NEON)
+#if defined(__SSE2__)
+#define GPU_FILL_8(at) _mm_storeu_si128((__m128i*)(at), pixels)
+#else
+#define GPU_FILL_8(at) vst1q_u16((at), pixels)
+#endif
+   if (count >= 8)
+   {
+      for (; count > 8; dest += 8, count -= 8)
+         GPU_FILL_8(dest);
+      /* (over some of those just written) */
+      GPU_FILL_8(dest + count - 8);
+      return;
+   }
+#undef GPU_FILL_8
+#endif
    while (count--)
       *dest++ = color;
 }

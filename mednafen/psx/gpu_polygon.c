@@ -109,7 +109,7 @@ struct i_deltas
    float min_u, max_u, min_v, max_v;
    /* Seed bias of the perspective-correct U/V, in texels. */
    float pct_bias;
-   /* Of a textured triangle's (gpu_span_steps) */
+   /* (gpu_span_steps) */
    i_steps u, v, r, g, b;
 };
 typedef struct i_deltas i_deltas;
@@ -370,319 +370,193 @@ DEFINE_AddIDeltas_DY(g1_t1, 1, 1)
  */
 
 #if defined(__SSE2__) || defined(GPU_HAVE_NEON)
-/*
- * Vectorised inner loop for the *non-textured* span at native
- * resolution.  Processes pixels in SIMD chunks and returns the count
- * consumed; the macro's scalar do/while finishes the remainder (and
- * runs the whole span when this returns 0).
- *
- * Bit-exactness contract (matches the scalar T0 path exactly):
- *   - colour comes from the affine interpolants ig.r/g/b, each a
- *     uint32 stepped by idl->d{r,g,b}_dx per pixel; lane i carries
- *     base + i*delta with native uint32 wrap (GOURAUD only - flat
- *     fill has zero deltas so all lanes share the base, still exact).
- *   - 555 build: dithered  -> DitherLUT[y&3][x&3][chan] which is
- *     clamp((chan + dither_table[y&3][x&3]) >> 3, 0, 0x1F);
- *     non-dithered -> chan >> 3.  We reproduce the LUT arithmetic
- *     directly (add period-4 offset, arithmetic >>3, clamp).
- *   - blend: the same SWAR math as PlotPixelBlend_*, widened.  AVG/
- *     ADD/ADD_FOURTH stay in 16-bit lanes (8 px/iter).  SUBTRACT's
- *     borrow mask 0x108420 has a bit above lane 15, so it runs in
- *     32-bit lanes (4 px/iter); still ahead of scalar.
- *   - mask-eval (ME_LIT): keep the destination word where its 0x8000
- *     bit is set, else take the new pixel.  Native-res second fetch
- *     equals the blend's bg fetch (no write between), so one load
- *     serves both.
- *   - store: (pix & 0x7FFF) | MaskSetOR.
- *
- * The caller supplies the clipped destination row and its dither phase.
- * Each block stays within the row. Scalar drawing handles short tails. The
- * literal draw flags let the compiler specialize each call site.
- */
-GPU_SPAN_INLINE int DrawSpanVec_NT(PS_GPU *gpu, uint16_t *row, unsigned dither_y,
-      int32_t x, int32_t w,
-      const i_group *igp, const i_deltas *idl,
-      const int GOURAUD_LIT, const int DITHER_ON,
-      const int BM_VAL, const int ME_LIT)
-{
-   const uint16_t mso  = gpu->MaskSetOR;
-   uint32_t cr         = igp->r;
-   uint32_t cg         = igp->g;
-   uint32_t cb         = igp->b;
-   const uint32_t dr   = GOURAUD_LIT ? idl->dr_dx : 0;
-   const uint32_t dg   = GOURAUD_LIT ? idl->dg_dx : 0;
-   const uint32_t db   = GOURAUD_LIT ? idl->db_dx : 0;
-   const int      step = (BM_VAL == BLEND_MODE_SUBTRACT) ? 4 : 8;
-   int32_t        done = 0;
-   const int      use_dither = (GOURAUD_LIT && DITHER_ON);
-#define CHAN(base, d, l) (((base) + (d) * (uint32_t)(l)) >> (COORD_FBS + COORD_POST_PADDING))
-
 #if defined(__SSE2__)
-   const __m128i  v7FFF = _mm_set1_epi16(0x7FFF);
-   const __m128i  v8000 = _mm_set1_epi16((short)0x8000);
-   const __m128i  vmso  = _mm_set1_epi16((short)mso);
+typedef __m128i gpu_texels;
 #else
-   const uint16x8_t v7FFF = vdupq_n_u16(0x7FFF);
-   const uint16x8_t v8000 = vdupq_n_u16(0x8000);
-   const uint16x8_t vmso  = vdupq_n_u16(mso);
+typedef uint16x8_t gpu_texels;
 #endif
 
-   for (; done + step <= w; done += step)
-   {
-      const int32_t bx = x + done;
-      uint16_t      R8[8], G8[8], B8[8];
-      int           l;
-
-#if !defined(__SSE2__)
-      /* NEON / scalar path keeps the scalar lane fill -- vld1q + vget_lane
-       * extracts to GPR without a stack roundtrip, so the spill multiplier
-       * the SSE2 path saw doesn't apply. */
-      for (l = 0; l < step; l++)
-      {
-         R8[l] = (uint16_t)CHAN(cr, dr, l);
-         G8[l] = (uint16_t)CHAN(cg, dg, l);
-         B8[l] = (uint16_t)CHAN(cb, db, l);
-      }
-#endif
-
-#if defined(__SSE2__)
-      {
-         __m128i R, G, B, pr, pg, pb, pix, bg, out;
-         /* Direct SSE2 Gouraud lane build: lane l holds (base + d*l) >> 24.
-          * The natural form -- a scalar `for (l = 0; l < step; l++) R8[l]
-          * = CHAN(cr, dr, l);` loop feeding _mm_loadu_si128 -- lowers
-          * under gcc 13 -O3 to per-lane leal (cr + dr*l) into GPRs, store
-          * to stack at R8[l], movd back to xmm, punpck-chains.  That
-          * scalar-then-pack contributes the dominant spill pressure in
-          * the GOURAUD-on hot loops (.L31928 family in the generated
-          * gpu.s shows ~39 stack writes against ~100 xmm ops), because
-          * the GPR live range straddles the dense SIMD blend body that
-          * follows.  Building [R, G, B] directly in xmm keeps the
-          * intermediates xmm-resident through the blend body and removes
-          * the spill multiplier.
-          *
-          * Maximum cr/dr is bounded by Gouraud delta range; lane sum
-          * (cr + dr*7) cannot overflow u32 (dr is ~22 bits worst-case so
-          * dr*7 fits in ~25, and cr + dr*7 fits in u32 with the same
-          * margin the scalar version has).  After >> 24 each lane is
-          * <= 255, well within int16 positive range, so packs_epi32 is
-          * non-saturating.
-          *
-          * d2..d7 derived by paired adds (cheaper than the imuls gcc would
-          * pick for `dr * l`); rodata-folded when dr is constant. */
-         {
-            const uint32_t r2 = dr + dr, r3 = r2 + dr, r4 = r2 + r2;
-            const uint32_t r5 = r4 + dr, r6 = r4 + r2, r7 = r6 + dr;
-            const uint32_t g2 = dg + dg, g3 = g2 + dg, g4 = g2 + g2;
-            const uint32_t g5 = g4 + dg, g6 = g4 + g2, g7 = g6 + dg;
-            const uint32_t b2 = db + db, b3 = b2 + db, b4 = b2 + b2;
-            const uint32_t b5 = b4 + db, b6 = b4 + b2, b7 = b6 + db;
-            __m128i brv = _mm_set1_epi32((int)cr);
-            __m128i bgv = _mm_set1_epi32((int)cg);
-            __m128i bbv = _mm_set1_epi32((int)cb);
-            __m128i sR_lo = _mm_setr_epi32(0,       (int)dr, (int)r2, (int)r3);
-            __m128i sR_hi = _mm_setr_epi32((int)r4, (int)r5, (int)r6, (int)r7);
-            __m128i sG_lo = _mm_setr_epi32(0,       (int)dg, (int)g2, (int)g3);
-            __m128i sG_hi = _mm_setr_epi32((int)g4, (int)g5, (int)g6, (int)g7);
-            __m128i sB_lo = _mm_setr_epi32(0,       (int)db, (int)b2, (int)b3);
-            __m128i sB_hi = _mm_setr_epi32((int)b4, (int)b5, (int)b6, (int)b7);
-            __m128i Rlo = _mm_srli_epi32(_mm_add_epi32(brv, sR_lo), 24);
-            __m128i Rhi = _mm_srli_epi32(_mm_add_epi32(brv, sR_hi), 24);
-            __m128i Glo = _mm_srli_epi32(_mm_add_epi32(bgv, sG_lo), 24);
-            __m128i Ghi = _mm_srli_epi32(_mm_add_epi32(bgv, sG_hi), 24);
-            __m128i Blo = _mm_srli_epi32(_mm_add_epi32(bbv, sB_lo), 24);
-            __m128i Bhi = _mm_srli_epi32(_mm_add_epi32(bbv, sB_hi), 24);
-            R = _mm_packs_epi32(Rlo, Rhi);
-            G = _mm_packs_epi32(Glo, Ghi);
-            B = _mm_packs_epi32(Blo, Bhi);
-            if (step == 4) {
-               /* Match the original `R8[4..7]=0` zeroing for the SUBTRACT
-                * 4-pixel chunk so downstream lane reads stay quiet. */
-               const __m128i lo4 = _mm_setr_epi16(-1, -1, -1, -1, 0, 0, 0, 0);
-               R = _mm_and_si128(R, lo4);
-               G = _mm_and_si128(G, lo4);
-               B = _mm_and_si128(B, lo4);
-            }
-         }
-         (void)R8; (void)G8; (void)B8; (void)l;
-         if (use_dither)
-         {
-            int16_t doff[8];
-            for (l = 0; l < step; l++) doff[l] = dither_table[dither_y][gpu_dither_columns[bx + l]];
-            if (step == 4) doff[4]=doff[5]=doff[6]=doff[7]=0;
-            {
-               __m128i d = _mm_loadu_si128((const __m128i*)doff);
-               __m128i z = _mm_setzero_si128(), m1F = _mm_set1_epi16(0x1F);
-               pr = _mm_min_epi16(_mm_max_epi16(_mm_srai_epi16(_mm_add_epi16(R, d), 3), z), m1F);
-               pg = _mm_min_epi16(_mm_max_epi16(_mm_srai_epi16(_mm_add_epi16(G, d), 3), z), m1F);
-               pb = _mm_min_epi16(_mm_max_epi16(_mm_srai_epi16(_mm_add_epi16(B, d), 3), z), m1F);
-            }
-         }
-         else
-         {
-            pr = _mm_srli_epi16(R, 3);
-            pg = _mm_srli_epi16(G, 3);
-            pb = _mm_srli_epi16(B, 3);
-         }
-         pix = _mm_or_si128(v8000,
-               _mm_or_si128(pr, _mm_or_si128(_mm_slli_epi16(pg, 5), _mm_slli_epi16(pb, 10))));
-         bg  = _mm_loadu_si128((const __m128i*)&row[bx]);
-
-         if (BM_VAL == BLEND_MODE_AVERAGE)
-         {
-            __m128i bgo = _mm_or_si128(bg, v8000);
-            /* Per-channel floor average without a 17-bit sum:
-             * a + b = 2 (a & b) + (a ^ b), with each channel's low bit and
-             * bit 15 cleared before the shift so no bit crosses a channel. */
-            __m128i hx  = _mm_srli_epi16(_mm_and_si128(_mm_xor_si128(pix, bgo), _mm_set1_epi16(0x7BDE)), 1);
-            pix = _mm_add_epi16(_mm_and_si128(pix, bgo), hx);
-         }
-         else if (BM_VAL == BLEND_MODE_ADD)
-         {
-            __m128i b2  = _mm_andnot_si128(v8000, bg);
-            __m128i sum = _mm_add_epi16(pix, b2);
-            __m128i car = _mm_and_si128(_mm_sub_epi16(sum, _mm_and_si128(_mm_xor_si128(pix, b2), _mm_set1_epi16((short)0x8421))), _mm_set1_epi16((short)0x8420));
-            pix = _mm_or_si128(_mm_sub_epi16(sum, car), _mm_sub_epi16(car, _mm_srli_epi16(car, 5)));
-         }
-         else if (BM_VAL == BLEND_MODE_ADD_FOURTH)
-         {
-            __m128i b2  = _mm_andnot_si128(v8000, bg);
-            __m128i fp2 = _mm_or_si128(_mm_and_si128(_mm_srli_epi16(pix, 2), _mm_set1_epi16(0x1CE7)), v8000);
-            __m128i sum = _mm_add_epi16(fp2, b2);
-            __m128i car = _mm_and_si128(_mm_sub_epi16(sum, _mm_and_si128(_mm_xor_si128(fp2, b2), _mm_set1_epi16((short)0x8421))), _mm_set1_epi16((short)0x8420));
-            pix = _mm_or_si128(_mm_sub_epi16(sum, car), _mm_sub_epi16(car, _mm_srli_epi16(car, 5)));
-         }
-         else if (BM_VAL == BLEND_MODE_SUBTRACT)
-         {
-            /* 32-bit lanes: widen pix/bg low 4 lanes, do the 0x108420 SWAR, repack. */
-            __m128i z   = _mm_setzero_si128();
-            __m128i m84 = _mm_set1_epi32(0x108420), m80 = _mm_set1_epi32(0x8000);
-            __m128i fp32 = _mm_unpacklo_epi16(pix, z);
-            __m128i bg32 = _mm_unpacklo_epi16(bg, z);
-            __m128i bgo  = _mm_or_si128(bg32, m80);
-            __m128i fpc  = _mm_andnot_si128(m80, fp32);
-            __m128i diff = _mm_add_epi32(_mm_sub_epi32(bgo, fpc), m84);
-            __m128i xr   = _mm_and_si128(_mm_xor_si128(bgo, fpc), m84);
-            __m128i bor  = _mm_and_si128(_mm_sub_epi32(diff, xr), m84);
-            __m128i res  = _mm_and_si128(_mm_sub_epi32(diff, bor), _mm_sub_epi32(bor, _mm_srli_epi32(bor, 5)));
-            /* Truncate each 32-bit lane to 16 bits into lanes 0..3.
-             * SSE2 has no unsigned 32->16 pack (packus_epi32 is
-             * SSE4.1) and packs_epi32 signed-saturates (the subtract
-             * result can have bit 15 set, e.g. 0x900e), so emulate
-             * packus via the bias trick: subtract 0x8000 to bring the
-             * value into signed-16 range, signed-pack, then add 0x8000
-             * back in 16-bit lanes.  Only the low 4 lanes are stored. */
-            res = _mm_and_si128(res, _mm_set1_epi32(0xFFFF));
-            pix = _mm_add_epi16(_mm_packs_epi32(_mm_sub_epi32(res, _mm_set1_epi32(0x8000)), z),
-                                _mm_set1_epi16((short)0x8000));
-         }
-
-         out = _mm_or_si128(_mm_and_si128(pix, v7FFF), vmso);
-         if (ME_LIT)
-         {
-            __m128i keep = _mm_srai_epi16(bg, 15);
-            out = _mm_or_si128(_mm_and_si128(keep, bg), _mm_andnot_si128(keep, out));
-         }
-         if (step == 8)
-            _mm_storeu_si128((__m128i*)&row[bx], out);
-         else
-            _mm_storel_epi64((__m128i*)&row[bx], out); /* 4 px */
-      }
-#else /* GPU_HAVE_NEON */
-      {
-         uint16x8_t R, G, B, pr, pg, pb, pix, bg, out;
-         if (step == 4) { R8[4]=R8[5]=R8[6]=R8[7]=0; G8[4]=G8[5]=G8[6]=G8[7]=0; B8[4]=B8[5]=B8[6]=B8[7]=0; }
-         R = vld1q_u16(R8); G = vld1q_u16(G8); B = vld1q_u16(B8);
-         if (use_dither)
-         {
-            int16_t doff[8];
-            for (l = 0; l < step; l++) doff[l] = dither_table[dither_y][gpu_dither_columns[bx + l]];
-            if (step == 4) doff[4]=doff[5]=doff[6]=doff[7]=0;
-            {
-               int16x8_t d  = vld1q_s16(doff);
-               int16x8_t m1F = vdupq_n_s16(0x1F), z = vdupq_n_s16(0);
-               int16x8_t sr = vshrq_n_s16(vaddq_s16(vreinterpretq_s16_u16(R), d), 3);
-               int16x8_t sg = vshrq_n_s16(vaddq_s16(vreinterpretq_s16_u16(G), d), 3);
-               int16x8_t sb = vshrq_n_s16(vaddq_s16(vreinterpretq_s16_u16(B), d), 3);
-               pr = vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(sr, z), m1F));
-               pg = vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(sg, z), m1F));
-               pb = vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(sb, z), m1F));
-            }
-         }
-         else
-         {
-            pr = vshrq_n_u16(R, 3); pg = vshrq_n_u16(G, 3); pb = vshrq_n_u16(B, 3);
-         }
-         pix = vorrq_u16(v8000, vorrq_u16(pr, vorrq_u16(vshlq_n_u16(pg, 5), vshlq_n_u16(pb, 10))));
-         bg  = vld1q_u16(&row[bx]);
-
-         if (BM_VAL == BLEND_MODE_AVERAGE)
-         {
-            uint16x8_t bgo = vorrq_u16(bg, v8000);
-            /* carry-free per-channel average: see the SSE2 arm */
-            uint16x8_t hx  = vshrq_n_u16(vandq_u16(veorq_u16(pix, bgo), vdupq_n_u16(0x7BDE)), 1);
-            pix = vaddq_u16(vandq_u16(pix, bgo), hx);
-         }
-         else if (BM_VAL == BLEND_MODE_ADD)
-         {
-            uint16x8_t b2  = vbicq_u16(bg, v8000);
-            uint16x8_t sum = vaddq_u16(pix, b2);
-            uint16x8_t car = vandq_u16(vsubq_u16(sum, vandq_u16(veorq_u16(pix, b2), vdupq_n_u16(0x8421))), vdupq_n_u16(0x8420));
-            pix = vorrq_u16(vsubq_u16(sum, car), vsubq_u16(car, vshrq_n_u16(car, 5)));
-         }
-         else if (BM_VAL == BLEND_MODE_ADD_FOURTH)
-         {
-            uint16x8_t b2  = vbicq_u16(bg, v8000);
-            uint16x8_t fp2 = vorrq_u16(vandq_u16(vshrq_n_u16(pix, 2), vdupq_n_u16(0x1CE7)), v8000);
-            uint16x8_t sum = vaddq_u16(fp2, b2);
-            uint16x8_t car = vandq_u16(vsubq_u16(sum, vandq_u16(veorq_u16(fp2, b2), vdupq_n_u16(0x8421))), vdupq_n_u16(0x8420));
-            pix = vorrq_u16(vsubq_u16(sum, car), vsubq_u16(car, vshrq_n_u16(car, 5)));
-         }
-         else if (BM_VAL == BLEND_MODE_SUBTRACT)
-         {
-            uint32x4_t m84 = vdupq_n_u32(0x108420), m80 = vdupq_n_u32(0x8000);
-            uint32x4_t fp32 = vmovl_u16(vget_low_u16(pix));
-            uint32x4_t bg32 = vmovl_u16(vget_low_u16(bg));
-            uint32x4_t bgo  = vorrq_u32(bg32, m80);
-            uint32x4_t fpc  = vbicq_u32(fp32, m80);
-            uint32x4_t diff = vaddq_u32(vsubq_u32(bgo, fpc), m84);
-            uint32x4_t xr   = vandq_u32(veorq_u32(bgo, fpc), m84);
-            uint32x4_t bor  = vandq_u32(vsubq_u32(diff, xr), m84);
-            uint32x4_t res  = vandq_u32(vsubq_u32(diff, bor), vsubq_u32(bor, vshrq_n_u32(bor, 5)));
-            pix = vcombine_u16(vmovn_u32(res), vdup_n_u16(0));
-         }
-
-         out = vorrq_u16(vandq_u16(pix, v7FFF), vmso);
-         if (ME_LIT)
-         {
-            uint16x8_t keep = vcgeq_u16(bg, v8000); /* 0xFFFF where high bit set (bg >= 0x8000) */
-            out = vbslq_u16(keep, bg, out);
-         }
-         if (step == 8)
-            vst1q_u16(&row[bx], out);
-         else
-            vst1_u16(&row[bx], vget_low_u16(out)); /* 4 px */
-      }
-#endif
-      cr += dr * (uint32_t)step;
-      cg += dg * (uint32_t)step;
-      cb += db * (uint32_t)step;
-   }
-#undef CHAN
-   return done;
-}
-#else /* SSE2 || NEON */
-/* Scalar-only build (e.g. baseline i686): no vector fast path. The
- * caller treats the return value as the number of pixels consumed by
- * the vector path and lets the scalar loop finish the remainder, so
- * returning zero hands the whole span to the scalar loop. */
-GPU_SPAN_INLINE int DrawSpanVec_NT(PS_GPU *gpu, uint16_t *row, unsigned dither_y,
-      int32_t x, int32_t w,
-      const i_group *igp, const i_deltas *idl,
-      const int GOURAUD_LIT, const int DITHER_ON,
-      const int BM_VAL, const int ME_LIT)
+/*
+ * Eight pixels blended with what is in VRAM, as PlotPixelBlend_* does each:
+ * the same packed formulas, widened. pix has bit 15 set where it counts; bit
+ * 15 of what comes out does not. An average and the sums stay in 16 bits,
+ * the subtraction's borrow has one above them.
+ */
+GPU_SPAN_INLINE gpu_texels gpu_blend8(gpu_texels pix, gpu_texels bg,
+      const int BM_VAL)
 {
-   return 0;
+#if defined(__SSE2__)
+   const __m128i v8000 = _mm_set1_epi16((short)0x8000);
+   if (BM_VAL == BLEND_MODE_AVERAGE)
+   {
+      /* Per-channel floor average without a 17-bit sum:
+       * a + b = 2 (a & b) + (a ^ b), with each channel's low bit and
+       * bit 15 cleared before the shift so no bit crosses a channel. */
+      __m128i bgo = _mm_or_si128(bg, v8000);
+      __m128i hx  = _mm_srli_epi16(_mm_and_si128(_mm_xor_si128(pix, bgo), _mm_set1_epi16(0x7BDE)), 1);
+      return _mm_add_epi16(_mm_and_si128(pix, bgo), hx);
+   }
+   else if (BM_VAL == BLEND_MODE_ADD || BM_VAL == BLEND_MODE_ADD_FOURTH)
+   {
+      __m128i b2  = _mm_andnot_si128(v8000, bg);
+      __m128i fp  = (BM_VAL == BLEND_MODE_ADD) ? pix
+         : _mm_or_si128(_mm_and_si128(_mm_srli_epi16(pix, 2), _mm_set1_epi16(0x1CE7)), v8000);
+      __m128i sum = _mm_add_epi16(fp, b2);
+      __m128i car = _mm_and_si128(_mm_sub_epi16(sum, _mm_and_si128(_mm_xor_si128(fp, b2),
+                  _mm_set1_epi16((short)0x8421))), _mm_set1_epi16((short)0x8420));
+      return _mm_or_si128(_mm_sub_epi16(sum, car), _mm_sub_epi16(car, _mm_srli_epi16(car, 5)));
+   }
+   else
+   {
+      /* 32-bit lanes for the 0x108420 borrow chain, both halves,
+       * truncated back to 16 bits with the packus bias trick (packus_epi32
+       * is SSE4.1). */
+      const __m128i zero = _mm_setzero_si128();
+      const __m128i m84 = _mm_set1_epi32(0x108420), m80 = _mm_set1_epi32(0x8000);
+      const __m128i mFF = _mm_set1_epi32(0xFFFF);
+      __m128i res[2];
+      int h;
+      for (h = 0; h < 2; h++)
+      {
+         __m128i fp32 = h ? _mm_unpackhi_epi16(pix, zero) : _mm_unpacklo_epi16(pix, zero);
+         __m128i bg32 = h ? _mm_unpackhi_epi16(bg, zero)  : _mm_unpacklo_epi16(bg, zero);
+         __m128i bgo  = _mm_or_si128(bg32, m80);
+         __m128i fpc  = _mm_andnot_si128(m80, fp32);
+         __m128i diff = _mm_add_epi32(_mm_sub_epi32(bgo, fpc), m84);
+         __m128i xr   = _mm_and_si128(_mm_xor_si128(bgo, fpc), m84);
+         __m128i bor  = _mm_and_si128(_mm_sub_epi32(diff, xr), m84);
+         res[h] = _mm_and_si128(_mm_and_si128(_mm_sub_epi32(diff, bor),
+                  _mm_sub_epi32(bor, _mm_srli_epi32(bor, 5))), mFF);
+         res[h] = _mm_sub_epi32(res[h], m80);
+      }
+      return _mm_add_epi16(_mm_packs_epi32(res[0], res[1]), v8000);
+   }
+#else
+   const uint16x8_t v8000 = vdupq_n_u16(0x8000);
+   if (BM_VAL == BLEND_MODE_AVERAGE)
+   {
+      uint16x8_t bgo = vorrq_u16(bg, v8000);
+      /* carry-free per-channel average: see the SSE2 arm */
+      uint16x8_t hx  = vshrq_n_u16(vandq_u16(veorq_u16(pix, bgo), vdupq_n_u16(0x7BDE)), 1);
+      return vaddq_u16(vandq_u16(pix, bgo), hx);
+   }
+   else if (BM_VAL == BLEND_MODE_ADD || BM_VAL == BLEND_MODE_ADD_FOURTH)
+   {
+      uint16x8_t b2  = vbicq_u16(bg, v8000);
+      uint16x8_t fp  = (BM_VAL == BLEND_MODE_ADD) ? pix
+         : vorrq_u16(vandq_u16(vshrq_n_u16(pix, 2), vdupq_n_u16(0x1CE7)), v8000);
+      uint16x8_t sum = vaddq_u16(fp, b2);
+      uint16x8_t car = vandq_u16(vsubq_u16(sum, vandq_u16(veorq_u16(fp, b2), vdupq_n_u16(0x8421))), vdupq_n_u16(0x8420));
+      return vorrq_u16(vsubq_u16(sum, car), vsubq_u16(car, vshrq_n_u16(car, 5)));
+   }
+   else
+   {
+      const uint32x4_t m84 = vdupq_n_u32(0x108420), m80 = vdupq_n_u32(0x8000);
+      uint16x4_t res[2];
+      int h;
+      for (h = 0; h < 2; h++)
+      {
+         uint32x4_t fp32 = vmovl_u16(h ? vget_high_u16(pix) : vget_low_u16(pix));
+         uint32x4_t bg32 = vmovl_u16(h ? vget_high_u16(bg)  : vget_low_u16(bg));
+         uint32x4_t bgo  = vorrq_u32(bg32, m80);
+         uint32x4_t fpc  = vbicq_u32(fp32, m80);
+         uint32x4_t diff = vaddq_u32(vsubq_u32(bgo, fpc), m84);
+         uint32x4_t xr   = vandq_u32(veorq_u32(bgo, fpc), m84);
+         uint32x4_t bor  = vandq_u32(vsubq_u32(diff, xr), m84);
+         res[h] = vmovn_u32(vandq_u32(vsubq_u32(diff, bor), vsubq_u32(bor, vshrq_n_u32(bor, 5))));
+      }
+      return vcombine_u16(res[0], res[1]);
+   }
+#endif
+}
+
+/* A block of n pixels has the first n lanes: from 8 less that many on */
+static const uint16_t gpu_lane_mask[16] =
+{
+   0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+   0, 0, 0, 0, 0, 0, 0, 0
+};
+
+/* What is in VRAM at a block of n pixels, and the n in their place: with bit
+ * 15 as MaskSetOR has it, and none where a mask bit keeps what is there. A
+ * short block is read and written like a whole one, the lanes past it with
+ * what is there, unless that is past the row's end or another thread may
+ * read it (see DrawSpanVec_T). */
+GPU_SPAN_INLINE gpu_texels gpu_block_read(const uint16_t *at, const int n,
+      const bool whole)
+{
+   uint16_t edge[8];
+   int      l;
+   if (!whole)
+   {
+      for (l = 0; l < 8; l++)
+         edge[l] = l < n ? at[l] : 0;
+      at = edge;
+   }
+#if defined(__SSE2__)
+   return _mm_loadu_si128((const __m128i*)at);
+#else
+   return vld1q_u16(at);
+#endif
+}
+
+GPU_SPAN_INLINE void gpu_block_write(uint16_t *at, gpu_texels pix,
+      gpu_texels bg, const uint16_t mso, const int n, const bool whole,
+      const int ME_LIT)
+{
+   uint16_t edge[8];
+   int      l;
+#if defined(__SSE2__)
+   __m128i  no = _mm_setzero_si128();
+   pix = _mm_or_si128(_mm_and_si128(pix, _mm_set1_epi16(0x7FFF)),
+         _mm_set1_epi16((short)mso));
+   if (n < 8 && whole)
+      no = _mm_andnot_si128(_mm_loadu_si128(
+               (const __m128i*)&gpu_lane_mask[8 - n]), _mm_set1_epi16(-1));
+   if (ME_LIT)
+      no = _mm_or_si128(no, _mm_srai_epi16(bg, 15));
+   if (ME_LIT || n < 8)
+      pix = _mm_or_si128(_mm_andnot_si128(no, pix), _mm_and_si128(no, bg));
+   _mm_storeu_si128((__m128i*)(whole ? at : edge), pix);
+#else
+   pix = vorrq_u16(vandq_u16(pix, vdupq_n_u16(0x7FFF)), vdupq_n_u16(mso));
+   if (ME_LIT)
+      pix = vbslq_u16(vcgeq_u16(bg, vdupq_n_u16(0x8000)), bg, pix);
+   if (n < 8 && whole)
+      pix = vbslq_u16(vld1q_u16(&gpu_lane_mask[8 - n]), pix, bg);
+   vst1q_u16(whole ? at : edge, pix);
+#endif
+   if (!whole)
+      for (l = 0; l < n; l++)
+         at[l] = edge[l];
+}
+
+/* Where a row's whole blocks must end */
+#define GPU_ROW_END(gpu) (((gpu)->ov_view || (gpu)->tc_track) ? 0 \
+      : (int32_t)(1024 * (gpu)->upscale_factor))
+
+/* A row of one color that takes what is in VRAM: blended, or kept from where
+ * a mask bit is set. color has bit 15 set. */
+GPU_SPAN_INLINE void gpu_flat_row(const PS_GPU *gpu, uint16_t *row, int32_t x,
+      int32_t w, const uint16_t color, const int BM_VAL, const int ME_LIT)
+{
+   const uint16_t mso    = gpu->MaskSetOR;
+   const int32_t row_end = GPU_ROW_END(gpu);
+#if defined(__SSE2__)
+   const gpu_texels flat = _mm_set1_epi16((short)color);
+#else
+   const gpu_texels flat = vdupq_n_u16(color);
+#endif
+
+   for (; w > 0; w -= 8, x += 8)
+   {
+      const int  n     = w < 8 ? (int)w : 8;
+      const bool whole = n == 8 || x + 8 <= row_end;
+      const gpu_texels bg = gpu_block_read(&row[x], n, whole);
+
+      gpu_block_write(&row[x], BM_VAL >= 0 ? gpu_blend8(flat, bg, BM_VAL)
+            : flat, bg, mso, n, whole, ME_LIT);
+   }
 }
 #endif /* SSE2 || NEON */
 
@@ -927,10 +801,14 @@ static INLINE void gpu_steps(i_steps *s, const uint32_t d)
 #endif
 }
 
-static void gpu_span_steps(i_deltas *idl, const int gouraud)
+static void gpu_span_steps(i_deltas *idl, const int gouraud,
+      const int textured)
 {
-   gpu_steps(&idl->u, idl->du_dx);
-   gpu_steps(&idl->v, idl->dv_dx);
+   if (textured)
+   {
+      gpu_steps(&idl->u, idl->du_dx);
+      gpu_steps(&idl->v, idl->dv_dx);
+   }
    if (gouraud)
    {
       gpu_steps(&idl->r, idl->dr_dx);
@@ -987,12 +865,6 @@ GPU_SPAN_INLINE void gpu_texel_walk_start(const PS_GPU *gpu, gpu_texel_walk *t,
    t->y_add = vdupq_n_u32(gpu->SUCV.TWY_ADD);
 #endif
 }
-
-#if defined(__SSE2__)
-typedef __m128i gpu_texels;
-#else
-typedef uint16x8_t gpu_texels;
-#endif
 
 /* A register's worth of texels is put together in two general ones where
  * those have 64 bits, not in memory: a load of what eight stores wrote
@@ -1197,7 +1069,7 @@ GPU_SPAN_INLINE gpu_texels gpu_texel_walk_next(PS_GPU *gpu, gpu_texel_walk *t,
  *   - transparent texels (0x0000) are not written;
  *   - blending applies only where the shaded pixel has bit 15 set, as
  *     PlotPixel's `fore_pix & 0x8000` test, with the same packed
- *     formulas DrawSpanVec_NT uses for its always-0x8000 pixels;
+ *     formulas for each (gpu_blend8);
  *   - the source mask bit is kept and MaskSetOR is ORed in.
  *
  * The scalar loop writes pixel i before it fetches texel i + 1; fetching
@@ -1220,8 +1092,7 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
 {
    const uint16_t mso  = gpu->MaskSetOR;
    const int8_t  *dither_row = dither_table[dither_y];
-   const int32_t  row_end = (gpu->ov_view || gpu->tc_track) ? 0
-      : (int32_t)(1024 * gpu->upscale_factor);
+   const int32_t  row_end = GPU_ROW_END(gpu);
    int32_t        done = 0;
    gpu_texel_walk walk;
    int32_t        pct_u[8], pct_v[8];
@@ -1354,48 +1225,7 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
          }
          if (BM_VAL >= 0)
          {
-            __m128i bl;
-            if (BM_VAL == BLEND_MODE_AVERAGE)
-            {
-               __m128i bgo = _mm_or_si128(bg, v8000);
-               /* carry-free per-channel average, as in DrawSpanVec_NT; bit 15
-                * comes out as pix & bgo, set for a semi-transparent pixel */
-               __m128i hx  = _mm_srli_epi16(_mm_and_si128(_mm_xor_si128(pix, bgo), _mm_set1_epi16(0x7BDE)), 1);
-               bl = _mm_add_epi16(_mm_and_si128(pix, bgo), hx);
-            }
-            else if (BM_VAL == BLEND_MODE_ADD || BM_VAL == BLEND_MODE_ADD_FOURTH)
-            {
-               __m128i b2  = _mm_andnot_si128(v8000, bg);
-               __m128i fp  = (BM_VAL == BLEND_MODE_ADD) ? pix
-                  : _mm_or_si128(_mm_and_si128(_mm_srli_epi16(pix, 2), _mm_set1_epi16(0x1CE7)), v8000);
-               __m128i sum = _mm_add_epi16(fp, b2);
-               __m128i car = _mm_and_si128(_mm_sub_epi16(sum, _mm_and_si128(_mm_xor_si128(fp, b2),
-                           _mm_set1_epi16((short)0x8421))), _mm_set1_epi16((short)0x8420));
-               bl = _mm_or_si128(_mm_sub_epi16(sum, car), _mm_sub_epi16(car, _mm_srli_epi16(car, 5)));
-            }
-            else
-            {
-               /* 32-bit lanes for the 0x108420 borrow chain, both halves,
-                * truncated back to 16 bits with the packus bias trick. */
-               const __m128i m84 = _mm_set1_epi32(0x108420), m80 = _mm_set1_epi32(0x8000);
-               const __m128i mFF = _mm_set1_epi32(0xFFFF);
-               __m128i res[2];
-               int h;
-               for (h = 0; h < 2; h++)
-               {
-                  __m128i fp32 = h ? _mm_unpackhi_epi16(pix, zero) : _mm_unpacklo_epi16(pix, zero);
-                  __m128i bg32 = h ? _mm_unpackhi_epi16(bg, zero)  : _mm_unpacklo_epi16(bg, zero);
-                  __m128i bgo  = _mm_or_si128(bg32, m80);
-                  __m128i fpc  = _mm_andnot_si128(m80, fp32);
-                  __m128i diff = _mm_add_epi32(_mm_sub_epi32(bgo, fpc), m84);
-                  __m128i xr   = _mm_and_si128(_mm_xor_si128(bgo, fpc), m84);
-                  __m128i bor  = _mm_and_si128(_mm_sub_epi32(diff, xr), m84);
-                  res[h] = _mm_and_si128(_mm_and_si128(_mm_sub_epi32(diff, bor),
-                           _mm_sub_epi32(bor, _mm_srli_epi32(bor, 5))), mFF);
-                  res[h] = _mm_sub_epi32(res[h], m80);
-               }
-               bl = _mm_add_epi16(_mm_packs_epi32(res[0], res[1]), v8000);
-            }
+            const __m128i bl = gpu_blend8(pix, bg, BM_VAL);
             /* blend where the shaded pixel carries the semi-transparency bit */
             {
                __m128i semi = _mm_srai_epi16(pix, 15);
@@ -1448,41 +1278,7 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
          }
          if (BM_VAL >= 0)
          {
-            uint16x8_t bl;
-            if (BM_VAL == BLEND_MODE_AVERAGE)
-            {
-               uint16x8_t bgo = vorrq_u16(bg, v8000);
-               /* carry-free per-channel average: see the SSE2 arm */
-               uint16x8_t hx  = vshrq_n_u16(vandq_u16(veorq_u16(pix, bgo), vdupq_n_u16(0x7BDE)), 1);
-               bl = vaddq_u16(vandq_u16(pix, bgo), hx);
-            }
-            else if (BM_VAL == BLEND_MODE_ADD || BM_VAL == BLEND_MODE_ADD_FOURTH)
-            {
-               uint16x8_t b2  = vbicq_u16(bg, v8000);
-               uint16x8_t fp  = (BM_VAL == BLEND_MODE_ADD) ? pix
-                  : vorrq_u16(vandq_u16(vshrq_n_u16(pix, 2), vdupq_n_u16(0x1CE7)), v8000);
-               uint16x8_t sum = vaddq_u16(fp, b2);
-               uint16x8_t car = vandq_u16(vsubq_u16(sum, vandq_u16(veorq_u16(fp, b2), vdupq_n_u16(0x8421))), vdupq_n_u16(0x8420));
-               bl = vorrq_u16(vsubq_u16(sum, car), vsubq_u16(car, vshrq_n_u16(car, 5)));
-            }
-            else
-            {
-               const uint32x4_t m84 = vdupq_n_u32(0x108420), m80 = vdupq_n_u32(0x8000);
-               uint16x4_t res[2];
-               int h;
-               for (h = 0; h < 2; h++)
-               {
-                  uint32x4_t fp32 = vmovl_u16(h ? vget_high_u16(pix) : vget_low_u16(pix));
-                  uint32x4_t bg32 = vmovl_u16(h ? vget_high_u16(bg)  : vget_low_u16(bg));
-                  uint32x4_t bgo  = vorrq_u32(bg32, m80);
-                  uint32x4_t fpc  = vbicq_u32(fp32, m80);
-                  uint32x4_t diff = vaddq_u32(vsubq_u32(bgo, fpc), m84);
-                  uint32x4_t xr   = vandq_u32(veorq_u32(bgo, fpc), m84);
-                  uint32x4_t bor  = vandq_u32(vsubq_u32(diff, xr), m84);
-                  res[h] = vmovn_u32(vandq_u32(vsubq_u32(diff, bor), vsubq_u32(bor, vshrq_n_u32(bor, 5))));
-               }
-               bl = vcombine_u16(res[0], res[1]);
-            }
+            const uint16x8_t bl = gpu_blend8(pix, bg, BM_VAL);
             pix = vbslq_u16(vcgeq_u16(pix, v8000), bl, pix);
          }
          pix = vorrq_u16(pix, vdupq_n_u16(mso));
@@ -1527,9 +1323,149 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
    }
    return w;
 }
-#define GPU_SPAN_STEPS(idl, gouraud) gpu_span_steps(idl, gouraud)
+
+/* The dither offsets of the eight pixels from x */
+GPU_SPAN_INLINE void gpu_dither8(const PS_GPU *gpu, int16_t *doff,
+      const unsigned dither_y, const int32_t x)
+{
+   int l;
+   for (l = 0; l < 8; l++) /* (past the row too) */
+      doff[l] = dither_table[dither_y][gpu_dither_columns[(x + l)
+         % (int32_t)sizeof(gpu_dither_columns)]];
+}
+
+/*
+ * A shaded row without a texture, eight pixels at a time: colors as in
+ * DrawSpanVec_T, dithered as DitherLUT has it.
+ */
+GPU_SPAN_INLINE void gpu_shaded_row(const PS_GPU *gpu, uint16_t *row,
+      const unsigned dither_y, int32_t x, int32_t w, const i_group *igp,
+      const i_deltas *idl, const bool dither, const int BM_VAL,
+      const int ME_LIT)
+{
+   const uint16_t mso     = gpu->MaskSetOR;
+   const int32_t  row_end = GPU_ROW_END(gpu);
+   int16_t        doff[8];
+#if defined(__SSE2__)
+   __m128i        r0, r1, g0, g1, b0, b1, d = _mm_setzero_si128();
+#else
+   uint32x4_t     r0, r1, g0, g1, b0, b1;
+   int16x8_t      d = vdupq_n_s16(0);
+#endif
+
+   GPU_LANES(r0, r1, igp->r, &idl->r);
+   GPU_LANES(g0, g1, igp->g, &idl->g);
+   GPU_LANES(b0, b1, igp->b, &idl->b);
+   /* (four pixels long, or eight: the same in every block) */
+   if (dither && gpu->dither_scale <= 2)
+   {
+      const int16_t *from = &dither_wide[dither_y][x & 3];
+      if (gpu->dither_scale != 1)
+      {
+         gpu_dither8(gpu, doff, dither_y, x);
+         from = doff;
+      }
+#if defined(__SSE2__)
+      d = _mm_loadu_si128((const __m128i*)from);
+#else
+      d = vld1q_s16(from);
+#endif
+   }
+
+   for (; w > 0; w -= 8, x += 8)
+   {
+      const int  n     = w < 8 ? (int)w : 8;
+      const bool whole = n == 8 || x + 8 <= row_end;
+      const bool reads = BM_VAL >= 0 || ME_LIT || (n < 8 && whole);
+      gpu_texels pix, bg;
+
+      if (dither && gpu->dither_scale > 2)
+      {
+         gpu_dither8(gpu, doff, dither_y, x);
+#if defined(__SSE2__)
+         d = _mm_loadu_si128((const __m128i*)doff);
+#else
+         d = vld1q_s16(doff);
+#endif
+      }
+#if defined(__SSE2__)
+      {
+         const __m128i zero = _mm_setzero_si128(), m1F = _mm_set1_epi16(0x1F);
+         __m128i r = _mm_packs_epi32(_mm_srli_epi32(r0, 24), _mm_srli_epi32(r1, 24));
+         __m128i g = _mm_packs_epi32(_mm_srli_epi32(g0, 24), _mm_srli_epi32(g1, 24));
+         __m128i b = _mm_packs_epi32(_mm_srli_epi32(b0, 24), _mm_srli_epi32(b1, 24));
+         if (dither)
+         {
+            r = _mm_min_epi16(_mm_max_epi16(_mm_srai_epi16(_mm_add_epi16(r, d), 3), zero), m1F);
+            g = _mm_min_epi16(_mm_max_epi16(_mm_srai_epi16(_mm_add_epi16(g, d), 3), zero), m1F);
+            b = _mm_min_epi16(_mm_max_epi16(_mm_srai_epi16(_mm_add_epi16(b, d), 3), zero), m1F);
+         }
+         else
+         {
+            r = _mm_srli_epi16(r, 3);
+            g = _mm_srli_epi16(g, 3);
+            b = _mm_srli_epi16(b, 3);
+         }
+         pix = _mm_or_si128(_mm_or_si128(r, _mm_set1_epi16((short)0x8000)),
+               _mm_or_si128(_mm_slli_epi16(g, 5), _mm_slli_epi16(b, 10)));
+         bg  = reads ? gpu_block_read(&row[x], n, whole) : zero;
+         r0  = _mm_add_epi32(r0, GPU_STEP_LOAD(idl->r.eight));
+         r1  = _mm_add_epi32(r1, GPU_STEP_LOAD(idl->r.eight));
+         g0  = _mm_add_epi32(g0, GPU_STEP_LOAD(idl->g.eight));
+         g1  = _mm_add_epi32(g1, GPU_STEP_LOAD(idl->g.eight));
+         b0  = _mm_add_epi32(b0, GPU_STEP_LOAD(idl->b.eight));
+         b1  = _mm_add_epi32(b1, GPU_STEP_LOAD(idl->b.eight));
+      }
+#else
+      {
+         const int16x8_t z = vdupq_n_s16(0), s1F = vdupq_n_s16(0x1F);
+         uint16x8_t r = vcombine_u16(vshrn_n_u32(vshrq_n_u32(r0, 8), 16), vshrn_n_u32(vshrq_n_u32(r1, 8), 16));
+         uint16x8_t g = vcombine_u16(vshrn_n_u32(vshrq_n_u32(g0, 8), 16), vshrn_n_u32(vshrq_n_u32(g1, 8), 16));
+         uint16x8_t b = vcombine_u16(vshrn_n_u32(vshrq_n_u32(b0, 8), 16), vshrn_n_u32(vshrq_n_u32(b1, 8), 16));
+         if (dither)
+         {
+            r = vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(vshrq_n_s16(vaddq_s16(vreinterpretq_s16_u16(r), d), 3), z), s1F));
+            g = vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(vshrq_n_s16(vaddq_s16(vreinterpretq_s16_u16(g), d), 3), z), s1F));
+            b = vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(vshrq_n_s16(vaddq_s16(vreinterpretq_s16_u16(b), d), 3), z), s1F));
+         }
+         else
+         {
+            r = vshrq_n_u16(r, 3);
+            g = vshrq_n_u16(g, 3);
+            b = vshrq_n_u16(b, 3);
+         }
+         pix = vorrq_u16(vorrq_u16(r, vdupq_n_u16(0x8000)),
+               vorrq_u16(vshlq_n_u16(g, 5), vshlq_n_u16(b, 10)));
+         bg  = reads ? gpu_block_read(&row[x], n, whole) : vdupq_n_u16(0);
+         r0  = vaddq_u32(r0, GPU_STEP_LOAD(idl->r.eight));
+         r1  = vaddq_u32(r1, GPU_STEP_LOAD(idl->r.eight));
+         g0  = vaddq_u32(g0, GPU_STEP_LOAD(idl->g.eight));
+         g1  = vaddq_u32(g1, GPU_STEP_LOAD(idl->g.eight));
+         b0  = vaddq_u32(b0, GPU_STEP_LOAD(idl->b.eight));
+         b1  = vaddq_u32(b1, GPU_STEP_LOAD(idl->b.eight));
+      }
+#endif
+      if (BM_VAL >= 0)
+         pix = gpu_blend8(pix, bg, BM_VAL);
+      gpu_block_write(&row[x], pix, bg, mso, n, whole, ME_LIT);
+   }
+}
+#define GPU_SPAN_STEPS(idl, gouraud, textured) gpu_span_steps(idl, gouraud, textured)
+/* A row without a texture, all of it */
+#define GPU_ROW_NT(gpu, row, dither_y, x, w, ig, idl, GOURAUD_LIT, BM_VAL, ME_LIT) \
+   do { \
+      if (GOURAUD_LIT) \
+         gpu_shaded_row(gpu, row, dither_y, x, w, ig, idl, \
+               DitherEnabled(gpu), BM_VAL, ME_LIT); \
+      else \
+         gpu_flat_row(gpu, row, x, w, (uint16_t)(0x8000 | ((ig)->r >> 27) \
+                  | (((ig)->g >> 27) << 5) | (((ig)->b >> 27) << 10)), \
+               BM_VAL, ME_LIT); \
+      return; \
+   } while (0)
 #else /* SSE2 || NEON */
-#define GPU_SPAN_STEPS(idl, gouraud) ((void)0)
+#define GPU_SPAN_STEPS(idl, gouraud, textured) ((void)0)
+#define GPU_ROW_NT(gpu, row, dither_y, x, w, ig, idl, GOURAUD_LIT, BM_VAL, ME_LIT) ((void)0)
 GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
       unsigned dither_y, int32_t x, int32_t w,
       i_group *igp, const i_deltas *idl, const bool pct,
@@ -1727,16 +1663,16 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsi
    } \
    /* Charge only native rows admitted by the PS1 field rules. The \
     * native timing walk charges upscaled draws even when both fields \
-    * are drawn for display. */ \
+    * are drawn for display.  (Either is at a scale of 1.) */ \
    if (((COST_LIT) || GPU_RASTER_CHARGES(gpu)) \
          && wrapped_y == (int32_t)native_y * scale \
          && !DfeWouldSkip(gpu, native_y)) { \
       if ((GOURAUD_LIT) || (TEXTURED_LIT)) \
-         gpu->DrawTimeAvail -= (w * 2) / scale; \
+         gpu->DrawTimeAvail -= w * 2; \
       else if (((BM_VAL) >= 0) || (ME_LIT)) \
-         gpu->DrawTimeAvail -= (w + ((w + 1) >> 1)) / scale; \
+         gpu->DrawTimeAvail -= w + ((w + 1) >> 1); \
       else \
-         gpu->DrawTimeAvail -= w / scale; \
+         gpu->DrawTimeAvail -= w; \
    } \
    /* The native timing walk: span charges above, then the texture \
     * cache's timing tags for every textured pixel, nothing drawn. */ \
@@ -1772,21 +1708,8 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsi
    /* The clipped span is contiguous in its destination row. */ \
    if (!(TEXTURED_LIT)) \
    { \
-      int32_t _vn = DrawSpanVec_NT(gpu, row, dither_y, x, w, &ig, idl, \
-            (GOURAUD_LIT), DitherEnabled(gpu), (BM_VAL), (ME_LIT)); \
-      if (_vn > 0) \
-      { \
-         if (GOURAUD_LIT) \
-         { \
-            ig.r += idl->dr_dx * (uint32_t)_vn; \
-            ig.g += idl->dg_dx * (uint32_t)_vn; \
-            ig.b += idl->db_dx * (uint32_t)_vn; \
-         } \
-         x += _vn; \
-         w -= _vn; \
-         if (w <= 0) \
-            return; \
-      } \
+      GPU_ROW_NT(gpu, row, dither_y, x, w, &ig, idl, \
+            GOURAUD_LIT, BM_VAL, ME_LIT); \
    } \
    /* Textured spans: texels fetched in order, the rest of the pixel \
     * pipeline in SIMD (DrawSpanVec_T).  Those that may read what they \
@@ -2083,8 +2006,8 @@ GPU_TRI_STORAGE_##COST_LIT void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *v
    ig.b = (COORD_MF_INT(vertices[core_vertex].b) + (1 << (COORD_FBS - 1))) << COORD_POST_PADDING; \
    AddIDeltas_DX_g##GOURAUD_LIT##_t##TEXTURED_LIT(&ig, &idl, -vertices[core_vertex].x); \
    AddIDeltas_DY_g##GOURAUD_LIT##_t##TEXTURED_LIT(&ig, &idl, -vertices[core_vertex].y); \
-   if ((TEXTURED_LIT) && !(COST_LIT)) \
-      GPU_SPAN_STEPS(&idl, (GOURAUD_LIT)); \
+   if (((TEXTURED_LIT) || (GOURAUD_LIT)) && !(COST_LIT)) \
+      GPU_SPAN_STEPS(&idl, (GOURAUD_LIT), (TEXTURED_LIT)); \
    base_coord = MakePolyXFP(vertices[0].x); \
    base_step  = MakePolyXFPStep((vertices[2].x - vertices[0].x), (vertices[2].y - vertices[0].y)); \
    if (vertices[1].y == vertices[0].y) \

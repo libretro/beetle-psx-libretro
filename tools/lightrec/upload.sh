@@ -26,8 +26,8 @@ fail=0
 for pinned in short:disabled:2349623481 short:run_interpreter:1753020232 \
    short:execute:1753020232 long:disabled:2958762572 \
    long:run_interpreter:497953042 long:execute:497953042 \
-   list:disabled:2433406971 list:run_interpreter:3389716566 \
-   list:execute:3389716566; do
+   list:disabled:2474378829 list:run_interpreter:3585325142 \
+   list:execute:3585325142; do
    exe="${pinned%%:*}"
    cpu="${pinned#*:}"
    cpu="${cpu%%:*}"
