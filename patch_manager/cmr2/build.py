@@ -11,7 +11,7 @@ parser.add_argument("--cross", default="mipsel-none-elf-")
 args = parser.parse_args()
 
 
-programs = {"wide": 0x8082a000}
+programs = {"wide": 0x8082a000, "fps": 0x8083a000}
 
 
 def build(region, name, base, work):

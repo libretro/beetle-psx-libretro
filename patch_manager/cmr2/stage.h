@@ -4,13 +4,22 @@
 #define WORD(a) (*(volatile unsigned *)(a))
 #define HALF(a) (*(volatile unsigned short *)(a))
 #define BYTE(a) (*(volatile unsigned char *)(a))
+#define CALL(a) ((unsigned (*)(unsigned, unsigned, unsigned, unsigned))(a))
 
 #ifdef CMR2_EU
 #define HEIGHT 256u
 #define DISPLAY_ADDR 0x800499f0
+#define ADD_PRIM 0x80034a48
+#define PUT_DRAW_ENV 0x80028968
+#define DRAW_OTAG 0x800288f8
+#define DRAW_SYNC 0x80028484
 #else
 #define HEIGHT 240u
 #define DISPLAY_ADDR 0x80049a00
+#define ADD_PRIM 0x80034a3c
+#define PUT_DRAW_ENV 0x8002892c
+#define DRAW_OTAG 0x800288bc
+#define DRAW_SYNC 0x80028448
 #endif
 
 #define DISPLAY WORD(DISPLAY_ADDR)
