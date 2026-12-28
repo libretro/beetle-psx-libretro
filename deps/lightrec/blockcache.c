@@ -468,6 +468,9 @@ bool lightrec_block_is_outdated(struct lightrec_state *state, struct block *bloc
 	u32 offset = lut_offset(state, block->pc);
 	bool outdated;
 
+	if (!pc_has_lut(state, block->pc))
+		return block->hash != lightrec_calculate_block_hash(block);
+
 	if (lut_read(state, offset))
 		return false;
 

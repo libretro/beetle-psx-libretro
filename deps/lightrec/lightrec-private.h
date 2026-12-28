@@ -448,6 +448,24 @@ static inline u32 lightrec_lut_entries(u32 ram_size)
 	return (ram_size + BIOS_SIZE) >> 2;
 }
 
+/* Whether a pc has an entry in the code LUT: one in RAM, patch memory or the
+ * BIOS. The others would share theirs, so that a jump to where the bus has
+ * nothing went on in the BIOS wherever that had been compiled. Code there is
+ * interpreted, a block at a time (lightrec_precompile_block()). */
+#define PC_REGION_BITS	0x5fffffff	/* KUSEG's, KSEG0's or KSEG1's */
+#define PC_OUTSIDE_RAM	(PC_REGION_BITS & ~(RAM_WINDOW_SIZE - 1))
+#define PC_PATCH_BITS	(PC_REGION_BITS & ~(PATCH_MEM_SIZE - 1))
+#define PC_PATCH	BIT(23)
+#define PC_BIOS_BITS	(PC_REGION_BITS & ~(BIOS_SIZE - 1))
+#define PC_BIOS		0x1fc00000
+
+static inline _Bool pc_has_lut(const struct lightrec_state *state, u32 pc)
+{
+	return !(pc & PC_OUTSIDE_RAM)
+		|| (pc & PC_BIOS_BITS) == PC_BIOS
+		|| (state->patch_code_map && (pc & PC_PATCH_BITS) == PC_PATCH);
+}
+
 static inline u32 lut_offset(const struct lightrec_state *state, u32 pc)
 {
 	if (pc & BIT(28))

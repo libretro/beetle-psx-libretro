@@ -427,6 +427,9 @@ options only while a disc that has patches is loaded.
 - `sh tools/lightrec/link.sh` - code written over is not run once more by
   a block that jumps there directly, and stores beside code leave it; the
   sum is pinned. Needs a built core.
+- `sh tools/lightrec/elsewhere.sh` - jumps to where there is no memory, and
+  what is no instruction, are the same exceptions on every processor, and the
+  dynarec goes on after them.
 - `sh tools/lightrec/upload.sh` - pictures and commands DMA sends to the GPU
   and words to and from the MDEC take the time, and leave what, they do word
   by word, and a block with more branches than the compiler takes in one

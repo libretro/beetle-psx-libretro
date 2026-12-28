@@ -427,7 +427,8 @@ u32 lightrec_rw(struct lightrec_state *state, union code op, u32 base,
 			pr_debug("Opcode of block at "PC_FMT" has been tagged"
 				 " - flag for recompilation\n", block->pc);
 
-			lut_write(state, lut_offset(state, block->pc), NULL);
+			if (pc_has_lut(state, block->pc))
+				lut_write(state, lut_offset(state, block->pc), NULL);
 		}
 	}
 
@@ -1451,6 +1452,16 @@ static void lightrec_pgxp_addu_identity_cb(struct lightrec_state *state,
 				state->regs.gpr[c.r.rd]);
 }
 
+/* Whether nothing is there to run: the bus reads as ones, which the host's
+ * memory for it has too */
+static bool lightrec_pc_is_open_bus(struct lightrec_state *state, u32 pc)
+{
+	void *host;
+
+	return !lightrec_get_map(state, &host, kunseg(pc))
+		|| *(const u32 *)host == 0xffffffff;
+}
+
 static struct block * lightrec_get_block(struct lightrec_state *state, u32 pc)
 {
 	struct block *block = lightrec_find_block(state->block_cache, pc);
@@ -1482,6 +1493,11 @@ static struct block * lightrec_get_block(struct lightrec_state *state, u32 pc)
 
 	if (!block) {
 		block = lightrec_precompile_block(state, pc);
+		if (!block && lightrec_pc_is_open_bus(state, pc)) {
+			/* An instruction like any other that is not one */
+			lightrec_set_exit_flags(state, LIGHTREC_EXIT_UNKNOWN_OP);
+			return NULL;
+		}
 		if (!block) {
 			pr_err("Unable to recompile block at "PC_FMT"\n", pc);
 			lightrec_set_exit_flags(state, LIGHTREC_EXIT_SEGFAULT);
@@ -1509,7 +1525,8 @@ static void * get_next_block_func(struct lightrec_state *state, u32 pc)
 		if (ENABLE_THREADED_COMPILER)
 			lightrec_recompiler_install(state->rec);
 
-		func = lut_read(state, lut_offset(state, pc));
+		func = pc_has_lut(state, pc) ?
+			lut_read(state, lut_offset(state, pc)) : NULL;
 		if (func && func != state->get_next_block)
 			break;
 
@@ -2001,7 +2018,7 @@ static struct block * generate_dispatcher(struct lightrec_state *state)
 {
 	struct block *block;
 	jit_state_t *_jit;
-	jit_node_t *to_end, *loop, *loop2,
+	jit_node_t *to_end, *loop, *loop2, *outside, *found, *look, *other,
 		   *addr, *addr2, *addr3, *addr4, *addr5;
 	unsigned int i;
 	u32 offset;
@@ -2052,20 +2069,12 @@ static struct block * generate_dispatcher(struct lightrec_state *state)
 	/* Jump to end if state->target_cycle < state->current_cycle */
 	to_end = jit_blei(LIGHTREC_REG_CYCLE, 0);
 
-	/* Convert next PC to KUNSEG and avoid mirrors: RAM, else patch
-	 * memory (bit 23, only in a state made with it mapped), else BIOS
-	 * (bit 28), as lut_offset() */
+	/* Convert next PC to KUNSEG and avoid mirrors: RAM here, the others
+	 * with an entry of their own below, as lut_offset() */
+	jit_andi(JIT_R1, JIT_V0, PC_OUTSIDE_RAM);
 	jit_andi(JIT_V1, JIT_V0, state->ram_size - 1);
-	if (state->patch_code_map) {
-		jit_andi(JIT_R2, JIT_V0, PATCH_MEM_SIZE - 1);
-		jit_andi(JIT_R1, JIT_V0, BIT(23));
-		jit_addi(JIT_R2, JIT_R2, state->ram_size + BIOS_SIZE);
-		jit_movnr(JIT_V1, JIT_R2, JIT_R1);
-	}
-	jit_andi(JIT_R2, JIT_V0, BIOS_SIZE - 1);
-	jit_andi(JIT_R1, JIT_V0, BIT(28));
-	jit_addi(JIT_R2, JIT_R2, state->ram_size);
-	jit_movnr(JIT_V1, JIT_R2, JIT_R1);
+	outside = jit_bnei(JIT_R1, 0);
+	found = jit_label();
 
 	/* If possible, use the code LUT */
 	if (!lut_is_32bit(state))
@@ -2088,6 +2097,7 @@ static struct block * generate_dispatcher(struct lightrec_state *state)
 	 * PC has been preprocessed but not yet compiled by the threaded
 	 * recompiler */
 	addr = jit_indirect();
+	look = jit_label();
 
 	/* Slow path: call C function get_next_block_func() */
 
@@ -2196,6 +2206,26 @@ static struct block * generate_dispatcher(struct lightrec_state *state)
 		jit_patch_at(jit_b(), loop2);
 	}
 
+	/* A pc outside RAM: patch memory (only in a state made with it
+	 * mapped), the BIOS, or anywhere else, which has no entry */
+	jit_patch(outside);
+	if (state->patch_code_map) {
+		jit_andi(JIT_R2, JIT_V0, PC_PATCH_BITS);
+		other = jit_bnei(JIT_R2, PC_PATCH);
+		jit_andi(JIT_V1, JIT_V0, PATCH_MEM_SIZE - 1);
+		jit_addi(JIT_V1, JIT_V1, state->ram_size + BIOS_SIZE);
+		jit_patch_at(jit_b(), found);
+		jit_patch(other);
+	}
+	jit_andi(JIT_R2, JIT_V0, PC_BIOS_BITS);
+	other = jit_bnei(JIT_R2, PC_BIOS);
+	jit_andi(JIT_V1, JIT_V0, BIOS_SIZE - 1);
+	jit_addi(JIT_V1, JIT_V1, state->ram_size);
+	jit_patch_at(jit_b(), found);
+	jit_patch(other);
+	jit_stxi_i(lightrec_offset(curr_pc), LIGHTREC_REG_STATE, JIT_V0);
+	jit_patch_at(jit_b(), look);
+
 	jit_epilog();
 
 	block->_jit = _jit;
@@ -2296,6 +2326,35 @@ static unsigned int lightrec_get_mips_block_len(const u32 *src, unsigned int lim
 	return 0;
 }
 
+/* What the console has no instruction for, an exception where it is run. The
+ * compiler and the interpreter know one of these alone: some of the others are
+ * instructions of the optimizer's own to them, or ones to leave out. */
+#define OPCODE_NONE	0xffffffff
+
+static bool opcode_is_none(union code c)
+{
+	/* 14h-1fh, 27h, 2ch, 2dh, 2fh, 34h-37h, 3bh (SWC3, the optimizer's),
+	 * 3ch-3fh */
+	static const u32 ops[2] = { 0xfff00000, 0xf8f0b080 };
+	/* SPECIAL's 01h, 05h, 0ah, 0bh, 0eh, 0fh, 14h-17h, 1ch-1fh, 28h, 29h,
+	 * 2ch-3fh */
+	static const u32 special[2] = { 0xf0f0cc22, 0xfffff300 };
+
+	switch (c.i.op) {
+	case OP_SPECIAL:
+		return (special[c.r.op >> 5] >> (c.r.op & 31)) & 1;
+	case OP_CP0:
+		/* a register that is not there; CFC0 and CTC0; the TLB's */
+		if (c.r.rs == 0x00 || c.r.rs == 0x04)
+			return (0x417 >> c.r.rd) & 1;
+		if (c.r.rs == 0x02 || c.r.rs == 0x06)
+			return true;
+		return c.r.rs >= 0x10 && ((0x146 >> (c.opcode & 0x1f)) & 1);
+	default:
+		return (ops[c.i.op >> 5] >> (c.i.op & 31)) & 1;
+	}
+}
+
 static struct opcode * lightrec_disassemble(struct lightrec_state *state,
 					    const u32 *src, unsigned int limit, unsigned int *len)
 {
@@ -2317,6 +2376,8 @@ static struct opcode * lightrec_disassemble(struct lightrec_state *state,
 
 	for (i = 0; i < length; i++) {
 		list->ops[i].opcode = LE32TOH(src[i]);
+		if (unlikely(opcode_is_none(list->ops[i].c)))
+			list->ops[i].opcode = OPCODE_NONE;
 		list->ops[i].flags = 0;
 	}
 
@@ -2398,6 +2459,12 @@ static struct block * lightrec_precompile_block(struct lightrec_state *state,
 	if (fully_tagged)
 		block_flags |= BLOCK_FULLY_TAGGED;
 
+	if (!pc_has_lut(state, pc)) {
+		/* No entry points for its code to be found at */
+		block_flags |= BLOCK_NEVER_COMPILE;
+		block_clear_flags(block, BLOCK_IS_MEMSET);
+	}
+
 	if (block_flags)
 		block_set_flags(block, block_flags);
 
@@ -2407,7 +2474,8 @@ static struct block * lightrec_precompile_block(struct lightrec_state *state,
 		addr = state->memset_func;
 	else
 		addr = state->get_next_block;
-	lut_write(state, lut_offset(state, pc), addr);
+	if (pc_has_lut(state, pc))
+		lut_write(state, lut_offset(state, pc), addr);
 
 	pr_debug("Blocks created: %u\n", ++state->nb_precompile);
 

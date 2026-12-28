@@ -70,7 +70,7 @@ lightrec_jump_to_pc(struct lightrec_cstate *state, jit_state_t *_jit, u32 pc)
 		+ lut_offset(lrec, pc) * lut_elm_size(lrec);
 	jit_node_t *to_eob, *to_eob2;
 
-	if (lightrec_store_next_pc() || state->exits) {
+	if (lightrec_store_next_pc() || state->exits || !pc_has_lut(lrec, pc)) {
 		lightrec_jump_to_eob(state, _jit);
 		return;
 	}

@@ -411,7 +411,17 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
       else if (flags & LIGHTREC_EXIT_BREAK)
          PC = CPU_Exception(EXCEPTION_BP, PC, PC, 0);
       else if (flags & LIGHTREC_EXIT_UNKNOWN_OP)
-         PC = CPU_Exception(EXCEPTION_RI, PC, PC, 0);
+      {
+         /* No instruction, or one of a coprocessor that is not there, whose
+          * number CAUSE has */
+         const uint32_t instr = LoadU32_LE((const uint32_t*)
+               (FastMap[PC >> CPU_FAST_MAP_SHIFT] + PC));
+         const uint32_t op    = instr >> 26;
+         const bool cop       = op == 0x11 || op == 0x13
+            || ((op & 0x34) == 0x30 && (op & 3) != 2);
+         PC = CPU_Exception(cop && !(CP0.SR & (1U << (28 + (op & 3))))
+               ? EXCEPTION_COPU : EXCEPTION_RI, PC, PC, instr);
+      }
 
 #ifdef LIGHTREC_DEBUG
       if (timestamp >= lightrec_begin_cycles && PC != oldpc)
