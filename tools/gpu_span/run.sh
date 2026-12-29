@@ -1,8 +1,8 @@
 #!/bin/sh
 # Software rasterizer span lane: a fixed GP0 stream covering every textured
 # span variant hashes to the scalar renderer's VRAM and frame at 1x, 2x and
-# 4x, with the same emulated GPU timing at each (see gpu_span_test.c).  Runs
-# against an already built core; for an ARM
+# 4x, and in interlaced pictures, with the same emulated GPU timing at each
+# (see gpu_span_test.c).  Runs against an already built core; for an ARM
 # build, CC=aarch64-linux-gnu-gcc RUN="qemu-aarch64 -L /usr/aarch64-linux-gnu".
 #
 # usage: tools/gpu_span/run.sh [core]
@@ -38,8 +38,8 @@ trap 'rm -rf "$WORK"' EXIT
 HOST="$(pwd)/$HOST"
 
 fail=0
-for res in 1x 2x 4x; do
-   (cd "$WORK" && ${RUN:-} "$HOST" "$CORE" "$res") || fail=1
+for res in 1x 2x 4x "1x weave" "2x weave" "1x off" "2x off"; do
+   (cd "$WORK" && ${RUN:-} "$HOST" "$CORE" $res) || fail=1
 done
 
 # Triangles through the GTE, affine and with PGXP's perspective-correct

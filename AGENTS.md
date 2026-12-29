@@ -469,10 +469,11 @@ options only while a disc that has patches is loaded.
 - `sh tools/gte_state/run.sh` - the GTE data registers across state loads,
   resets, CPU mode switches and reloads. Needs a built core.
 - `sh tools/gpu_span/run.sh` - the software rasterizer's textured spans against
-  VRAM and frame hashes pinned from the scalar renderer, at 1x, 2x and 4x, and
-  triangles through the GTE, affine and with PGXP's perspective-correct
-  texturing, sprites with the time they take, and lists of commands of every
-  kind. Needs a built core; runs an ARM build under qemu too.
+  VRAM and frame hashes pinned from the scalar renderer, at 1x, 2x and 4x and
+  interlaced, with the same emulated GPU timing at each scale, and triangles
+  through the GTE, affine and with PGXP's perspective-correct texturing,
+  sprites with the time they take, and lists of commands of every kind. Needs
+  a built core; runs an ARM build under qemu too.
 - `sh tools/gpu_thread/run.sh` - the GPU thread against the inline
   renderer: VRAM, pictures, GPUREAD and emulated GPU timing with the thread
   off, on and switched mid-run, at 1x, 2x and 4x, with PGXP and the "Off"

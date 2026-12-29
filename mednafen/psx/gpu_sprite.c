@@ -683,7 +683,7 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
 /* DRAWSPRITE_BMGROUP emits the 10 (blend mode * mask test) routines of a
  * texturing, modulation and texture depth: 70 in all. */
 
-/* The lines of a row through the timing tags: what TimingTexel does for
+/* The lines of a row through the timing tags: what TimingLine does for
  * each of its w texels */
 #define DEFINE_TimingColumns(MO_LIT) \
 static void TimingColumns_TM##MO_LIT(PS_GPU *gpu, const sprite_columns *cols, \

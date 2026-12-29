@@ -8,7 +8,8 @@
  * (the same at each vertex, 80h), the four blend modes and opaque, mask set and
  * mask test, and drawing into the texture pages and CLUT rows that later
  * primitives sample, so the texture cache refills from VRAM the frame
- * just changed, with drawing areas that end near a texture page too.
+ * just changed, with drawing areas that end near a texture page too, and
+ * along single rows of a texture, whose cache lines the timing goes through.
  *
  * After FRAMES frames the host hashes native VRAM (the savestate's GPURAM
  * entry) and the last video frame, and compares them with values pinned
@@ -17,7 +18,9 @@
  * the probe counts how long it waited for the GPU each frame: that hash is
  * the same at every resolution, as emulated GPU timing must be.
  *
- * usage: gpu_span_test <core> <1x|2x|4x>
+ * usage: gpu_span_test <core> <1x|2x|4x> [deinterlacer]
+ * With a deinterlacer's name the picture is an interlaced one of 480 lines,
+ * and the list ends with polygons that skip the lines of the field shown.
  * Runs in the current directory: it writes the probe EXE and an all-zero
  * BIOS image there. */
 #include <stdio.h>
@@ -41,6 +44,7 @@
 #define PRIMS       360
 #define PLAIN_PRIMS 240
 #define AREA_PRIMS  400
+#define ROW_PRIMS   500
 
 #ifdef _WIN32
 typedef HMODULE core_handle;
@@ -73,24 +77,36 @@ static int core_sym(core_handle core, const char *name, void *fn, size_t size)
 struct pinned
 {
    const char *res;
+   const char *deinterlacer;
    uint32_t    vram;
    uint32_t    video;
+   uint32_t    ram;
 };
+
+/* Main RAM after FRAMES frames, the same at every internal resolution: the
+ * probe counts its waits for the GPU's DMA into RAM, and emulated GPU timing
+ * does not depend on the resolution. (With the deinterlacer off the lines
+ * the hardware skips are drawn, and their texture cache misses count.) */
+#define PINNED_RAM       0x5c73d533u
+#define PINNED_RAM_WEAVE 0x50b3c598u
+#define PINNED_RAM_OFF   0x24d2e877u
 
 /* From the scalar renderer (an ARMv7 build without NEON), FRAMES frames. */
 static const struct pinned pins[] =
 {
-   { "1x", 0x78667dd5u, 0x4903c59du },
-   { "2x", 0x1529805bu, 0x95ca793du },
-   { "4x", 0x5cb61a90u, 0x470e661du }
+   { "1x", NULL, 0x017fd5fbu, 0xde0df6d5u, PINNED_RAM },
+   { "2x", NULL, 0xa14e7bedu, 0xd3c25a6du, PINNED_RAM },
+   { "4x", NULL, 0x01939ea6u, 0x370eef0du, PINNED_RAM },
+   { "1x", "weave", 0xd6ca722du, 0xb15ce905u, PINNED_RAM_WEAVE },
+   { "2x", "weave", 0x448b53c8u, 0x57088f65u, PINNED_RAM_WEAVE },
+   { "1x", "off",   0xf83b44e1u, 0x0e5b41f5u, PINNED_RAM_OFF },
+   { "2x", "off",   0x5fd2066fu, 0xaead607du, PINNED_RAM_OFF }
 };
 
-/* Main RAM after FRAMES frames, the same at every internal resolution:
- * the probe counts its waits for the GPU's DMA into RAM, and emulated GPU
- * timing does not depend on the resolution. */
-#define PINNED_RAM 0x5e667fb2u
 
 static const char *resolution = "1x";
+/* A 480-line interlaced picture instead: its deinterlacer, or NULL */
+static const char *interlaced;
 static uint32_t    video_hash;
 
 /* --- probe EXE ------------------------------------------------------ */
@@ -157,6 +173,7 @@ static void build_list(void)
 {
    static const unsigned page_x[4] = { 640, 768, 512, 0 };
    uint32_t w[16];
+   uint32_t row;
    unsigned i, n;
 
    list_len = 0;
@@ -401,6 +418,66 @@ static void build_list(void)
    }
    w[0] = 0xE3000000u; node(w, 1);
    w[0] = 0xE4000000u | (511u << 10) | 1023u; node(w, 1);
+
+   /* Triangles along a row or a few of the texture, thin ones too, whose
+    * rows start or end past the vertices' coordinates: from one end of the
+    * page to the other or between, either way, with a texture window or
+    * none, the same halfwords read at one depth after another, and on a
+    * page that goes round the right end of VRAM. Flat ones with no texture,
+    * blended or not, are between them. */
+   row = 0;
+   if (interlaced)
+   {
+      /* not the lines of the field on show */
+      w[0] = 0xE1000000u;
+      node(w, 1);
+   }
+   for (i = 0; i < ROW_PRIMS; i++)
+   {
+      static const uint32_t ends[4] = { 0, 255, 0, 0 };
+      int      x, y, dx, dy;
+      uint32_t page, mode, clut, u0, u1, v0, v1, k;
+      if (!rnd(6))
+      {
+         w[0] = 0xE2000000u;
+         if (rnd(2))
+            w[0] |= rnd(1u << 20);
+         node(w, 1);
+      }
+      x     = (int)rnd(960);
+      y     = (int)rnd(440);
+      dx    = 1 + (int)rnd(rnd(2) ? 6 : 60);
+      dy    = 1 + (int)rnd(40);
+      mode  = rnd(3);
+      page  = ((rnd(2) ? 640u : 960u) >> 6) | (mode << 7);
+      clut  = mode == 1 ? (501u << 6) : (500u << 6);
+      k     = rnd(4);
+      u0    = k < 2 ? ends[k] : rnd(256);
+      k     = rnd(4);
+      u1    = k < 2 ? ends[k] : rnd(256);
+      if (rnd(2))
+      {
+         /* a cache line or two, the same ones at every depth */
+         u0  = 8u >> mode;
+         u1  = u0 + (rnd(24) >> mode);
+      }
+      if (!rnd(3))
+         row = rnd(250);
+      v0    = row;
+      v1    = rnd(3) ? v0 : v0 + rnd(3);
+      w[0]  = 0x24000000u | rcol();
+      w[1]  = xy(x, y);                     w[2] = (clut << 16) | (v0 << 8) | u0;
+      w[3]  = xy(x + dx, y + (int)rnd(8));  w[4] = (page << 16) | (v1 << 8) | u1;
+      w[5]  = xy(x + (int)rnd(12), y + dy); w[6] = (v0 << 8) | (rnd(2) ? u0 : u1);
+      node(w, 7);
+      if (!rnd(4))
+      {
+         w[0] = 0x20000000u | (rnd(2) << 25) | rcol();
+         w[1] = pt(x, y); w[2] = pt(x, y); w[3] = pt(x, y);
+         node(w, 4);
+      }
+   }
+   w[0] = 0xE2000000u; node(w, 1);
    w[0] = 0xE1000400u; node(w, 1);
    w[0] = 0xE6000000u; node(w, 1);
 }
@@ -420,7 +497,7 @@ static size_t emit_li(uint32_t *code, size_t n, uint32_t value)
 
 static int write_probe(void)
 {
-   static const uint32_t gp1[] =
+   uint32_t gp1[] =
    {
       0x00000000u, 0x08000001u, 0x05000000u, 0x06C60260u,
       0x07040010u, 0x03000000u, 0x04000002u
@@ -431,6 +508,8 @@ static int write_probe(void)
    FILE         *f;
 
    build_list();
+   if (interlaced)
+      gp1[1] = 0x08000025u;               /* 480 lines, interlaced */
 
    n = emit(code, n, 0x3C081F80u);                        /* lui t0,0x1F80 */
    n = emit(code, n, 0xAD001074u);                        /* I_MASK = 0 */
@@ -543,6 +622,8 @@ static const char *get_var(const char *key)
       return "disabled";
    if (!strcmp(key, "beetle_psx_internal_resolution"))
       return resolution;
+   if (!strcmp(key, "beetle_psx_deinterlacer") && interlaced)
+      return interlaced;
    return NULL;
 }
 
@@ -629,12 +710,16 @@ int main(int argc, char **argv)
 
    if (argc < 3)
    {
-      fprintf(stderr, "usage: %s <core> <1x|2x|4x>\n", argv[0]);
+      fprintf(stderr, "usage: %s <core> <1x|2x|4x> [deinterlacer]\n", argv[0]);
       return 2;
    }
    resolution = argv[2];
+   if (argc > 3)
+      interlaced = argv[3];
    for (i = 0; i < sizeof(pins) / sizeof(pins[0]); i++)
-      if (!strcmp(pins[i].res, resolution))
+      if (!strcmp(pins[i].res, resolution)
+            && !strcmp(pins[i].deinterlacer ? pins[i].deinterlacer : "",
+               interlaced ? interlaced : ""))
          pin = &pins[i];
    if (!pin || !write_probe())
    {
@@ -714,14 +799,15 @@ int main(int argc, char **argv)
       fprintf(stderr, "[gpu_span] no GPURAM entry in the state\n");
       return 2;
    }
-   if (vram_hash != pin->vram || video_hash != pin->video || ram_hash != PINNED_RAM)
+   if (vram_hash != pin->vram || video_hash != pin->video || ram_hash != pin->ram)
       fail = 1;
-   fprintf(stderr, "[gpu_span] %s vram %08lx (want %08lx) video %08lx (want %08lx) ram %08lx waits %lu %s\n",
-         resolution, (unsigned long)vram_hash, (unsigned long)pin->vram,
+   fprintf(stderr, "[gpu_span] %s%s%s vram %08lx (want %08lx) video %08lx (want %08lx) ram %08lx waits %lu %s\n",
+         resolution, interlaced ? " " : "", interlaced ? interlaced : "",
+         (unsigned long)vram_hash, (unsigned long)pin->vram,
          (unsigned long)video_hash, (unsigned long)pin->video,
          (unsigned long)ram_hash, (unsigned long)waits, fail ? "FAIL" : "OK");
-   if (ram_hash != PINNED_RAM)
+   if (ram_hash != pin->ram)
       fprintf(stderr, "[gpu_span] %s: RAM %08lx, want %08lx: GPU timing differs from 1x\n",
-            resolution, (unsigned long)ram_hash, (unsigned long)PINNED_RAM);
+            resolution, (unsigned long)ram_hash, (unsigned long)pin->ram);
    return fail;
 }

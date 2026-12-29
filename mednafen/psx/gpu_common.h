@@ -722,21 +722,11 @@ DEFINE_TimingLine(TM2, 2)
      + (((((uint32_t)(u_arg) & (g)->SUCV.TWX_AND) + (g)->SUCV.TWX_ADD) \
           >> (2 - (TM_VAL))) & 1023)) & ~0x3U)
 
-#define DEFINE_TimingTexel(SUFFIX, TM_VAL) \
-static INLINE void TimingTexel_##SUFFIX(PS_GPU *g, int32_t u_arg, int32_t v_arg) \
-{ \
-   TimingLine_##SUFFIX(g, TIMING_GRO_LINE(g, u_arg, v_arg, TM_VAL)); \
-}
-
-DEFINE_TimingTexel(TM0, 0)
-DEFINE_TimingTexel(TM1, 1)
-DEFINE_TimingTexel(TM2, 2)
-
 /* The texture cache's timing along a run of w texels whose coordinates
  * step linearly in 8.24 fixed point: texel k is at ((u + k * du) >> 24,
  * (v + k * dv) >> 24), as an affine polygon span or a sprite row steps.
  * The cache lines are worked out eight at a time and the tags checked
- * where the line changes, which is what TimingTexel per texel does. */
+ * where the line changes, which is what TimingLine per texel does. */
 #if defined(__SSE2__)
 #define TIMING_SPAN_LINES(g, u, v, du, dv, TM_VAL, lines) \
    do { \
@@ -852,7 +842,14 @@ DEFINE_TimingTexel(TM2, 2)
  * misses are counted and charged once at the end of the span.  A span
  * stepping half a texel down or half a cache line across per pixel changes
  * line on most texels, so it checks every changed lane without branching;
- * other spans visit the changed lanes only. */
+ * other spans visit the changed lanes only.
+ *
+ * A span that stays on one row of the texture, and goes round neither it nor
+ * a texture window, needs no texels at all: it goes through the cache lines
+ * from its first texel's to its last one's in order, and through every one
+ * of them when it steps less than a line per pixel. (The line of the texel
+ * before, if that is the first, still has its tag: the tags go when what
+ * they are indexed by changes.) */
 #define DEFINE_TimingSpan(SUFFIX, TM_VAL) \
 static INLINE void TimingSpan_##SUFFIX(PS_GPU *g, uint32_t u, uint32_t v, \
       uint32_t du, uint32_t dv, int32_t w) \
@@ -863,6 +860,34 @@ static INLINE void TimingSpan_##SUFFIX(PS_GPU *g, uint32_t u, uint32_t v, \
    const uint32_t adu = ((int32_t)du < 0) ? 0u - du : du; \
    const uint32_t adv = ((int32_t)dv < 0) ? 0u - dv : dv; \
    const int dense = adv >= (1u << 23) || adu >= (1u << (27 - (TM_VAL))); \
+   const int64_t ue = (int64_t)u + (int64_t)(int32_t)du * (w - 1); \
+   const int64_t ve = (int64_t)v + (int64_t)(int32_t)dv * (w - 1); \
+   if (     w > 0 && (ve >> 24) == (int64_t)(v >> 24) && !(ue >> 32) \
+         && adu < (1u << (28 - (TM_VAL))) && (g->SUCV.TWX_AND & 0xFF) == 0xFF) \
+   { \
+      const uint32_t first = TIMING_GRO_LINE(g, u >> 24, v >> 24, TM_VAL); \
+      const uint32_t row   = first & ~1023u; \
+      const uint32_t step  = ((int32_t)du < 0) ? 0u - 4u : 4u; \
+      const int32_t  from  = (int32_t)(u >> (28 - (TM_VAL))); \
+      const int32_t  to    = (int32_t)(ue >> (28 - (TM_VAL))); \
+      int32_t  n    = (to < from) ? from - to : to - from; \
+      uint32_t line = first; \
+      for (;;) \
+      { \
+         const uint32_t idx = TIMING_LINE_IDX(line, TM_VAL); \
+         if (g->TexCacheTimingTag[idx] != line) \
+         { \
+            misses++; \
+            g->TexCacheTimingTag[idx] = line; \
+         } \
+         if (!n--) \
+            break; \
+         line = row | ((line + step) & 1023u); \
+      } \
+      g->last_timing_line  = line; \
+      g->DrawTimeAvail    -= misses * 4; \
+      return; \
+   } \
    while (w > 0) \
    { \
       uint32_t mask; \

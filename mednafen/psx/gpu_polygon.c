@@ -1788,14 +1788,9 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
 #undef PCT_UV_SIMD
 #endif
 
-/* Upscale as a span or triangle instance sees it: the timing walk
- * (COST_LIT) runs at native resolution. */
-#define POLY_SCALE(gpu, COST_LIT) ((COST_LIT) ? 1 : (int32_t)(gpu)->upscale_factor)
-
 /* Texture coordinates of the span's current pixel, perspective-correct or
- * affine, shared by the drawing loop and the timing walk so the two read
- * the same texels. Uses the DrawSpan locals ig, idl, pct, w and the pct
- * block state. */
+ * affine, shared by the drawing loops. Uses the DrawSpan locals ig, idl,
+ * pct, w and the pct block state. */
 #define DRAWSPAN_TEX_UV() \
          if (pct) \
          { \
@@ -1852,11 +1847,11 @@ typedef struct
 
 GPU_SPAN_INLINE void gpu_tri_start(const PS_GPU *gpu, gpu_tri *tri,
       const i_deltas *idl, const bool pct, const int32_t scale, const int textured,
-      const int MO_LIT, const int TRACK, const int COST)
+      const int MO_LIT, const int TRACK)
 {
    tri->clipx0 = gpu->ClipX0 * scale;
    tri->clipx1 = gpu->ClipX1 * scale;
-   if (textured && !COST)
+   if (textured)
    {
       const int32_t top = (int32_t)gpu->SUCV.TWY_ADD;
       tri->may_read_itself = gpu->ClipY1 > 511
@@ -1936,7 +1931,7 @@ static NO_INLINE void DrawSpanHeld(PS_GPU *gpu, uint16_t *row,
          GPU_HELD_PLOT(PlotPixel, bm, me, (gpu, row + i, held.pix[i]));
 }
 
-#define DEFINE_DrawSpanX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, COST_LIT, TRACK_LIT) \
+#define DEFINE_DrawSpanX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, TRACK_LIT) \
 static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsigned native_y, const int32_t x_start, const int32_t x_bound, const i_group *at_row, const i_deltas *idl, gpu_tri *tri, const bool pct) \
 { \
    i_group ig; \
@@ -1947,7 +1942,7 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsi
    int32_t x; \
    uint16_t *row; \
    unsigned dither_y; \
-   const int32_t scale = POLY_SCALE(gpu, COST_LIT); \
+   const int32_t scale = (int32_t)gpu->upscale_factor; \
    /* pct UV precompute scratch.  Only used on the textured perspective- \
     * correct path; PCT_UV_BLOCK pixels are SIMD-computed at a time and the \
     * plot loop reads them back.  pct_idx counts down the pixels remaining \
@@ -1993,10 +1988,9 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsi
       ig.pct_u_over_w += idl->d_u_over_w_dx * (float)x_ig_adjust + idl->d_u_over_w_dy * (float)y; \
       ig.pct_v_over_w += idl->d_v_over_w_dx * (float)x_ig_adjust + idl->d_v_over_w_dy * (float)y; \
    } \
-   /* Charge only native rows admitted by the PS1 field rules. The \
-    * native timing walk charges upscaled draws even when both fields \
-    * are drawn for display.  (Either is at a scale of 1.) */ \
-   if (((COST_LIT) || GPU_RASTER_CHARGES(gpu)) \
+   /* Charge only native rows admitted by the PS1 field rules (at a \
+    * scale of 1: gpu_tri_time charges for an upscaled triangle) */ \
+   if (GPU_RASTER_CHARGES(gpu) \
          && wrapped_y == (int32_t)native_y * scale \
          && !DfeWouldSkip(gpu, native_y)) { \
       if ((GOURAUD_LIT) || (TEXTURED_LIT)) \
@@ -2005,24 +1999,6 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsi
          gpu->DrawTimeAvail -= w + ((w + 1) >> 1); \
       else \
          gpu->DrawTimeAvail -= w; \
-   } \
-   /* The native timing walk: span charges above, then the texture \
-    * cache's timing tags for every textured pixel, nothing drawn. */ \
-   if (COST_LIT) \
-   { \
-      if (TEXTURED_LIT && !pct) \
-         TimingSpan_TM##MO_LIT(gpu, ig.u, ig.v, idl->du_dx, idl->dv_dx, w); \
-      else if (TEXTURED_LIT) \
-      { \
-         do \
-         { \
-            int32_t tex_u, tex_v; \
-            DRAWSPAN_TEX_UV(); \
-            TimingTexel_TM##MO_LIT(gpu, tex_u, tex_v); \
-            AddIDeltas_DX_g##GOURAUD_LIT##_t##TEXTURED_LIT(&ig, idl, 1); \
-         } while (--w > 0); \
-      } \
-      return; \
    } \
    if (wrapped_y >= 512 * scale) \
       wrapped_y -= 512 * scale; \
@@ -2145,11 +2121,11 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsi
 /* With the band lanes built, each with the variant they draw with (_tk) */
 #ifdef GPU_HAVE_THREAD
 #define DEFINE_DrawSpan(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
-   DEFINE_DrawSpanX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0, 0) \
-   DEFINE_DrawSpanX(SUFFIX##_tk, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0, 1)
+   DEFINE_DrawSpanX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0) \
+   DEFINE_DrawSpanX(SUFFIX##_tk, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 1)
 #else
 #define DEFINE_DrawSpan(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
-   DEFINE_DrawSpanX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0, 0)
+   DEFINE_DrawSpanX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0)
 #endif
 
 /* DRAWSPAN_T0_BMGROUP and DRAWSPAN_T1_BMGROUP emit the 10
@@ -2198,18 +2174,104 @@ DRAWSPAN_T1_BMGROUP(1, 1, 0)
 DRAWSPAN_T1_BMGROUP(1, 1, 1)
 DRAWSPAN_T1_BMGROUP(1, 1, 2)
 
-/* The native timing walk's spans: one per combination that changes what
- * DrawTimeAvail is charged (textured or not, texture mode, Gouraud, and
- * for flat untextured spans whether blending or the mask test applies). */
-DEFINE_DrawSpanX(cost_t0_g0_o,   0, 0, -1, BMopaque, 0, 0, 0, 1, 0)
-DEFINE_DrawSpanX(cost_t0_g0_b,   0, 0,  0, BMavg,    0, 0, 0, 1, 0)
-DEFINE_DrawSpanX(cost_t0_g1,     1, 0, -1, BMopaque, 0, 0, 0, 1, 0)
-DEFINE_DrawSpanX(cost_t1_g0_mo0, 0, 1, -1, BMopaque, 0, 0, 0, 1, 0)
-DEFINE_DrawSpanX(cost_t1_g0_mo1, 0, 1, -1, BMopaque, 0, 1, 0, 1, 0)
-DEFINE_DrawSpanX(cost_t1_g0_mo2, 0, 1, -1, BMopaque, 0, 2, 0, 1, 0)
-DEFINE_DrawSpanX(cost_t1_g1_mo0, 1, 1, -1, BMopaque, 0, 0, 0, 1, 0)
-DEFINE_DrawSpanX(cost_t1_g1_mo1, 1, 1, -1, BMopaque, 0, 1, 0, 1, 0)
-DEFINE_DrawSpanX(cost_t1_g1_mo2, 1, 1, -1, BMopaque, 0, 2, 0, 1, 0)
+/* One of a triangle's two halves, from a vertex's row up or down to
+ * another's: the left and right edges, and what they step by per row */
+typedef struct
+{
+   uint64_t x_coord[2];
+   uint64_t x_step[2];
+   int32_t  y_coord;
+   int32_t  y_bound;
+   bool     dec_mode;
+} gpu_tripart;
+
+/* Calculates the "core" vertex based on the unsorted input vertices, and
+ * sorts the vertices by Y. */
+GPU_SPAN_INLINE unsigned gpu_tri_sort(tri_vertex *vertices)
+{
+   unsigned cvtemp = 0;
+   if (vertices[1].x <= vertices[0].x)
+   {
+      if (vertices[2].x <= vertices[1].x)
+         cvtemp = (1 << 2);
+      else
+         cvtemp = (1 << 1);
+   }
+   else if (vertices[2].x < vertices[0].x)
+      cvtemp = (1 << 2);
+   else
+      cvtemp = (1 << 0);
+   if (vertices[2].y < vertices[1].y)
+   {
+      vertex_swap(tri_vertex, vertices[2], vertices[1]);
+      cvtemp = ((cvtemp >> 1) & 0x2) | ((cvtemp << 1) & 0x4) | (cvtemp & 0x1);
+   }
+   if (vertices[1].y < vertices[0].y)
+   {
+      vertex_swap(tri_vertex, vertices[1], vertices[0]);
+      cvtemp = ((cvtemp >> 1) & 0x1) | ((cvtemp << 1) & 0x2) | (cvtemp & 0x4);
+   }
+   if (vertices[2].y < vertices[1].y)
+   {
+      vertex_swap(tri_vertex, vertices[2], vertices[1]);
+      cvtemp = ((cvtemp >> 1) & 0x2) | ((cvtemp << 1) & 0x4) | (cvtemp & 0x1);
+   }
+   return cvtemp >> 1;
+}
+
+/* The two halves of a sorted triangle that has a height, in the order the
+ * hardware draws them */
+GPU_SPAN_INLINE void gpu_tri_edges(gpu_tripart *tripart,
+      const tri_vertex *vertices, const unsigned core_vertex)
+{
+   int64_t  base_coord;
+   int64_t  base_step;
+   int64_t  bound_coord_us;
+   int64_t  bound_coord_ls;
+   bool     right_facing;
+   unsigned vo = 0;
+   unsigned vp = 0;
+   base_coord = MakePolyXFP(vertices[0].x);
+   base_step  = MakePolyXFPStep((vertices[2].x - vertices[0].x), (vertices[2].y - vertices[0].y));
+   if (vertices[1].y == vertices[0].y)
+   {
+      bound_coord_us = 0;
+      right_facing = (bool)(vertices[1].x > vertices[0].x);
+   }
+   else
+   {
+      bound_coord_us = MakePolyXFPStep((vertices[1].x - vertices[0].x), (vertices[1].y - vertices[0].y));
+      right_facing = (bool)(bound_coord_us > base_step);
+   }
+   if (vertices[2].y == vertices[1].y)
+      bound_coord_ls = 0;
+   else
+      bound_coord_ls = MakePolyXFPStep((vertices[2].x - vertices[1].x), (vertices[2].y - vertices[1].y));
+   if (core_vertex)
+      vo = 1;
+   if (core_vertex == 2)
+      vp = 3;
+   {
+      gpu_tripart *tp = &tripart[vo];
+      tp->y_coord = vertices[0 ^ vo].y;
+      tp->y_bound = vertices[1 ^ vo].y;
+      tp->x_coord[right_facing] = MakePolyXFP(vertices[0 ^ vo].x);
+      tp->x_step[right_facing] = bound_coord_us;
+      tp->x_coord[!right_facing] = base_coord + ((vertices[vo].y - vertices[0].y) * base_step);
+      tp->x_step[!right_facing] = base_step;
+      tp->dec_mode = vo;
+   }
+   {
+      gpu_tripart *tp = &tripart[vo ^ 1];
+      tp->y_coord = vertices[1 ^ vp].y;
+      tp->y_bound = vertices[2 ^ vp].y;
+      tp->x_coord[right_facing] = MakePolyXFP(vertices[1 ^ vp].x);
+      tp->x_step[right_facing] = bound_coord_ls;
+      tp->x_coord[!right_facing] = base_coord + ((vertices[1 ^ vp].y - vertices[0].y) * base_step);
+      tp->x_step[!right_facing] = base_step;
+      tp->dec_mode = vp;
+   }
+}
 
 /*
  * DrawTriangle - rasterise one triangle.
@@ -2225,68 +2287,24 @@ DEFINE_DrawSpanX(cost_t1_g1_mo2, 1, 1, -1, BMopaque, 0, 2, 0, 1, 0)
  * where the rasterisation order of the three triangle vertices
  * is observable in some games' rendering.
  */
-#define DEFINE_DrawTriangleX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, COST_LIT, TRACK_LIT) \
-GPU_TRI_STORAGE_##COST_LIT void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, const bool pct) \
+#define DEFINE_DrawTriangleX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, TRACK_LIT) \
+GPU_DRAW_LOCAL NO_INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *vertices, const bool pct) \
 { \
    i_deltas idl; \
    gpu_tri  tri; \
    unsigned core_vertex; \
-   const int32_t scale = POLY_SCALE(gpu, COST_LIT); \
+   const int32_t scale = (int32_t)gpu->upscale_factor; \
    int32_t clipy0 = gpu->ClipY0 * scale; \
    int32_t clipy1 = gpu->ClipY1 * scale; \
-   int64_t base_coord; \
-   int64_t base_step; \
-   int64_t bound_coord_us; \
-   int64_t bound_coord_ls; \
-   bool right_facing; \
    bool pct_local = pct; \
    i_group ig; \
-   unsigned vo = 0; \
-   unsigned vp = 0; \
    unsigned i; \
-   struct tripart \
-   { \
-      uint64_t x_coord[2]; \
-      uint64_t x_step[2]; \
-      int32_t y_coord; \
-      int32_t y_bound; \
-      bool dec_mode; \
-   } tripart[2]; \
-   /* Calculate the "core" vertex based on the unsorted input vertices, and sort vertices by Y. */ \
-   { \
-      unsigned cvtemp = 0; \
-      if (vertices[1].x <= vertices[0].x) \
-      { \
-         if (vertices[2].x <= vertices[1].x) \
-            cvtemp = (1 << 2); \
-         else \
-            cvtemp = (1 << 1); \
-      } \
-      else if (vertices[2].x < vertices[0].x) \
-         cvtemp = (1 << 2); \
-      else \
-         cvtemp = (1 << 0); \
-      if (vertices[2].y < vertices[1].y) \
-      { \
-         vertex_swap(tri_vertex, vertices[2], vertices[1]); \
-         cvtemp = ((cvtemp >> 1) & 0x2) | ((cvtemp << 1) & 0x4) | (cvtemp & 0x1); \
-      } \
-      if (vertices[1].y < vertices[0].y) \
-      { \
-         vertex_swap(tri_vertex, vertices[1], vertices[0]); \
-         cvtemp = ((cvtemp >> 1) & 0x1) | ((cvtemp << 1) & 0x2) | (cvtemp & 0x4); \
-      } \
-      if (vertices[2].y < vertices[1].y) \
-      { \
-         vertex_swap(tri_vertex, vertices[2], vertices[1]); \
-         cvtemp = ((cvtemp >> 1) & 0x2) | ((cvtemp << 1) & 0x4) | (cvtemp & 0x1); \
-      } \
-      core_vertex = cvtemp >> 1; \
-   } \
+   gpu_tripart tripart[2]; \
+   core_vertex = gpu_tri_sort(vertices); \
    /* 0-height, abort out. */ \
    if (vertices[0].y == vertices[2].y) \
       return; \
-   if (!CalcIDeltas_g##GOURAUD_LIT##_t##TEXTURED_LIT(&idl, &vertices[0], &vertices[1], &vertices[2], POLY_SCALE(gpu, COST_LIT))) \
+   if (!CalcIDeltas_g##GOURAUD_LIT##_t##TEXTURED_LIT(&idl, &vertices[0], &vertices[1], &vertices[2], (int32_t)gpu->upscale_factor)) \
       return; \
    /* Perspective-correct UV deltas - only when the caller said this \
     * primitive is eligible (textured + PGXP-on + texture-correction \
@@ -2302,11 +2320,11 @@ GPU_TRI_STORAGE_##COST_LIT void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *v
    /* [0] should be top vertex, [2] should be bottom vertex, [1] should be off to the side vertex. */ \
    if (TEXTURED_LIT) \
    { \
-      ig.u = gpu_uv_seed(vertices[core_vertex].u, POLY_SCALE(gpu, COST_LIT), \
+      ig.u = gpu_uv_seed(vertices[core_vertex].u, (int32_t)gpu->upscale_factor, \
             gpu->may_be_2d, gpu->off_u != 0); \
-      ig.v = gpu_uv_seed(vertices[core_vertex].v, POLY_SCALE(gpu, COST_LIT), \
+      ig.v = gpu_uv_seed(vertices[core_vertex].v, (int32_t)gpu->upscale_factor, \
             gpu->may_be_2d, gpu->off_v != 0); \
-      idl.pct_bias = gpu_uv_pct_bias(POLY_SCALE(gpu, COST_LIT), gpu->may_be_2d); \
+      idl.pct_bias = gpu_uv_pct_bias((int32_t)gpu->upscale_factor, gpu->may_be_2d); \
       if (pct_local) \
       { \
          /* Seed the perspective interpolants at the core vertex (origin \
@@ -2341,50 +2359,11 @@ GPU_TRI_STORAGE_##COST_LIT void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *v
    AddIDeltas_DX_g##GOURAUD_LIT##_t##TEXTURED_LIT(&ig, &idl, -vertices[core_vertex].x); \
    AddIDeltas_DY_g##GOURAUD_LIT##_t##TEXTURED_LIT(&ig, &idl, -vertices[core_vertex].y); \
    GPU_ROWS_START(&idl, (GOURAUD_LIT), (TEXTURED_LIT)); \
-   if (((TEXTURED_LIT) || (GOURAUD_LIT)) && !(COST_LIT)) \
+   if (((TEXTURED_LIT) || (GOURAUD_LIT)) ) \
       GPU_SPAN_STEPS(&idl, (GOURAUD_LIT), (TEXTURED_LIT)); \
    gpu_tri_start(gpu, &tri, &idl, pct_local, scale, (TEXTURED_LIT), (MO_LIT), \
-         (TRACK_LIT), (COST_LIT)); \
-   base_coord = MakePolyXFP(vertices[0].x); \
-   base_step  = MakePolyXFPStep((vertices[2].x - vertices[0].x), (vertices[2].y - vertices[0].y)); \
-   if (vertices[1].y == vertices[0].y) \
-   { \
-      bound_coord_us = 0; \
-      right_facing = (bool)(vertices[1].x > vertices[0].x); \
-   } \
-   else \
-   { \
-      bound_coord_us = MakePolyXFPStep((vertices[1].x - vertices[0].x), (vertices[1].y - vertices[0].y)); \
-      right_facing = (bool)(bound_coord_us > base_step); \
-   } \
-   if (vertices[2].y == vertices[1].y) \
-      bound_coord_ls = 0; \
-   else \
-      bound_coord_ls = MakePolyXFPStep((vertices[2].x - vertices[1].x), (vertices[2].y - vertices[1].y)); \
-   if (core_vertex) \
-      vo = 1; \
-   if (core_vertex == 2) \
-      vp = 3; \
-   { \
-      struct tripart* tp = &tripart[vo]; \
-      tp->y_coord = vertices[0 ^ vo].y; \
-      tp->y_bound = vertices[1 ^ vo].y; \
-      tp->x_coord[right_facing] = MakePolyXFP(vertices[0 ^ vo].x); \
-      tp->x_step[right_facing] = bound_coord_us; \
-      tp->x_coord[!right_facing] = base_coord + ((vertices[vo].y - vertices[0].y) * base_step); \
-      tp->x_step[!right_facing] = base_step; \
-      tp->dec_mode = vo; \
-   } \
-   { \
-      struct tripart* tp = &tripart[vo ^ 1]; \
-      tp->y_coord = vertices[1 ^ vp].y; \
-      tp->y_bound = vertices[2 ^ vp].y; \
-      tp->x_coord[right_facing] = MakePolyXFP(vertices[1 ^ vp].x); \
-      tp->x_step[right_facing] = bound_coord_ls; \
-      tp->x_coord[!right_facing] = base_coord + ((vertices[1 ^ vp].y - vertices[0].y) * base_step); \
-      tp->x_step[!right_facing] = base_step; \
-      tp->dec_mode = vp; \
-   } \
+         (TRACK_LIT)); \
+   gpu_tri_edges(tripart, vertices, core_vertex); \
    for (i = 0; i < 2; i++) \
    { \
       int32_t yi = tripart[i].y_coord; \
@@ -2413,11 +2392,11 @@ GPU_TRI_STORAGE_##COST_LIT void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *v
                break; \
             if (y > clipy1) \
             { \
-               if ((COST_LIT) || GPU_RASTER_CHARGES(gpu)) \
+               if (GPU_RASTER_CHARGES(gpu)) \
                   gpu->DrawTimeAvail -= 2; \
                continue; \
             } \
-            native_y = (COST_LIT) ? (unsigned)y : gpu_span_native_coord(gpu, (unsigned)y); \
+            native_y = gpu_span_native_coord(gpu, (unsigned)y); \
             if ((TRACK_LIT) && !gpu_band_row(gpu, yi == y ? (int32_t)native_y : gpu_unscale_coord(yi, scale))) \
                continue; \
             DrawSpan_##SUFFIX(gpu, yi, y, native_y, GetPolyXFP_Int(lc), GetPolyXFP_Int(rc), &at_row, &idl, &tri, pct_local); \
@@ -2433,11 +2412,11 @@ GPU_TRI_STORAGE_##COST_LIT void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *v
                break; \
             if (y < clipy0) \
             { \
-               if ((COST_LIT) || GPU_RASTER_CHARGES(gpu)) \
+               if (GPU_RASTER_CHARGES(gpu)) \
                   gpu->DrawTimeAvail -= 2; \
                goto skipit_##SUFFIX; \
             } \
-            native_y = (COST_LIT) ? (unsigned)y : gpu_span_native_coord(gpu, (unsigned)y); \
+            native_y = gpu_span_native_coord(gpu, (unsigned)y); \
             if ((TRACK_LIT) && !gpu_band_row(gpu, yi == y ? (int32_t)native_y : gpu_unscale_coord(yi, scale))) \
                goto skipit_##SUFFIX; \
             DrawSpan_##SUFFIX(gpu, yi, y, native_y, GetPolyXFP_Int(lc), GetPolyXFP_Int(rc), &at_row, &idl, &tri, pct_local); \
@@ -2452,18 +2431,15 @@ GPU_TRI_STORAGE_##COST_LIT void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *v
 }
 
 /* A drawing mode's triangle is one of the drawing routines (gpu_raster.h:
- * compiled in its gpu_draw_<n>.c, declared in gpu.c); the timing walk's
- * (COST_LIT) are gpu.c's own */
-#define GPU_TRI_STORAGE_0 GPU_DRAW_LOCAL NO_INLINE
-#define GPU_TRI_STORAGE_1 static NO_INLINE
+ * compiled in its gpu_draw_<n>.c, declared in gpu.c) */
 #ifdef GPU_DRAW_PART
 #ifdef GPU_HAVE_THREAD
 #define DEFINE_DrawTriangle(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
-   DEFINE_DrawTriangleX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0, 0) \
-   DEFINE_DrawTriangleX(SUFFIX##_tk, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0, 1)
+   DEFINE_DrawTriangleX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0) \
+   DEFINE_DrawTriangleX(SUFFIX##_tk, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 1)
 #else
 #define DEFINE_DrawTriangle(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT) \
-   DEFINE_DrawTriangleX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0, 0)
+   DEFINE_DrawTriangleX(SUFFIX, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, BM_TAG, TM_LIT, MO_LIT, ME_LIT, 0)
 #endif
 #else
 #ifdef GPU_HAVE_THREAD
@@ -2517,47 +2493,164 @@ GPU_DRAW_SLICE_3(DRAWTRI_T1_BMGROUP(1, 1, 1))
 GPU_DRAW_SLICE_3(DRAWTRI_T1_BMGROUP(1, 1, 2))
 
 #ifndef GPU_DRAW_PART
-DEFINE_DrawTriangleX(cost_t0_g0_o,   0, 0, -1, BMopaque, 0, 0, 0, 1, 0)
-DEFINE_DrawTriangleX(cost_t0_g0_b,   0, 0,  0, BMavg,    0, 0, 0, 1, 0)
-DEFINE_DrawTriangleX(cost_t0_g1,     1, 0, -1, BMopaque, 0, 0, 0, 1, 0)
-DEFINE_DrawTriangleX(cost_t1_g0_mo0, 0, 1, -1, BMopaque, 0, 0, 0, 1, 0)
-DEFINE_DrawTriangleX(cost_t1_g0_mo1, 0, 1, -1, BMopaque, 0, 1, 0, 1, 0)
-DEFINE_DrawTriangleX(cost_t1_g0_mo2, 0, 1, -1, BMopaque, 0, 2, 0, 1, 0)
-DEFINE_DrawTriangleX(cost_t1_g1_mo0, 1, 1, -1, BMopaque, 0, 0, 0, 1, 0)
-DEFINE_DrawTriangleX(cost_t1_g1_mo1, 1, 1, -1, BMopaque, 0, 1, 0, 1, 0)
-DEFINE_DrawTriangleX(cost_t1_g1_mo2, 1, 1, -1, BMopaque, 0, 2, 0, 1, 0)
 
-/* Emulated GPU timing at an upscale: the triangle walked at native
- * resolution through the cost instance matching the primitive, on a copy
- * of its vertices scaled back down, so DrawTimeAvail is charged what the
- * same primitive costs at 1x. */
-#define POLY_TIMING_WALK(gpu, vertices, pct, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, MO_LIT, ME_LIT) \
+/* What the hardware's time for a row of a triangle depends on: its texture's
+ * depth, or without a texture whether it is shaded, only blended or tested
+ * against the mask bit, or none of those */
+#define TRI_TIME_TM0     0
+#define TRI_TIME_TM1     1
+#define TRI_TIME_TM2     2
+#define TRI_TIME_SHADED  3
+#define TRI_TIME_BLENDED 4
+#define TRI_TIME_PLAIN   5
+
+GPU_SPAN_INLINE void gpu_tri_time_row(PS_GPU *gpu, const int32_t x_start,
+      const int32_t x_bound, uint32_t u, uint32_t v, const i_deltas *idl,
+      const bool charged, const int kind)
+{
+   int32_t w = x_bound - x_start;
+   int32_t x = gpu_wrap_draw_coord(x_start, 1);
+   int32_t skipped = 0;
+
+   if (x < gpu->ClipX0)
+   {
+      skipped = gpu->ClipX0 - x;
+      x      += skipped;
+      w      -= skipped;
+   }
+   if (x + w > gpu->ClipX1 + 1)
+      w = gpu->ClipX1 + 1 - x;
+   if (w <= 0)
+      return;
+   if (charged)
+      gpu->DrawTimeAvail -= (kind == TRI_TIME_PLAIN) ? w
+         : (kind == TRI_TIME_BLENDED) ? w + ((w + 1) >> 1) : w * 2;
+   if (kind <= TRI_TIME_TM2)
+   {
+      u += idl->du_dx * (uint32_t)(x_start + skipped);
+      v += idl->dv_dx * (uint32_t)(x_start + skipped);
+      if (kind == TRI_TIME_TM0)
+         TimingSpan_TM0(gpu, u, v, idl->du_dx, idl->dv_dx, w);
+      else if (kind == TRI_TIME_TM1)
+         TimingSpan_TM1(gpu, u, v, idl->du_dx, idl->dv_dx, w);
+      else
+         TimingSpan_TM2(gpu, u, v, idl->du_dx, idl->dv_dx, w);
+   }
+}
+
+/* The time the hardware takes for a triangle, and what it leaves in the
+ * texture cache, with nothing drawn: what DrawTriangle charges at 1x. For
+ * triangles that are drawn upscaled, by another thread or by a hardware
+ * renderer. */
+GPU_SPAN_INLINE void gpu_tri_time(PS_GPU *gpu, const tri_vertex *drawn, const int kind)
+{
+   const uint32_t scale  = gpu->upscale_factor;
+   /* In an interlaced picture each row is asked about */
+   const bool interlaced = (gpu->DisplayMode & 0x24) == 0x24;
+   tri_vertex  vertices[3];
+   gpu_tripart tripart[2];
+   i_deltas    idl;
+   uint32_t    u = 0, v = 0;
+   unsigned    core_vertex, i;
+
+   for (i = 0; i < 3; i++)
+   {
+      vertices[i].x = (scale == 1) ? drawn[i].x : gpu_unscale_coord(drawn[i].x, scale);
+      vertices[i].y = (scale == 1) ? drawn[i].y : gpu_unscale_coord(drawn[i].y, scale);
+      vertices[i].u = drawn[i].u;
+      vertices[i].v = drawn[i].v;
+   }
+   core_vertex = gpu_tri_sort(vertices);
+   if (vertices[0].y == vertices[2].y)
+      return;
+   if (kind <= TRI_TIME_TM2)
+   {
+      const tri_vertex *core = &vertices[core_vertex];
+      if (!CalcIDeltas_g0_t1(&idl, &vertices[0], &vertices[1], &vertices[2], 1))
+         return;
+      u = gpu_uv_seed(core->u, 1, gpu->may_be_2d, gpu->off_u != 0)
+         - idl.du_dx * (uint32_t)core->x - idl.du_dy * (uint32_t)core->y;
+      v = gpu_uv_seed(core->v, 1, gpu->may_be_2d, gpu->off_v != 0)
+         - idl.dv_dx * (uint32_t)core->x - idl.dv_dy * (uint32_t)core->y;
+   }
+   else if (!CalcIDeltas_g0_t0(&idl, &vertices[0], &vertices[1], &vertices[2], 1))
+      return;
+   gpu_tri_edges(tripart, vertices, core_vertex);
+
+   for (i = 0; i < 2; i++)
+   {
+      const gpu_tripart *tp = &tripart[i];
+      const bool     up   = tp->dec_mode;
+      const uint64_t ls   = up ? 0u - tp->x_step[0] : tp->x_step[0];
+      const uint64_t rs   = up ? 0u - tp->x_step[1] : tp->x_step[1];
+      uint64_t lc   = tp->x_coord[0];
+      uint64_t rc   = tp->x_coord[1];
+      int32_t  yi   = tp->y_coord;
+      int32_t  rows = up ? yi - tp->y_bound : tp->y_bound - yi;
+
+      /* Upwards, the row of the vertex itself is not one */
+      if (up)
+      {
+         yi--;
+         lc += ls;
+         rc += rs;
+      }
+      for (; rows > 0; rows--, yi += up ? -1 : 1, lc += ls, rc += rs)
+      {
+         const int32_t y = gpu_wrap_draw_coord(yi, 1);
+         uint32_t row_u = 0, row_v = 0;
+
+         /* Rows before the drawing area take time; the first one past it
+          * is the end */
+         if (up ? y < gpu->ClipY0 : y > gpu->ClipY1)
+            break;
+         if (up ? y > gpu->ClipY1 : y < gpu->ClipY0)
+         {
+            gpu->DrawTimeAvail -= 2;
+            continue;
+         }
+         if (interlaced && LineSkipTest(gpu, (unsigned)y))
+            continue;
+         if (kind <= TRI_TIME_TM2)
+         {
+            row_u = u + idl.du_dy * (uint32_t)yi;
+            row_v = v + idl.dv_dy * (uint32_t)yi;
+         }
+         gpu_tri_time_row(gpu, GetPolyXFP_Int(lc), GetPolyXFP_Int(rc),
+               row_u, row_v, &idl,
+               !interlaced || !DfeWouldSkip(gpu, (unsigned)y), kind);
+      }
+   }
+}
+
+#define DEFINE_gpu_tri_time(KIND) \
+static NO_INLINE void gpu_tri_time_##KIND(PS_GPU *gpu, const tri_vertex *drawn) \
+{ \
+   gpu_tri_time(gpu, drawn, TRI_TIME_##KIND); \
+}
+
+DEFINE_gpu_tri_time(TM0)
+DEFINE_gpu_tri_time(TM1)
+DEFINE_gpu_tri_time(TM2)
+DEFINE_gpu_tri_time(SHADED)
+DEFINE_gpu_tri_time(BLENDED)
+DEFINE_gpu_tri_time(PLAIN)
+
+#define POLY_TIMING_WALK(gpu, vertices, GOURAUD_LIT, TEXTURED_LIT, BM_VAL, MO_LIT, ME_LIT) \
    do \
    { \
-      tri_vertex     nv[3]; \
-      unsigned       k; \
-      const unsigned scale = (gpu)->upscale_factor; \
-      const float    inv = 1.0f / (float)scale; \
-      memcpy(nv, (vertices), sizeof(nv)); \
-      for (k = 0; k < 3; k++) \
-      { \
-         nv[k].x = gpu_unscale_coord(nv[k].x, scale); \
-         nv[k].y = gpu_unscale_coord(nv[k].y, scale); \
-         nv[k].precise[0] *= inv; \
-         nv[k].precise[1] *= inv; \
-      } \
       if ((TEXTURED_LIT) && (MO_LIT) == 0) \
-         DrawTriangle_cost_t1_g##GOURAUD_LIT##_mo0((gpu), nv, (pct)); \
+         gpu_tri_time_TM0((gpu), (vertices)); \
       else if ((TEXTURED_LIT) && (MO_LIT) == 1) \
-         DrawTriangle_cost_t1_g##GOURAUD_LIT##_mo1((gpu), nv, (pct)); \
+         gpu_tri_time_TM1((gpu), (vertices)); \
       else if (TEXTURED_LIT) \
-         DrawTriangle_cost_t1_g##GOURAUD_LIT##_mo2((gpu), nv, (pct)); \
+         gpu_tri_time_TM2((gpu), (vertices)); \
       else if (GOURAUD_LIT) \
-         DrawTriangle_cost_t0_g1((gpu), nv, (pct)); \
+         gpu_tri_time_SHADED((gpu), (vertices)); \
       else if ((BM_VAL) >= 0 || (ME_LIT)) \
-         DrawTriangle_cost_t0_g0_b((gpu), nv, (pct)); \
+         gpu_tri_time_BLENDED((gpu), (vertices)); \
       else \
-         DrawTriangle_cost_t0_g0_o((gpu), nv, (pct)); \
+         gpu_tri_time_PLAIN((gpu), (vertices)); \
    } while (0)
 
 /* A triangle the Line Render enhancement adds is drawn, but the hardware
@@ -3120,7 +3213,7 @@ static NO_INLINE void Command_DrawPolygon_NV##NV_LIT##_G##GOURAUD_LIT##_T##TEXTU
          if (!lineAdded \
                && (gpu->role == GPU_ROLE_FRONT || GPU_RASTER_WALKS(gpu) || !sw) \
                && !(gpu == &GPU && GPU_FreeLane())) \
-            POLY_TIMING_WALK(gpu, walk, false, GOURAUD_LIT, TEXTURED_LIT, poly_bm, poly_mo, poly_me); \
+            POLY_TIMING_WALK(gpu, walk, GOURAUD_LIT, TEXTURED_LIT, poly_bm, poly_mo, poly_me); \
          if (sw) \
          { \
             if (GPU_FP(gpu)) \
