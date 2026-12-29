@@ -2867,23 +2867,33 @@ static jit_pointer_t rec_pgxp_reg(const struct lightrec_cstate *cstate, u8 reg,
 
 /* tmp has an address less *base. Where it is in the len bytes at 'at', give
  * in word the number of its word to PGXP, make tmp as
- * rec_access_elsewhere() does and go to 'access'. */
+ * rec_access_elsewhere() does and go to 'access', but not where code_map, if
+ * there is one, has the word as cached code. */
 static void rec_pgxp_elsewhere(const struct lightrec_state *state,
 			       jit_state_t *_jit, u8 tmp, u8 word, u32 *base,
 			       u32 at, u32 len, uintptr_t addr_offset,
-			       u32 first, jit_node_t *access)
+			       u32 first, const u8 *code_map,
+			       jit_node_t *access)
 {
-	jit_node_t *to_next;
+	jit_node_t *to_next, *has_code = NULL;
 
 	jit_subi(tmp, tmp, (jit_word_t)at - (jit_word_t)*base);
 	*base = at;
 
 	to_next = jit_bgei_u(tmp, len);
 	jit_rshi_u(word, tmp, 2);
+	if (code_map) {
+		jit_addi(word, word, (uintptr_t)code_map);
+		jit_ldr_uc(word, word);
+		has_code = jit_bnei(word, 0);
+		jit_rshi_u(word, tmp, 2);
+	}
 	jit_addi(word, word, first);
 	jit_addi(tmp, tmp, (jit_word_t)(addr_offset + at - state->offset_ram));
 	jit_patch_at(jit_jmpi(), access);
 	jit_patch(to_next);
+	if (has_code)
+		jit_patch(has_code);
 }
 
 /* An access of the size PGXP follows: where neither the word nor, for a
@@ -2904,7 +2914,7 @@ static void rec_pgxp_plain_access(struct lightrec_cstate *cstate,
 	bool half = c.i.op == OP_LH || c.i.op == OP_LHU;
 	/* what a load of a byte leaves does not depend on the word */
 	bool look = c.i.op != OP_LB && c.i.op != OP_LBU;
-	u32 patch_len = store ? 0 : rec_patch_len(state);
+	u32 patch_len = rec_patch_len(state);
 	jit_state_t *_jit = block->_jit;
 	struct regcache_snapshot entry_regs, join_regs;
 	jit_node_t *to_io[3], *to_other, *to_end, *access;
@@ -2997,12 +3007,12 @@ static void rec_pgxp_plain_access(struct lightrec_cstate *cstate,
 	lightrec_regcache_leave_branch(reg_cache, &entry_regs);
 	jit_patch(to_other);
 	rec_pgxp_elsewhere(state, _jit, tmp, word, &base, 0x1f800000, 0x400,
-			   state->offset_scratch, plain->scratch, access);
-	/* (a store there may be to code) */
+			   state->offset_scratch, plain->scratch, NULL, access);
 	if (patch_len)
 		rec_pgxp_elsewhere(state, _jit, tmp, word, &base, PATCH_MEM_BASE,
 				   patch_len, rec_patch_offset(state),
-				   plain->patch, access);
+				   plain->patch,
+				   store ? state->patch_code_map : NULL, access);
 	for (i = 0; i < nb_io; i++)
 		jit_patch(to_io[i]);
 	lightrec_free_reg(reg_cache, tmp2);
