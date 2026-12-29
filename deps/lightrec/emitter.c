@@ -2857,12 +2857,12 @@ static bool rec_pgxp_plain(const struct lightrec_cstate *cstate,
 	}
 }
 
-static jit_word_t rec_pgxp_reg(const struct lightrec_cstate *cstate, u8 reg,
-			       u32 field)
+static jit_pointer_t rec_pgxp_reg(const struct lightrec_cstate *cstate, u8 reg,
+				  u32 field)
 {
 	const struct lightrec_pgxp_plain *plain = cstate->state->ops.pgxp_plain;
 
-	return (jit_word_t)((uintptr_t)plain->regs + reg * plain->stride + field);
+	return (jit_pointer_t)((uintptr_t)plain->regs + reg * plain->stride + field);
 }
 
 /* tmp has an address less *base. Where it is in the len bytes at 'at', give

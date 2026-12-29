@@ -8,7 +8,7 @@
  * (the same at each vertex, 80h), the four blend modes and opaque, mask set and
  * mask test, and drawing into the texture pages and CLUT rows that later
  * primitives sample, so the texture cache refills from VRAM the frame
- * just changed.
+ * just changed, with drawing areas that end near a texture page too.
  *
  * After FRAMES frames the host hashes native VRAM (the savestate's GPURAM
  * entry) and the last video frame, and compares them with values pinned
@@ -40,6 +40,7 @@
 #define LIST_MAX    (64 * 1024)        /* words */
 #define PRIMS       360
 #define PLAIN_PRIMS 240
+#define AREA_PRIMS  400
 
 #ifdef _WIN32
 typedef HMODULE core_handle;
@@ -79,15 +80,15 @@ struct pinned
 /* From the scalar renderer (an ARMv7 build without NEON), FRAMES frames. */
 static const struct pinned pins[] =
 {
-   { "1x", 0x0ef04925u, 0x0de46255u },
-   { "2x", 0x3eefe50cu, 0x18bae3c5u },
-   { "4x", 0x42f81e12u, 0x4ac9bbe5u }
+   { "1x", 0x78667dd5u, 0x4903c59du },
+   { "2x", 0x1529805bu, 0x95ca793du },
+   { "4x", 0x5cb61a90u, 0x470e661du }
 };
 
 /* Main RAM after FRAMES frames, the same at every internal resolution:
  * the probe counts its waits for the GPU's DMA into RAM, and emulated GPU
  * timing does not depend on the resolution. */
-#define PINNED_RAM 0x8c1af33eu
+#define PINNED_RAM 0x5e667fb2u
 
 static const char *resolution = "1x";
 static uint32_t    video_hash;
@@ -139,6 +140,17 @@ static uint32_t uv(uint32_t hi)
    uint32_t v = rnd(256);
    uint32_t u = rnd(256);
    return (hi << 16) | (v << 8) | u;
+}
+
+/* The texel of the page's halfword (x, y), or the page's nearest, du of
+ * them and dv rows before it */
+static uint32_t texel_at(int x, int y, int du, int dv, uint32_t mode, uint32_t hi)
+{
+   int u = (x - du) * (int)(4u >> mode);
+   int v = y - dv;
+   u = u < 0 ? 0 : u > 255 ? 255 : u;
+   v = v < 0 ? 0 : v > 255 ? 255 : v;
+   return (hi << 16) | ((uint32_t)v << 8) | (uint32_t)u;
 }
 
 static void build_list(void)
@@ -332,6 +344,63 @@ static void build_list(void)
       }
       node(w, n);
    }
+
+   /* Drawing areas that have some of the texture page in them, by a few
+    * pixels or more, or none, and polygons across both: those that read what
+    * they draw and those that do not are drawn in different ways */
+   for (i = 0; i < AREA_PRIMS; i++)
+   {
+      int      px, py, x0, y0, x1, y1;
+      uint32_t page, mode, clut, semi;
+      px   = (int)rnd(15) * 64;
+      py   = (int)rnd(2) * 256;
+      mode = rnd(3);
+      semi = rnd(2);
+      /* an edge of it near one of the page's */
+      x0   = px + (rnd(2) ? (int)(256u >> (2 - mode)) : 0) + (int)rnd(25) - 12;
+      y0   = py + (rnd(2) ? 256 : 0) + (int)rnd(9) - 4;
+      x1   = x0 + (int)rnd(120);
+      y1   = y0 + (int)rnd(60);
+      if (rnd(2))
+      {
+         const int dx = x1 - x0, dy = y1 - y0;
+         x1  = x0;
+         y1  = y0;
+         x0 -= dx;
+         y0 -= dy;
+      }
+      if (x0 < 0)    x0 = 0;
+      if (y0 < 0)    y0 = 0;
+      if (x1 < 0)    x1 = 0;
+      if (y1 < 0)    y1 = 0;
+      if (x1 > 1023) x1 = 1023;
+      if (y1 > 511)  y1 = 511;
+      w[0] = 0xE3000000u | ((uint32_t)y0 << 10) | (uint32_t)x0; node(w, 1);
+      w[0] = 0xE4000000u | ((uint32_t)y1 << 10) | (uint32_t)x1; node(w, 1);
+      page  = (uint32_t)(px >> 6) | (uint32_t)(py >> 4) | (mode << 7);
+      page |= rnd(4) << 5;
+      clut  = mode == 1 ? (501u << 6) : (500u << 6);
+      w[0]  = 0x2C000000u | (semi << 25) | rcol();
+      if (rnd(3))
+      {
+         /* each pixel's texel is in one a little before it in the row,
+          * which may not be there yet */
+         const int du = (int)rnd(48), dv = rnd(4) ? 0 : 1;
+         const int l  = x0 - 8, r = x1 + 9, t = y0 - 8, b = y1 + 9;
+         w[1] = xy(l, t); w[2] = texel_at(l - px, t - py, du, dv, mode, clut);
+         w[3] = xy(r, t); w[4] = texel_at(r - px, t - py, du, dv, mode, page);
+         w[5] = xy(l, b); w[6] = texel_at(l - px, b - py, du, dv, mode, 0);
+         w[7] = xy(r, b); w[8] = texel_at(r - px, b - py, du, dv, mode, 0);
+      }
+      else
+      {
+         w[1] = pt(x0, y0); w[2] = uv(clut); w[3] = pt(x1, y0); w[4] = uv(page);
+         w[5] = pt(x0, y1); w[6] = uv(0); w[7] = pt(x1, y1); w[8] = uv(0);
+      }
+      node(w, 9);
+   }
+   w[0] = 0xE3000000u; node(w, 1);
+   w[0] = 0xE4000000u | (511u << 10) | 1023u; node(w, 1);
    w[0] = 0xE1000400u; node(w, 1);
    w[0] = 0xE6000000u; node(w, 1);
 }

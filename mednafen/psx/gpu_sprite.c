@@ -479,7 +479,7 @@ GPU_SPAN_INLINE void sprite_row_draw(PS_GPU *gpu, int32_t x, int32_t y,
    {
       row = GPU_NATIVE_ROW(gpu, y, x, n);
       DrawSpanVec_T(gpu, row, 0, x, n, &ig, NULL, false, 0, TM_LIT, 2, 0,
-            BM_VAL, ME_LIT, 0, tex, NULL);
+            BM_VAL, ME_LIT, 0, NULL, tex, NULL);
       return;
    }
    row = gpu->vram + (uint32_t)(y & 511) * gpu->native_row_stride
@@ -494,7 +494,7 @@ GPU_SPAN_INLINE void sprite_row_draw(PS_GPU *gpu, int32_t x, int32_t y,
    else
       memset(pix, 0, sizeof(pix));
    DrawSpanVec_T(gpu, pix, 0, 0, n, &ig, NULL, false, 0, TM_LIT, 2, 0,
-         BM_VAL, ME_LIT, 0, tex, wrote);
+         BM_VAL, ME_LIT, 0, NULL, tex, wrote);
    sprite_row_put(gpu, row, pix, wrote, n);
 }
 
