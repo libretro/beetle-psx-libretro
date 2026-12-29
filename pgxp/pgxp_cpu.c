@@ -1308,8 +1308,9 @@ void PGXP_CPU_SH(uint32_t instr, uint16_t rtVal, uint32_t addr)
 	/* validate and copy half value */
 	PGXP_value *source = &CPU_reg[rt(instr)];
 	MaskValidate(source, rtVal, 0xFFFF, VALID_0);
-	/* (of a value that is none, the number is not kept: pgxp_mem.c) */
-	if (!source->compFlags[0] && !(PGXP_GetModes() & PGXP_MODE_CPU))
+	/* Of a half that is none the number is not kept (InvalidLoad(),
+	 * pgxp_mem.c), and the word's other half is lost by a wrong one */
+	if (!source->compFlags[0])
 		source->value = (source->value & 0xFFFF0000u) | rtVal;
 	WriteMem16(source, addr);
 }

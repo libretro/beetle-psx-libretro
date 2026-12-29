@@ -3497,6 +3497,18 @@ static struct lightrec_ops pgxp_patch_ops = {
 	.wait_load = wait_load,
 };
 
+/* (pgxp_mem.c: a value with no flag is none, but for the CPU mode) */
+static struct lightrec_pgxp_plain pgxp_plain = {
+	.words      = PGXP_MemInitialized,
+	.stride     = sizeof(PGXP_value),
+	.flags      = offsetof(PGXP_value, flags),
+	.count      = offsetof(PGXP_value, count),
+	.value      = offsetof(PGXP_value, value),
+	.upper      = offsetof(PGXP_value, y),
+	.low_flags  = 0xff,
+	.half_flags = VALID_1,
+};
+
 static int lightrec_plugin_init(PS_CPU *self)
 {
    struct lightrec_ops *cop_ops;
@@ -3583,6 +3595,11 @@ static int lightrec_plugin_init(PS_CPU *self)
             (PGXP_GetModes() & PGXP_MODE_MEMORY) &&
             !(PGXP_GetModes() & PGXP_MODE_CPU)
             ? pgxp_addu_identity_track : NULL;
+      pgxp_plain.scratch = PGXP_ConvertAddress(0x1F800000);
+      pgxp_plain.patch   = PGXP_ConvertAddress(PSX_PATCH_MEM_BASE);
+      pgxp_plain.regs    = CPU_reg;
+      pgxp_ops.pgxp_plain = pgxp_ops.pgxp_addu_identity
+            && PGXP_RAMWordCount * 4 == MainRAM->size ? &pgxp_plain : NULL;
 
       cop_ops = &pgxp_ops;
    }

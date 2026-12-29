@@ -152,6 +152,23 @@ struct lightrec_pgxp_alu_ops {
 #endif
 };
 
+/* Where PGXP keeps what it follows, for the loads and stores that have
+ * nothing for it (LB, LBU, LH, LHU, LW, SB, SH and SW in RAM, the
+ * scratchpad and patch memory) to be inline. A word with no value has its
+ * bit clear in words, RAM's from bit 0 on, and a register
+ * that has none has no bit set in its flags; what is loaded has none then.
+ * For a halfword load it is a whole number with no lower half: half_flags,
+ * the number, and what its upper half is, 0.0 or -1.0. */
+struct lightrec_pgxp_plain {
+	const u32 *words;
+	u32 scratch, patch;	/* the first bits of these */
+	void *regs;		/* guest register 0's */
+	u32 stride;		/* bytes from one's to the next's */
+	u32 flags, count, value, upper;	/* offsets there, 32 bits each */
+	u32 low_flags;		/* of flags: those of the lower half */
+	u32 half_flags;
+};
+
 #define LIGHTREC_WAIT_NO_VALUE 0x10000
 
 struct lightrec_ops {
@@ -221,6 +238,9 @@ struct lightrec_ops {
 	 * transfers. Both values passed to a handler are the native word. */
 	void (*pgxp_mfc2)(u32 instr, u32 result, u32 source);
 	void (*pgxp_mtc2)(u32 instr, u32 result, u32 source);
+	/* Optional, where RAM's callbacks do no more than this of an access
+	 * that has nothing for PGXP: all the others are called for */
+	const struct lightrec_pgxp_plain *pgxp_plain;
 };
 
 struct lightrec_registers {

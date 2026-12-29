@@ -2829,6 +2829,194 @@ static void rec_load_once(struct lightrec_cstate *cstate,
 	jit_patch(to_end);
 }
 
+/* The most registers rec_pgxp_plain_access() holds at a time */
+#define PGXP_PLAIN_REGS	5
+
+static bool rec_pgxp_plain(const struct lightrec_cstate *cstate,
+			   const struct opcode *op)
+{
+	const struct lightrec_state *state = cstate->state;
+
+	if (!state->ops.pgxp_plain || is_big_endian()
+	    || NUM_REGS + NUM_TEMPS <= PGXP_PLAIN_REGS
+	    || !state->maps[PSX_MAP_KERNEL_USER_RAM].ops
+	    || LIGHTREC_FLAGS_GET_IO_MODE(op->flags) != LIGHTREC_IO_HW)
+		return false;
+
+	switch (op->i.op) {
+	case OP_LB: case OP_LBU: case OP_LH: case OP_LHU: case OP_LW:
+		return op->i.rt && !op_flag_load_discard(op->flags)
+			&& (!op_flag_load_delay(op->flags) || cstate->no_load_delay);
+	case OP_SH: case OP_SW:
+		/* ($zero has a value: 0, 0) */
+		return op->i.rt;
+	case OP_SB:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static jit_word_t rec_pgxp_reg(const struct lightrec_cstate *cstate, u8 reg,
+			       u32 field)
+{
+	const struct lightrec_pgxp_plain *plain = cstate->state->ops.pgxp_plain;
+
+	return (jit_word_t)((uintptr_t)plain->regs + reg * plain->stride + field);
+}
+
+/* tmp has an address less *base. Where it is in the len bytes at 'at', give
+ * in word the number of its word to PGXP, make tmp as
+ * rec_access_elsewhere() does and go to 'access'. */
+static void rec_pgxp_elsewhere(const struct lightrec_state *state,
+			       jit_state_t *_jit, u8 tmp, u8 word, u32 *base,
+			       u32 at, u32 len, uintptr_t addr_offset,
+			       u32 first, jit_node_t *access)
+{
+	jit_node_t *to_next;
+
+	jit_subi(tmp, tmp, (jit_word_t)at - (jit_word_t)*base);
+	*base = at;
+
+	to_next = jit_bgei_u(tmp, len);
+	jit_rshi_u(word, tmp, 2);
+	jit_addi(word, word, first);
+	jit_addi(tmp, tmp, (jit_word_t)(addr_offset + at - state->offset_ram));
+	jit_patch_at(jit_jmpi(), access);
+	jit_patch(to_next);
+}
+
+/* An access of the size PGXP follows: where neither the word nor, for a
+ * store, the register has a value it knows, and no cached code is near what
+ * is stored to, it is inline. Else the wrapper has it all to do. The two
+ * join with the registers as the first leaves them. */
+static void rec_pgxp_plain_access(struct lightrec_cstate *cstate,
+				  const struct block *block, u16 offset,
+				  jit_code_t code, bool is_unsigned)
+{
+	const struct lightrec_state *state = cstate->state;
+	const struct lightrec_pgxp_plain *plain = state->ops.pgxp_plain;
+	struct regcache *reg_cache = cstate->reg_cache;
+	const struct opcode *op = &block->opcode_list[offset];
+	const union code c = op->c;
+	const u8 rt_no = c.i.rt;
+	bool store = c.i.op == OP_SB || c.i.op == OP_SH || c.i.op == OP_SW;
+	bool half = c.i.op == OP_LH || c.i.op == OP_LHU;
+	/* what a load of a byte leaves does not depend on the word */
+	bool look = c.i.op != OP_LB && c.i.op != OP_LBU;
+	u32 patch_len = store ? 0 : rec_patch_len(state);
+	jit_state_t *_jit = block->_jit;
+	struct regcache_snapshot entry_regs, join_regs;
+	jit_node_t *to_io[3], *to_other, *to_end, *access;
+	unsigned int i, nb_io = 0;
+	u8 rs, rt = 0, tmp, tmp2, word, ram;
+	u32 base = 0;
+
+	_jit_note(block->_jit, __FILE__, __LINE__);
+
+	/* All registers are there before the first branch: what is spilled for
+	 * them is on every path */
+	rs  = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rs, 0);
+	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
+	if (c.i.imm)
+		jit_addi(tmp, rs, (s16)c.i.imm);
+	else
+		jit_movr(tmp, rs);
+	lightrec_free_reg(reg_cache, rs);
+	jit_andi(tmp, tmp, 0x1fffffff);
+
+	if (store)
+		rt = lightrec_alloc_reg_in(reg_cache, _jit, rt_no, 0);
+	ram  = lightrec_alloc_reg_temp_with_value(reg_cache, _jit, state->offset_ram);
+	word = lightrec_alloc_reg_temp(reg_cache, _jit);
+	tmp2 = lightrec_alloc_reg_temp(reg_cache, _jit);
+	lightrec_regcache_enter_branch(reg_cache, &entry_regs);
+
+	to_other = jit_bgei_u(tmp, state->ram_size);
+	if (store && !rec_store_untested(state, op->flags)) {
+		rec_code_flags(cstate, _jit, tmp2, tmp);
+		to_io[nb_io++] = jit_bnei(tmp2, 0);
+	}
+	if (look)
+		jit_rshi_u(word, tmp, 2);
+
+	access = jit_label();
+	if (look) {
+		jit_rshi_u(tmp2, word, 5);
+		jit_lshi(tmp2, tmp2, 2);
+		jit_ldxi_ui(tmp2, tmp2, (jit_word_t)(uintptr_t)plain->words);
+		jit_andi(word, word, 0x1f);
+		jit_rshr_u(tmp2, tmp2, word);
+		jit_andi(tmp2, tmp2, 1);
+		to_io[nb_io++] = jit_bnei(tmp2, 0);
+	}
+
+	if (store) {
+		if (c.i.op != OP_SB) {
+			jit_ldi_ui(tmp2, rec_pgxp_reg(cstate, rt_no, plain->flags));
+			if (c.i.op == OP_SH)
+				jit_andi(tmp2, tmp2, plain->low_flags);
+			to_io[nb_io++] = jit_bnei(tmp2, 0);
+		}
+		jit_new_node_www(rec_indexed(code), ram, tmp, rt);
+	} else {
+		if (!look)
+			jit_movi(tmp2, 0);
+		/* (tmp2 is 0) */
+		jit_sti_i(rec_pgxp_reg(cstate, rt_no, plain->count), tmp2);
+		if (c.i.op == OP_LHU)
+			jit_sti_i(rec_pgxp_reg(cstate, rt_no, plain->upper), tmp2);
+		if (half)
+			jit_movi(tmp2, plain->half_flags);
+		jit_sti_i(rec_pgxp_reg(cstate, rt_no, plain->flags), tmp2);
+
+		jit_new_node_www(rec_indexed(code), tmp2, ram, tmp);
+		if (half)
+			jit_sti_i(rec_pgxp_reg(cstate, rt_no, plain->value), tmp2);
+		if (c.i.op == OP_LH) {
+			jit_rshi(word, tmp2, 31);
+			jit_andi(word, word, 0xbf800000);
+			jit_sti_i(rec_pgxp_reg(cstate, rt_no, plain->upper), word);
+		}
+	}
+	lightrec_free_reg(reg_cache, word);
+	lightrec_free_reg(reg_cache, ram);
+	lightrec_free_reg(reg_cache, tmp);
+	if (store) {
+		lightrec_free_reg(reg_cache, rt);
+	} else {
+		rt = lightrec_alloc_reg_out(reg_cache, _jit, rt_no,
+					    is_unsigned ? REG_EXT | REG_ZEXT : REG_EXT);
+		jit_movr(rt, tmp2);
+		lightrec_free_reg(reg_cache, rt);
+	}
+	lightrec_free_reg(reg_cache, tmp2);
+	lightrec_regcache_enter_branch(reg_cache, &join_regs);
+	to_end = jit_jmpi();
+
+	lightrec_regcache_leave_branch(reg_cache, &entry_regs);
+	jit_patch(to_other);
+	rec_pgxp_elsewhere(state, _jit, tmp, word, &base, 0x1f800000, 0x400,
+			   state->offset_scratch, plain->scratch, access);
+	/* (a store there may be to code) */
+	if (patch_len)
+		rec_pgxp_elsewhere(state, _jit, tmp, word, &base, PATCH_MEM_BASE,
+				   patch_len, rec_patch_offset(state),
+				   plain->patch, access);
+	for (i = 0; i < nb_io; i++)
+		jit_patch(to_io[i]);
+	lightrec_free_reg(reg_cache, tmp2);
+	lightrec_free_reg(reg_cache, word);
+	lightrec_free_reg(reg_cache, ram);
+	if (store)
+		lightrec_free_reg(reg_cache, rt);
+	lightrec_free_reg(reg_cache, tmp);
+	rec_io(cstate, block, offset, store, !store);
+	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
+
+	jit_patch(to_end);
+}
+
 static void rec_store_mode(struct lightrec_cstate *state,
 			   const struct block *block, u16 offset,
 			   jit_code_t code, jit_code_t swap_code)
@@ -2837,6 +3025,11 @@ static void rec_store_mode(struct lightrec_cstate *state,
 	u32 mode = LIGHTREC_FLAGS_GET_IO_MODE(flags);
 	union code c = block->opcode_list[offset].c;
 	bool is_swc2 = c.i.op == OP_SWC2;
+
+	if (rec_pgxp_plain(state, &block->opcode_list[offset])) {
+		rec_pgxp_plain_access(state, block, offset, code, false);
+		return;
+	}
 
 	if (c.i.op == OP_SWL || c.i.op == OP_SWR) {
 		rec_store_unaligned(state, block, offset);
@@ -3353,6 +3546,11 @@ static void rec_load(struct lightrec_cstate *state, const struct block *block,
 {
 	const struct opcode *op = &block->opcode_list[offset];
 	u32 flags = op->flags;
+
+	if (rec_pgxp_plain(state, op)) {
+		rec_pgxp_plain_access(state, block, offset, code, is_unsigned);
+		return;
+	}
 
 	switch (LIGHTREC_FLAGS_GET_IO_MODE(flags)) {
 	case LIGHTREC_IO_RAM:
