@@ -37,7 +37,7 @@ gpu_thread=disabled
 run plain 4x
 run managed 4x GLHOST_PREEMPT=2 GLHOST_LIFETIME=1
 run legacy 4x GLHOST_PREEMPT=2
-grep -q 'lifetime: 60 saves, 60 releases' "$OUT/managed.log"
+grep -q 'lifetime: 60 saves, 60 releases, 0 refused' "$OUT/managed.log"
 grep -q 'read (0,0 16x16) in [1-9]' "$OUT/managed.log"
 if grep -q 'rhi_coherence.*stale' "$OUT/managed.log"; then
    grep 'rhi_coherence.*stale' "$OUT/managed.log"
@@ -54,6 +54,34 @@ run native 1x
 run native_managed 1x GLHOST_PREEMPT=2 GLHOST_LIFETIME=1
 cmp "$OUT/native.hash" "$OUT/native_managed.hash"
 cmp "$OUT/native.ram" "$OUT/native_managed.ram"
+grep -q 'lifetime: 60 saves, 60 releases, 0 refused' "$OUT/native_managed.log"
+
+# What the program does not read back, a state does not either, nor does a
+# load send VRAM up: the snapshots have it, at every resolution. The frames
+# stay those of a run without states, and so they do past a new resolution
+# and past a new context, whose snapshots are gone: the load is refused, and
+# the next state is an ordinary one again.
+python3 tools/rhi_coherence/gen_frame_exe.py "$OUT/quiet.exe" drawarea feedback
+exe=quiet
+for scale in 1x 4x; do
+   run quiet_$scale $scale
+   run quiet_managed_$scale $scale GLHOST_PREEMPT=2 GLHOST_LIFETIME=1 BEETLE_RHI_COHERENCE_CHECK=0
+   cmp "$OUT/quiet_$scale.hash" "$OUT/quiet_managed_$scale.hash"
+   grep -q 'steady state: 0 bytes read back' "$OUT/quiet_managed_$scale.log" || {
+      grep 'read back' "$OUT/quiet_managed_$scale.log"
+      echo "Managed states at $scale read VRAM back" >&2
+      exit 1
+   }
+done
+AT="GLHOST_VARS_AT=30:beetle_psx_hw_internal_resolution=4x"
+run rescale 2x "$AT"
+run rescale_managed 2x "$AT" GLHOST_PREEMPT=2 GLHOST_LIFETIME=1
+cmp "$OUT/rescale.hash" "$OUT/rescale_managed.hash"
+run context 2x GLHOST_RESET_AT=30
+run context_managed 2x GLHOST_RESET_AT=30 GLHOST_PREEMPT=2 GLHOST_LIFETIME=1
+grep -q '60 saves, 60 releases, 1 refused' "$OUT/context_managed.log"
+cmp "$OUT/context.hash" "$OUT/context_managed.hash"
+exe=
 echo 'OpenGL managed savestate checks passed'
 
 renderer=software

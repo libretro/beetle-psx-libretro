@@ -12,7 +12,9 @@
  *
  * Usage: glhost <core.so> <content> [savestate|-] [frames] [outdir]
  *   GLHOST_VARS: semicolon list of key=value core option overrides.
- *   GLHOST_LIFETIME=1: use managed savestates with GLHOST_PREEMPT=2.
+ *   GLHOST_LIFETIME=1: use managed savestates with GLHOST_PREEMPT=2. A
+ *     load the core refuses is counted, and the frame runs without it, as
+ *     RetroArch does.
  *   GLHOST_DUMP_INTERVAL=n: dump every n-th frame, not every 30th.
  *   GLHOST_LOAD_AT=n: load the state once more before frame n.
  *   GLHOST_RESET_AT=n: before frame n the context goes and comes back, as
@@ -867,7 +869,7 @@ int main(int argc, char **argv)
      int preempt    = getenv("GLHOST_PREEMPT") ? atoi(getenv("GLHOST_PREEMPT")) : 0;
      void *pbuf = NULL;
      size_t pcap = 0, previous = 0;
-     unsigned saves = 0, releases = 0;
+     unsigned saves = 0, releases = 0, refused = 0;
      int failed = 0;
      int dump_interval = 30;
      int reset_at = getenv("GLHOST_RESET_AT") ? atoi(getenv("GLHOST_RESET_AT")) : 0;
@@ -969,7 +971,9 @@ int main(int argc, char **argv)
            managed_state = state_release != NULL;
            if (previous)
            {
-              failed = !unser(pbuf, previous);
+              int loaded = unser(pbuf, previous);
+              failed = !loaded && !managed_state;
+              refused += !loaded && managed_state;
               check_left_bound("retro_unserialize");
               if (managed_state)
               {
@@ -980,16 +984,19 @@ int main(int argc, char **argv)
               if (failed)
                  break;
               managed_state = false;
-              input_frame = (unsigned)i - 1;
-              in_replay   = 1;
-              in_frame    = 1;
-              option_frame = 0;
-              run();
-              in_frame    = 0;
-              in_replay   = 0;
-              input_frame = (unsigned)i;
-              if (getenv("GLHOST_DIRTY"))
-                 frontend_dirty_state();
+              if (loaded)
+              {
+                 input_frame = (unsigned)i - 1;
+                 in_replay   = 1;
+                 in_frame    = 1;
+                 option_frame = 0;
+                 run();
+                 in_frame    = 0;
+                 in_replay   = 0;
+                 input_frame = (unsigned)i;
+                 if (getenv("GLHOST_DIRTY"))
+                    frontend_dirty_state();
+              }
            }
            managed_state = state_release != NULL;
            need = ssz();
@@ -1039,8 +1046,8 @@ int main(int argc, char **argv)
    }
    free(pbuf);
    if (state_release)
-      fprintf(stderr, "[glhost] lifetime: %u saves, %u releases\n",
-            saves, releases);
+      fprintf(stderr, "[glhost] lifetime: %u saves, %u releases, %u refused loads\n",
+            saves, releases, refused);
    if (failed)
    {
       fprintf(stderr, "[glhost] rollback failed at frame %d\n", i);

@@ -5836,7 +5836,7 @@ static bool state_managed(void)
 }
 
 #define STATE_TOKEN_SNAPSHOT 1u
-#define STATE_TOKEN_VRAM_OLD 2u /* Native VRAM was left on the GPU. */
+#define STATE_TOKEN_VRAM_OLD 2u /* VRAM was left on the GPU. */
 #define STATE_TOKEN_PGXP     4u
 static struct state_token state_token_read(const uint8_t *end)
 {
@@ -9277,12 +9277,13 @@ bool retro_serialize(void *data, size_t size)
    st.fixed          = true;
    st.sizing         = false;
 
-   /* Keep the native GL and Software payloads for fallback. Vulkan
-    * can skip bringing native VRAM up to date after a snapshot. */
+   /* A GPU's snapshot has VRAM as it is there: what the state has beside
+    * it need not be read back first, and the state cannot do without the
+    * snapshot then. (The Software renderer's own has it either way.) */
    if (managed && rhi_intf_snapshot_save(&token.slot, &token.gen))
    {
       token.flags = STATE_TOKEN_SNAPSHOT;
-      if (rhi_intf_is_type() == RHI_VULKAN)
+      if (rhi_intf_is_type() != RHI_SOFTWARE)
       {
          if (!rhi_intf_has_software_renderer())
             token.flags |= STATE_TOKEN_VRAM_OLD;

@@ -3192,9 +3192,7 @@ bool rhi_gl_snapshot_save(uint32_t *slot, uint32_t *gen)
    uint64_t bytes;
    unsigned i;
 
-   if (!rhi_gl_context_ready() || !gl_caps.fp_glCopyImageSubData ||
-       (renderer->internal_upscaling == 1 && !renderer->msaa.color.id &&
-        renderer->fb_out.internal_format == GL_RGB5_A1))
+   if (!rhi_gl_context_ready() || !gl_caps.fp_glCopyImageSubData)
       return false;
 
    gl_state_images(renderer, images);
