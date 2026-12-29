@@ -179,6 +179,8 @@ static int32_t Rearm(const int32_t timestamp)
    int32_t next = 8 * EventCycles;
    const bool lazy = irq > next && !GPU_StockTime();
 
+   if(lazy)
+      next = irq < 32 * EventCycles ? irq : 32 * EventCycles;
    if(next > irq)
       next = irq;
    overclock_device_to_cpu(&irq);
@@ -250,6 +252,16 @@ static void MDFN_FASTCALL CountTimer(int i, uint32_t clocks)
    {
       uint32_t before = Timers[i].Counter;
       bool irq_exact  = false;
+
+      /* One that is past its target goes round to 0 before it comes to it:
+       * the same however much is counted at once */
+      if((Timers[i].Mode & 0x008) && Timers[i].Target && before >= Timers[i].Target
+            && clocks > 0x10000 - before)
+      {
+         clocks -= 0x10000 - before;
+         CountTimer(i, 0x10000 - before);
+         before  = Timers[i].Counter;
+      }
 
       Timers[i].Counter += clocks;
 
@@ -377,6 +389,15 @@ bool TIMER_LinesSeen(void)
       if((Timers[i].Mode & 0x30) && (Timers[i].Mode & 0x101))
          return true;
    return false;
+}
+
+/* Whether what a line's end does to the timers depends on where the ones the
+ * CPU's clock counts are: it starts, stops or clears one, or an interrupt can
+ * come of it. Else they need not be brought up to date for it. */
+bool TIMER_LineEndsSeen(void)
+{
+   return (Timers[0].Mode & 0x7) == 0x3 || (Timers[1].Mode & 0x1)
+      || TIMER_LinesSeen();
 }
 
 bool TIMER_DotClockActive(void)

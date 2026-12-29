@@ -89,7 +89,7 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
       {
          /* We could just call this at the top of GPU_Update(), but */
          /* do it here for slightly less CPU usage(presumably). */
-         if (!(GPU_UPDATE_STOCK && gpu_stock.on))
+         if (!(GPU_UPDATE_STOCK && gpu_stock.on) && TIMER_LineEndsSeen())
             PSX_SetEventNT(PSX_EVENT_TIMER, TIMER_Update(sys_timestamp));
 
          GPU.LinePhase = (GPU.LinePhase + 1) & 1;
@@ -676,7 +676,7 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
 
          /* Mostly so the next event time gets */
          /* recalculated properly in regards to our calls */
-         if (!(GPU_UPDATE_STOCK && gpu_stock.on))
+         if (!(GPU_UPDATE_STOCK && gpu_stock.on) && TIMER_LineEndsSeen())
             PSX_SetEventNT(PSX_EVENT_TIMER, TIMER_Update(sys_timestamp));
 
          /* to TIMER_SetVBlank() and TIMER_SetHRetrace(). */

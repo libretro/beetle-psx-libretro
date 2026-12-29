@@ -433,6 +433,9 @@ options only while a disc that has patches is loaded.
 - `sh tools/lightrec/traps.sh` - a jump to an address between two words, and
   an instruction in a delay slot that traps, are the same exceptions on every
   processor, and the handler finds every register as the program left it.
+- `sh tools/lightrec/timers.sh` - random use of the root counters, every mode
+  and targets near and far, reads the same as with each counted a little at a
+  time, at two CPU clocks.
 - `sh tools/lightrec/upload.sh` - pictures and commands DMA sends to the GPU
   and words to and from the MDEC take the time, and leave what, they do word
   by word, and a block with more branches than the compiler takes in one
