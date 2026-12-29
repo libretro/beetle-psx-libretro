@@ -436,6 +436,8 @@ bool GPU_FIFOMayInterrupt(void);
 /* Its virtual events run up to the one at last, before the line's end is
  * next: no more than where it stands */
 void GPU_VirtualRun(const int32_t last);
+void GPU_VirtualToEnd(const int32_t last);
+int32_t GPU_StatusChangeTS(const int32_t next_event);
 /* Its event real again: a write that may change what makes it lazy */
 void GPU_Unlazy(void);
 /* The end of the line's part seen: the processor waits for the next event */

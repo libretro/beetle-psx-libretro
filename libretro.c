@@ -1703,8 +1703,15 @@ int32_t PSX_NextChangeTS(void)
    const struct event_list_entry *e = events[PSX_EVENT__SYNFIRST].next;
    int32_t ts = first_real_ts;
 
-   while(virtual_events & (1U << e->which))
-      e = e->next;
+   if(virtual_events)
+   {
+      /* (what the GPU owes is paid meanwhile) */
+      const int32_t paid = GPU_StatusChangeTS(e->event_time);
+      if(paid < ts)
+         ts = paid;
+      while(virtual_events & (1U << e->which))
+         e = e->next;
+   }
 
    if(e->event_time < ts)
       ts = e->event_time;
@@ -2012,6 +2019,29 @@ static bool VirtualRows(struct event_list_entry *e, int32_t limit)
    /* (they are the game's) */
    if(cpu_free_capable)
       GPU_GameLane();
+
+   /* All of an idle line that is over: the GPU's update at its end is next,
+    * which has nothing before it to be brought up to date for, as nothing
+    * the program does comes between. (Not where the channel's point is at
+    * that very time: whose is first goes by the ones before.) */
+   if(!owed)
+   {
+      end = GPU_IdleLineEnd();
+      if(end <= limit && end <= f->next->event_time
+            && gpu->event_time < end && dma->event_time < end
+            && !GPU_StockTime() && DMA_VirtualRow(dma->event_time))
+      {
+         steps_dma = (end - 1 - dma->event_time) / EventCycles + 1;
+         if(dma->event_time + steps_dma * EventCycles != end)
+         {
+            DMA_VirtualRun(dma->event_time + (steps_dma - 1) * EventCycles);
+            GPU_VirtualToEnd(end - 1 - (end - 1 - gpu->event_time) % EventCycles);
+            MoveEvent(dma, dma->event_time + steps_dma * EventCycles);
+            MoveEvent(gpu, end);
+            return true;
+         }
+      }
+   }
 
    /* Short of the GPU's last one in the line, which wakes both, or of the
     * channel's that finds the time paid at the next */

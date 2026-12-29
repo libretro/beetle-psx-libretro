@@ -2672,6 +2672,31 @@ uint32_t GPU_ReadDMAFree(void)
    return GPU_ReadDMA();
 }
 
+static void GPU_CatchUp(void);
+
+/* The drawing time owed as of the last update there would have been, the
+ * GPU's own or the one of DMA's, with those that were passed over */
+static INLINE void GPU_StatusUpToDate(void)
+{
+   if (GPU.DrawTimeAvail < 0 && PSX_AnyEventVirtual())
+   {
+      if (GPU.idle_virtual)
+         GPU_CatchUp();
+      DMA_IdleUpdatesGPU();
+   }
+}
+
+/* The first time from the next event's on at which the status may say that
+ * what was owed is paid, where updates are passed over */
+int32_t GPU_StatusChangeTS(const int32_t next_event)
+{
+   int32_t paid;
+   if (GPU.DrawTimeAvail >= 0)
+      return PSX_EVENT_MAXTS;
+   paid = GPU_DrawPaidTS();
+   return paid > next_event ? paid : next_event;
+}
+
 static uint32_t GPU_ReadGame(const int32_t timestamp, uint32_t A)
 {
    uint32_t ret = 0;
@@ -2679,6 +2704,7 @@ static uint32_t GPU_ReadGame(const int32_t timestamp, uint32_t A)
 
    if(A & 4)   /* Status */
    {
+      GPU_StatusUpToDate();
       ret = (((GPU.DisplayMode << 1) & 0x7F) | ((GPU.DisplayMode >> 6) & 1)) << 16;
 
       ret |= (GPU.DisplayMode & 0x80) << 7;
@@ -4280,7 +4306,7 @@ static INLINE int32_t GPU_NextGridPoint(const int32_t at)
 /* Bring the state to the last grid point the cadence ran. It is exact
  * over any span, so one update lands where the skipped updates would
  * have - unless another device's update already carried it past. */
-static INLINE void GPU_CatchUp(void)
+static void GPU_CatchUp(void)
 {
    if(gpu_stock.on)
    {
@@ -4290,6 +4316,21 @@ static INLINE void GPU_CatchUp(void)
    }
    else if(GPU.idle_last > GPU.lastts)
       GPU_UpdateInt(GPU.idle_last, GPU_UPD_CATCHUP);
+}
+
+/* From the last grid point before the line's end on the event is real, at
+ * that end */
+void GPU_VirtualToEnd(const int32_t last)
+{
+   GPU.idle_last    = last;
+   GPU.idle_virtual = false;
+   /* and the processor goes past it, where it is an end it does not see */
+   if(GPU.seen_ts > GPU.idle_line_end)
+   {
+      GPU.lazy = true;
+      PSX_EventLazy(PSX_EVENT_GPU, true, GPU.seen_ts);
+   }
+   PSX_EventVirtual(PSX_EVENT_GPU, false);
 }
 
 static int32_t GPU_VirtualAdvanceGame(const int32_t event_time)
@@ -4305,15 +4346,7 @@ static int32_t GPU_VirtualAdvanceGame(const int32_t event_time)
        * it must see the state as of this grid point. DMA stays idle if
        * the GPU still has nothing to do after that update. */
       GPU_CatchUp();
-      GPU.idle_virtual = false;
-      /* and the processor goes past it, where it is an end it does not
-       * see */
-      if(GPU.seen_ts > nt)
-      {
-         GPU.lazy = true;
-         PSX_EventLazy(PSX_EVENT_GPU, true, GPU.seen_ts);
-      }
-      PSX_EventVirtual(PSX_EVENT_GPU, false);
+      GPU_VirtualToEnd(event_time);
    }
 
    return nt;
@@ -5470,9 +5503,8 @@ int32_t GPU_OwedRowEnd(void)
    int32_t paid;
 
    /* (lazy: no interrupt can come of it, and no timer counts its dots) */
-   if(!GPU.lazy || GPU.idle_virtual || GPU.idle_write_seen
-         || GPU.idle_streak < 2 || GPU_StockTime() || TIMER_DotClockActive()
-         || !GPU_DrawOwedAt(GPU.lastts))
+   if(!GPU.lazy || GPU.idle_virtual || GPU_StockTime()
+         || TIMER_DotClockActive() || !GPU_DrawOwedAt(GPU.lastts))
       return 0;
 
    paid = GPU_DrawPaidTS();

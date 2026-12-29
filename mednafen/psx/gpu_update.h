@@ -725,11 +725,14 @@ TheEnd:
    }
 
 
-   /* With nothing queued, nothing in progress, the draw-time budget
-    * already at its cap and no timer counting the dot clock, the
-    * EventCycles updates between here and the end of the line would
-    * change nothing: the clock accounting is exact over any span and
-    * the budget refill is saturated. Sleep until the line ends and
+   /* With nothing queued, nothing in progress and no timer counting the
+    * dot clock, the EventCycles updates between here and the end of the
+    * line would change nothing but the draw-time budget: the clock
+    * accounting is exact over any span, and so is the budget's refill up
+    * to its cap, with no command to spend it. (A look at the status in
+    * between, which has whether it is paid: GPU_StatusUpToDate(). By the
+    * console's own time it is refilled at the console's events, and has
+    * to be at the cap.) Sleep until the line ends and
     * remember the grid point, so a write can resume the grid exactly
     * where it would have been. A caller catching up to the grid never
     * idles: the write that follows needs the regular cadence. */
@@ -751,7 +754,8 @@ TheEnd:
 
    quiet = mode == GPU_UPD_EVENT && GPU.idle_streak >= 2
        && GPU_BlitterFIFO.in_count == 0 && GPU.InCmd == INCMD_NONE
-       && GPU.DrawTimeAvail >= (2*EventCycles << psx_gpu_overclock_shift)
+       && (!(GPU_UPDATE_STOCK && gpu_stock.on)
+             || GPU.DrawTimeAvail >= (2*EventCycles << psx_gpu_overclock_shift))
        && !TIMER_DotClockActive();
 
    if (quiet && regular && part_dt > EventCycles)
