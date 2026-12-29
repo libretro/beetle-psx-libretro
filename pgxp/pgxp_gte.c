@@ -396,6 +396,22 @@ int PGXP_NCLIP_screen_sign(void)
 		PGXP_WrapScreenCoordinate(SX2), PGXP_WrapScreenCoordinate(SY2));
 }
 
+/* A value and other flags, field by field: often only the flags and the count
+ * (a plain word's) were written just before, and a wide read over them waits
+ * until they are in the cache */
+static INLINE void PGXP_CopyValue(PGXP_value *dest, const PGXP_value *value, uint32_t flags)
+{
+	dest->x      = value->x;
+	dest->y      = value->y;
+	dest->z      = value->z;
+	dest->flags  = flags;
+	dest->count  = value->count;
+	dest->value  = value->value;
+	dest->gFlags = value->gFlags;
+	dest->lFlags = value->lFlags;
+	dest->hFlags = value->hFlags;
+}
+
 /* SXYP pushes the FIFO and reads alias SXY2, so the pushed slot is
  * the only copy. Returns the written slot, NULL for LZCR. */
 static PGXP_value *PGXP_MTC2_int(const PGXP_value *value, uint32_t reg)
@@ -404,8 +420,7 @@ static PGXP_value *PGXP_MTC2_int(const PGXP_value *value, uint32_t reg)
 	if (reg == 31)
 		return NULL;
 	dest = reg == 15 ? ring_push(sxy_ring, &sxy_head) : gte_data(reg);
-	*dest = *value;
-	dest->flags &= ~PGXP_DEPTH_TAGS;
+	PGXP_CopyValue(dest, value, value->flags & ~PGXP_DEPTH_TAGS);
 	return dest;
 }
 
@@ -435,8 +450,7 @@ void PGXP_GTE_MFC2(uint32_t instr, uint32_t rtVal, uint32_t rdVal)
 	flags = source->flags;
 	if ((flags & PGXP_COLOR) && !(PGXP_GetModes() & PGXP_MODE_CPU))
 		flags &= ~PGXP_COLOR;
-	*dest = *source;
-	dest->flags = flags;
+	PGXP_CopyValue(dest, source, flags);
 	dest->value = rtVal;
 }
 

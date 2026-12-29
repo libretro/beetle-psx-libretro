@@ -13,6 +13,10 @@
 #   gl*, vk*   OpenGL and Vulkan, software framebuffer on and off, at 1x
 #              and 2x, with and without PGXP
 #
+# With gen_time_exe.py's quads, which keep the texture cache full, a
+# savestate saved and loaded at every frame, or gone back to as Run-Ahead
+# does, leaves the time as it is on each of them (*_save, *_back).
+#
 # usage: tools/glhost/timing_lanes.sh [hw core]
 set -e
 cd "$(dirname "$0")/../.."
@@ -67,7 +71,27 @@ vk vk_off    "$OFF"
 vk vk_off2x  "$OFF;$X2"
 vk vk_offpgxp "$OFF;$PGXP"
 
-waits() { od -An -tu4 "$OUT/$1.bin" | tr -d ' '; }
+# the quads, with a state saved and loaded (1), or gone back to (2)
+python3 tools/glhost/gen_time_exe.py "$OUT/time.exe"
+EXE="$OUT/time.exe"
+WAITS="F0000:8"
+gl quads      "${P}_renderer=software"
+for w in 1:save 2:back; do
+   GLHOST_PREEMPT=${w%%:*}
+   export GLHOST_PREEMPT
+   gl "sw_${w#*:}"      "${P}_renderer=software"
+   gl "gl_on_${w#*:}"   "$ON"
+   gl "gl_off_${w#*:}"  "$OFF"
+   gl "gl_2x_${w#*:}"   "$OFF;$X2"
+done
+unset GLHOST_PREEMPT
+VKHOST_PREEMPT=1
+export VKHOST_PREEMPT
+vk vk_on_back  "$ON"
+vk vk_off_back "$OFF"
+unset VKHOST_PREEMPT
+
+waits() { od -An -tu4 "$OUT/$1.bin" | sed 's/^ *//;s/  */ /g'; }
 fail=0
 check()
 {
@@ -85,5 +109,7 @@ check()
 }
 check sw_noline sw swpgxp gl_on gl_off gl_off2x vk_on vk_off vk_off2x gl_onpgxp \
    gl_offpgxp vk_offpgxp
+check quads sw_save gl_on_save gl_off_save gl_2x_save sw_back gl_on_back \
+   gl_off_back gl_2x_back vk_on_back vk_off_back
 [ "$fail" = 0 ] && echo "timing_lanes: PASS" || echo "timing_lanes: FAIL"
 exit $fail

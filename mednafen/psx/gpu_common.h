@@ -381,9 +381,11 @@ void GPU_NoteModulate(int idx_r, int idx_g, int idx_b);
 #endif
 
 /* The rasterizer charges DrawTimeAvail itself only inline at 1x, drawing
- * what the hardware draws.  Inline at an upscale, or drawing PGXP's
- * sub-pixel vertices or perspective-correct texels, the native timing walk
- * charges instead, of the vertices and texels the hardware gets; with the
+ * what the hardware draws.  Inline at an upscale, drawing PGXP's sub-pixel
+ * vertices or perspective-correct texels, drawing the lines of an
+ * interlaced picture the hardware skips, or with a hardware renderer alone
+ * and nothing drawn here, the native timing walk charges instead, of the
+ * vertices and texels the hardware gets on the lines it draws; with the
  * GPU thread the emulation thread's walk does, so the GPU thread's drawing
  * never charges. */
 #define GPU_TIMING_NONE   0   /* FRONT walks, BACK draws without timing */
@@ -400,13 +402,24 @@ static INLINE bool gpu_draws_enhanced(void)
          || PGXP_texture_correction_enabled());
 }
 
-/* Role and, from it, the scale and PGXP, who charges timing.  The walk
+/* See psx_gpu_rasterize_both_fields in beetle_psx_globals.h. */
+extern bool psx_gpu_rasterize_both_fields;
+
+static INLINE bool gpu_draws_skipped_lines(const PS_GPU *g)
+{
+   return psx_gpu_rasterize_both_fields && (g->DisplayMode & 0x24) == 0x24;
+}
+
+/* Role and, from it, the renderer, the scale and what is drawn, who
+ * charges timing.  The walk
  * takes over the texture cache's tags as its timing tags when the
  * rasterizer stops charging. */
 static INLINE void gpu_set_role(PS_GPU *g, uint8_t role)
 {
    const uint8_t timing = (role != GPU_ROLE_INLINE) ? GPU_TIMING_NONE
-      : (g->upscale_factor > 1 || gpu_draws_enhanced()) ? GPU_TIMING_WALK
+      : (g->upscale_factor > 1 || gpu_draws_enhanced()
+            || gpu_draws_skipped_lines(g) || !rhi_intf_has_software_renderer())
+      ? GPU_TIMING_WALK
       : GPU_TIMING_RASTER;
    if (g->timing == GPU_TIMING_RASTER && timing != GPU_TIMING_RASTER)
    {
@@ -1084,9 +1097,6 @@ static NO_INLINE uint16_t gpu_held_texel(PS_GPU *g, int32_t u, int32_t v,
 /* The template-style GetTexel dispatcher previously here is gone
  * in stage 5; callers now reference the right GetTexel_TM<n>
  * specialisation by mangled name. */
-
-/* See psx_gpu_rasterize_both_fields in beetle_psx_globals.h. */
-extern bool psx_gpu_rasterize_both_fields;
 
 /*
  * Returns true if the real PS1 GPU's dfe-skip would have rejected

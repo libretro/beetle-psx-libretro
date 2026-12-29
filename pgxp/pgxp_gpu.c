@@ -38,6 +38,9 @@
 #include <assert.h>
 
 #include <libretro.h>
+#ifdef __SSE2__
+#include <emmintrin.h>
+#endif
 
 extern retro_log_printf_t log_cb;
 
@@ -956,6 +959,7 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 	uint32_t psxWord = *addr;
 	int16_t psxX = (int16_t)(psxWord & 0xFFFF);
 	int16_t psxY = (int16_t)(psxWord >> 16);
+	float x, y;
 
 	/* Missing precision must still produce a completely initialized vertex. */
 	pOutput->z = 0.95f;
@@ -972,8 +976,8 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 		  (fabsf(vert->x - psxX) <= 8.f && fabsf(vert->y - psxY) <= 8.f))))
 	{
 		/* There is a value here with valid X and Y coordinates */
-		pOutput->x = (vert->x + xOffs);
-		pOutput->y = (vert->y + yOffs);
+		x = (vert->x + xOffs);
+		y = (vert->y + yOffs);
 		pOutput->z = 0.95f;
 		if ((vert->flags & VALID_2) == VALID_2 && isfinite(vert->z))
 		{
@@ -983,11 +987,11 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 	}
 	else if ((PGXP_GetModes() & PGXP_MODE_PATCH)
 			&& pgxp_picture_vertex(offset, addr,
-				&pOutput->x, &pOutput->y, &pOutput->w))
+				&x, &y, &pOutput->w))
 	{
 		/* The picture's own vertex for this screen word */
-		pOutput->x      += xOffs;
-		pOutput->y      += yOffs;
+		x      += xOffs;
+		y      += yOffs;
 		pOutput->z       = 0.95f;
 		pOutput->valid_w = 1;
 	}
@@ -1004,22 +1008,31 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 		if (cache_vert && isfinite(cache_vert->x) && isfinite(cache_vert->y))
 		{
 			/* a value is found, it is from the current session and is unambiguous (there was only one value recorded at that position) */
-			pOutput->x = cache_vert->x + xOffs;
-			pOutput->y = cache_vert->y + yOffs;
+			x = cache_vert->x + xOffs;
+			y = cache_vert->y + yOffs;
 			pOutput->z = 0.95f;
 			pOutput->w = cache_vert->z;
 			pOutput->valid_w = 0;	/* iCB: Getting the wrong w component causes too great an error when using perspective correction so disable it */
 		}
 		else
 		{
-			pOutput->x = (float)psxX + xOffs;
-			pOutput->y = (float)psxY + yOffs;
+			x = (float)psxX + xOffs;
+			y = (float)psxY + yOffs;
 			pOutput->valid_w = 0;
 		}
 	}
 
-	pOutput->x = PGXP_WrapScreenCoordinate(pOutput->x);
-	pOutput->y = PGXP_WrapScreenCoordinate(pOutput->y);
+	x = PGXP_WrapScreenCoordinate(x);
+	y = PGXP_WrapScreenCoordinate(y);
+#ifdef __SSE2__
+	/* In one: the caller reads both at once, which waits for two writes
+	 * until they are in the cache */
+	_mm_storel_pi((__m64*)&pOutput->x,
+			_mm_unpacklo_ps(_mm_set_ss(x), _mm_set_ss(y)));
+#else
+	pOutput->x = x;
+	pOutput->y = y;
+#endif
 
 	return 1;
 }

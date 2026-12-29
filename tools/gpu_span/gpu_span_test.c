@@ -19,7 +19,8 @@
  * the same at every resolution, as emulated GPU timing must be.
  *
  * usage: gpu_span_test <core> <1x|2x|4x> [deinterlacer]
- * With a deinterlacer's name the picture is an interlaced one of 480 lines,
+ * With a deinterlacer's name the picture is an interlaced one of 480 lines
+ * and one of 240 by turns, changing while the list is drawn,
  * and the list ends with polygons that skip the lines of the field shown.
  * Runs in the current directory: it writes the probe EXE and an all-zero
  * BIOS image there. */
@@ -83,13 +84,12 @@ struct pinned
    uint32_t    ram;
 };
 
-/* Main RAM after FRAMES frames, the same at every internal resolution: the
- * probe counts its waits for the GPU's DMA into RAM, and emulated GPU timing
- * does not depend on the resolution. (With the deinterlacer off the lines
- * the hardware skips are drawn, and their texture cache misses count.) */
+/* Main RAM after FRAMES frames, the same at every internal resolution and
+ * with every deinterlacer: the probe counts its waits for the GPU's DMA into
+ * RAM, and emulated GPU timing depends on neither (with the deinterlacer
+ * off the lines the hardware skips are drawn, and take no time). */
 #define PINNED_RAM       0x5c73d533u
-#define PINNED_RAM_WEAVE 0x50b3c598u
-#define PINNED_RAM_OFF   0x24d2e877u
+#define PINNED_RAM_INTER 0x3000dfa8u
 
 /* From the scalar renderer (an ARMv7 build without NEON), FRAMES frames. */
 static const struct pinned pins[] =
@@ -97,15 +97,15 @@ static const struct pinned pins[] =
    { "1x", NULL, 0x017fd5fbu, 0xde0df6d5u, PINNED_RAM },
    { "2x", NULL, 0xa14e7bedu, 0xd3c25a6du, PINNED_RAM },
    { "4x", NULL, 0x01939ea6u, 0x370eef0du, PINNED_RAM },
-   { "1x", "weave", 0xd6ca722du, 0xb15ce905u, PINNED_RAM_WEAVE },
-   { "2x", "weave", 0x448b53c8u, 0x57088f65u, PINNED_RAM_WEAVE },
-   { "1x", "off",   0xf83b44e1u, 0x0e5b41f5u, PINNED_RAM_OFF },
-   { "2x", "off",   0x5fd2066fu, 0xaead607du, PINNED_RAM_OFF }
+   { "1x", "weave", 0x86860ddbu, 0x39607d35u, PINNED_RAM_INTER },
+   { "2x", "weave", 0x8b7a7b10u, 0xeeababc5u, PINNED_RAM_INTER },
+   { "1x", "off",   0xee1ee741u, 0x7c385525u, PINNED_RAM_INTER },
+   { "2x", "off",   0x8d1ccc08u, 0xf72d2e75u, PINNED_RAM_INTER }
 };
 
 
 static const char *resolution = "1x";
-/* A 480-line interlaced picture instead: its deinterlacer, or NULL */
+/* A 480-line interlaced picture now and then: its deinterlacer, or NULL */
 static const char *interlaced;
 static uint32_t    video_hash;
 
@@ -530,6 +530,19 @@ static int write_probe(void)
    n = emit(code, n, 0xAD0910A8u);                        /* D2_CHCR: list */
    wait = n;
    n = emit(code, n, 0x26100001u);                        /* addiu s0,s0,1 */
+   if (interlaced)
+   {
+      /* interlaced or not by turns, for 32 looks at a time */
+      n = emit(code, n, 0x00104942u);                     /* srl t1,s0,5 */
+      n = emit(code, n, 0x31290001u);                     /* andi t1,t1,1 */
+      n = emit(code, n, 0x00095140u);                     /* sll t2,t1,5 */
+      n = emit(code, n, 0x00094880u);                     /* sll t1,t1,2 */
+      n = emit(code, n, 0x012A4821u);                     /* addu t1,t1,t2 */
+      n = emit(code, n, 0x3C0A0800u);                     /* lui t2,0x0800 */
+      n = emit(code, n, 0x012A4825u);                     /* or t1,t1,t2 */
+      n = emit(code, n, 0x35290001u);                     /* ori t1,t1,1 */
+      n = emit(code, n, 0xAD091814u);                     /* GP1(08h) */
+   }
    n = emit(code, n, 0x8D0910A8u);                        /* lw t1,CHCR */
    n = emit(code, n, 0x00000000u);
    n = emit(code, n, 0x3C0A0100u);                        /* lui t2,0x0100 */
@@ -622,6 +635,9 @@ static const char *get_var(const char *key)
       return "disabled";
    if (!strcmp(key, "beetle_psx_internal_resolution"))
       return resolution;
+   /* the drawing takes its own time at 1x, as with one processor */
+   if (!strcmp(key, "beetle_psx_gpu_thread"))
+      return "disabled";
    if (!strcmp(key, "beetle_psx_deinterlacer") && interlaced)
       return interlaced;
    return NULL;

@@ -470,10 +470,13 @@ options only while a disc that has patches is loaded.
   resets, CPU mode switches and reloads. Needs a built core.
 - `sh tools/gpu_span/run.sh` - the software rasterizer's textured spans against
   VRAM and frame hashes pinned from the scalar renderer, at 1x, 2x and 4x and
-  interlaced, with the same emulated GPU timing at each scale, and triangles
+  interlaced, with the same emulated GPU timing at each, and triangles
   through the GTE, affine and with PGXP's perspective-correct texturing,
   sprites with the time they take, and lists of commands of every kind. Needs
   a built core; runs an ARM build under qemu too.
+- `sh tools/glhost/timing_lanes.sh` - the emulated GPU's time is the same on
+  every renderer, and with a savestate loaded at every frame. Needs a
+  `HAVE_HW=1` core.
 - `sh tools/gpu_thread/run.sh` - the GPU thread against the inline
   renderer: VRAM, pictures, GPUREAD and emulated GPU timing with the thread
   off, on and switched mid-run, at 1x, 2x and 4x, with PGXP and the "Off"

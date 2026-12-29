@@ -704,9 +704,9 @@ DEFINE_TimingColumns(2)
 /* What DrawSprite charges DrawTimeAvail, drawing nothing: the same rows,
  * clipping and line skipping, and for a textured sprite the same texels
  * through the native timing tags.  The emulation thread's half of a sprite
- * while the GPU thread draws it; inline at an upscale, the texels alone
- * (rows false), which DrawSprite charges at 1x through the texture cache
- * it draws from.  mo is the texture mode, -1 untextured. */
+ * while the GPU thread draws it; inline, where the rasterizer does not
+ * charge (gpu_set_role), the texels alone (rows false), which DrawSprite
+ * else charges through the texture cache it draws from.  mo is the texture mode, -1 untextured. */
 static void SpriteTiming(PS_GPU *gpu, int32_t x_arg, int32_t y_arg,
       int32_t w, int32_t h, uint8_t u_arg, uint8_t v_arg, int mo,
       bool blend_or_mask, bool rows)
@@ -752,9 +752,9 @@ static void SpriteTiming(PS_GPU *gpu, int32_t x_arg, int32_t y_arg,
 
    for (y = y_start; y < y_bound; y++)
    {
-      if (!LineSkipTest(gpu, y))
+      if (!DfeWouldSkip(gpu, y))
       {
-         if (rows && x_bound > x_start && !DfeWouldSkip(gpu, y))
+         if (rows && x_bound > x_start)
          {
             int32_t suck_time = x_bound - x_start;
             if (blend_or_mask)

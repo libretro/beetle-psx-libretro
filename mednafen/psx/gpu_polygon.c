@@ -1988,11 +1988,9 @@ static INLINE void DrawSpan_##SUFFIX(PS_GPU *gpu, int y, int32_t wrapped_y, unsi
       ig.pct_u_over_w += idl->d_u_over_w_dx * (float)x_ig_adjust + idl->d_u_over_w_dy * (float)y; \
       ig.pct_v_over_w += idl->d_v_over_w_dx * (float)x_ig_adjust + idl->d_v_over_w_dy * (float)y; \
    } \
-   /* Charge only native rows admitted by the PS1 field rules (at a \
-    * scale of 1: gpu_tri_time charges for an upscaled triangle) */ \
-   if (GPU_RASTER_CHARGES(gpu) \
-         && wrapped_y == (int32_t)native_y * scale \
-         && !DfeWouldSkip(gpu, native_y)) { \
+   /* Else gpu_tri_time has: above a scale of 1, and where lines are \
+    * drawn that the hardware skips */ \
+   if (GPU_RASTER_CHARGES(gpu)) { \
       if ((GOURAUD_LIT) || (TEXTURED_LIT)) \
          gpu->DrawTimeAvail -= w * 2; \
       else if (((BM_VAL) >= 0) || (ME_LIT)) \
@@ -2506,7 +2504,7 @@ GPU_DRAW_SLICE_3(DRAWTRI_T1_BMGROUP(1, 1, 2))
 
 GPU_SPAN_INLINE void gpu_tri_time_row(PS_GPU *gpu, const int32_t x_start,
       const int32_t x_bound, uint32_t u, uint32_t v, const i_deltas *idl,
-      const bool charged, const int kind)
+      const int kind)
 {
    int32_t w = x_bound - x_start;
    int32_t x = gpu_wrap_draw_coord(x_start, 1);
@@ -2522,9 +2520,8 @@ GPU_SPAN_INLINE void gpu_tri_time_row(PS_GPU *gpu, const int32_t x_start,
       w = gpu->ClipX1 + 1 - x;
    if (w <= 0)
       return;
-   if (charged)
-      gpu->DrawTimeAvail -= (kind == TRI_TIME_PLAIN) ? w
-         : (kind == TRI_TIME_BLENDED) ? w + ((w + 1) >> 1) : w * 2;
+   gpu->DrawTimeAvail -= (kind == TRI_TIME_PLAIN) ? w
+      : (kind == TRI_TIME_BLENDED) ? w + ((w + 1) >> 1) : w * 2;
    if (kind <= TRI_TIME_TM2)
    {
       u += idl->du_dx * (uint32_t)(x_start + skipped);
@@ -2609,7 +2606,7 @@ GPU_SPAN_INLINE void gpu_tri_time(PS_GPU *gpu, const tri_vertex *drawn, const in
             gpu->DrawTimeAvail -= 2;
             continue;
          }
-         if (interlaced && LineSkipTest(gpu, (unsigned)y))
+         if (interlaced && DfeWouldSkip(gpu, (unsigned)y))
             continue;
          if (kind <= TRI_TIME_TM2)
          {
@@ -2617,8 +2614,7 @@ GPU_SPAN_INLINE void gpu_tri_time(PS_GPU *gpu, const tri_vertex *drawn, const in
             row_v = v + idl.dv_dy * (uint32_t)yi;
          }
          gpu_tri_time_row(gpu, GetPolyXFP_Int(lc), GetPolyXFP_Int(rc),
-               row_u, row_v, &idl,
-               !interlaced || !DfeWouldSkip(gpu, (unsigned)y), kind);
+               row_u, row_v, &idl, kind);
       }
    }
 }
@@ -2851,9 +2847,12 @@ static NO_INLINE void Command_DrawPolygon_NV##NV_LIT##_G##GOURAUD_LIT##_T##TEXTU
          uint32_t raw_color = (*cb & 0xFFFFFF); \
          const PGXP_value *pgxp_col = NULL; \
          const PGXP_fog *pgxp_fog = NULL; \
-         vertices[v].r = raw_color & 0xFF; \
-         vertices[v].g = (raw_color >> 8) & 0xFF; \
-         vertices[v].b = (raw_color >> 16) & 0xFF; \
+         const int32_t raw_r = (int32_t)(raw_color & 0xFF); \
+         const int32_t raw_g = (int32_t)((raw_color >> 8) & 0xFF); \
+         const int32_t raw_b = (int32_t)(raw_color >> 16); \
+         vertices[v].r = raw_r; \
+         vertices[v].g = raw_g; \
+         vertices[v].b = raw_b; \
          /* Renderer slice: recover the GTE's pre-saturation colour where \
           * the shadow is accepted (v==0 covers the flat/command word, \
           * whose CD byte the GTE carries). The accept rule guarantees a \
@@ -2910,9 +2909,9 @@ static NO_INLINE void Command_DrawPolygon_NV##NV_LIT##_G##GOURAUD_LIT##_T##TEXTU
          } \
          else \
          { \
-            vertices[v].cf[0] = (float)vertices[v].r / 255.0f; \
-            vertices[v].cf[1] = (float)vertices[v].g / 255.0f; \
-            vertices[v].cf[2] = (float)vertices[v].b / 255.0f; \
+            vertices[v].cf[0] = (float)raw_r / 255.0f; \
+            vertices[v].cf[1] = (float)raw_g / 255.0f; \
+            vertices[v].cf[2] = (float)raw_b / 255.0f; \
          } \
          cb++; \
       } \

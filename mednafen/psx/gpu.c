@@ -466,10 +466,30 @@ static void GPU_set_upscale_factor(uint8_t factor)
    gpu_set_role(&GPU, GPU.role);
 }
 
-/* Who charges timing, after the renderer or PGXP changed */
+/* Who charges timing, after the renderer, PGXP, the deinterlacer or the
+ * display mode changed */
 void GPU_RefreshTiming(void)
 {
+   const bool walked = GPU.timing == GPU_TIMING_WALK;
+   unsigned   i;
+
    gpu_set_role(&GPU, GPU.role);
+   if (!walked || GPU.timing != GPU_TIMING_RASTER)
+      return;
+   /* The rasterizer goes on from the lines the walk has in the cache, not
+    * from those it has drawn from itself */
+   for (i = 0; i < 256; i++)
+   {
+      const uint32_t line = GPU.TexCacheTimingTag[i];
+      if (GPU.TexCache[i].Tag == line)
+         continue;
+      GPU.TexCache[i].Tag = line;
+      if (line != ~0U)
+         memcpy(GPU.TexCache[i].Data, &GPU.vram[line & 0x7FFFC],
+               sizeof(GPU.TexCache[i].Data));
+   }
+   GPU.last_tex_line = ~0U;
+   GPU.last_tex_c    = NULL;
 }
 
 
@@ -1614,6 +1634,7 @@ static void GPU_SoftReset(void) /* Control command 0x00 */
    GPU.DisplayFB_YStart = 0;
 
    GPU.DisplayMode = 0;
+   GPU_RefreshTiming();
 
    GPU.HorizStart = 0x200;
    GPU.HorizEnd = 0xC00;
@@ -2419,8 +2440,11 @@ static INLINE void gpu_write(const int32_t timestamp, uint32_t A, uint32_t V,
          case 0x08:
             /* So is a new width, depth or interlacing */
             if (GPU.DisplayMode != (V & 0xFF))
+            {
                GPU.display_change_count++;
-            GPU.DisplayMode = V & 0xFF;
+               GPU.DisplayMode = V & 0xFF;
+               GPU_RefreshTiming();
+            }
             RHI_UpdateDisplayMode();
             break;
 
@@ -4790,9 +4814,8 @@ void GPU_RestoreStateP1(bool load, bool sizing)
    {
       unsigned j;
       TexCache_Tag[i] = GPU.TexCache[i].Tag;
-      /* where the drawing charges its time from the cache itself (1x,
-       * nothing drawn enhanced) its own tags are the timing tags; else
-       * the timing walk's (gpu_set_role), at 1x too when enhanced */
+      /* where the drawing charges its time from the cache itself its own
+       * tags are the timing tags; else the timing walk's (gpu_set_role) */
       TexCache_TimingTag[i] = GPU.timing == GPU_TIMING_RASTER
          ? GPU.TexCache[i].Tag : GPU.TexCacheTimingTag[i];
 
@@ -5029,6 +5052,8 @@ static void gpu_restore_clut(void)
 static void gpu_restore_state_p3(bool upload_all, bool restore_vram)
 {
    unsigned i;
+   /* the state's display mode has a say in it, and then the tags are its */
+   gpu_set_role(&GPU, GPU.role);
    for(i = 0; i < 256; i++)
    {
       unsigned j;
