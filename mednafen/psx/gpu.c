@@ -992,6 +992,9 @@ bool GPU_Init(bool pal_clock_and_tv,
       return false;
 
    GPU.HardwarePALType = pal_clock_and_tv;
+#ifdef GPU_TABLE_RUNTIME
+   gpu_has_table = (cpu_features_get() & RETRO_SIMD_SSSE3) != 0;
+#endif
 
    for(y = 0; y < 4; y++)
    {

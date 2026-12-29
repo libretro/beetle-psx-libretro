@@ -150,7 +150,8 @@ typedef struct
    uint16_t line[SPR_COLUMNS];       /* the line's place in a row of VRAM, a
                                       * multiple of 4, and SPR_ALONG */
    uint16_t first[SPR_COLUMNS + 1];  /* the first column in it, and the end */
-   uint8_t  texel[SPR_COLUMNS];      /* which of the line's texels */
+   uint8_t  texel[SPR_COLUMNS + 16]; /* which of the line's texels (and
+                                      * what is read past the last) */
 } sprite_columns;
 
 /* n columns: the first drawn has texture coordinate u and is past columns
@@ -305,6 +306,70 @@ GPU_SPAN_INLINE void sprite_row_read(PS_GPU *gpu, const sprite_columns *cols,
    for (i = 0; i < 8; i++)
       tex[n + i] = 0;
 }
+
+#ifdef GPU_TABLE_WALK
+/* The same for texels of 4 bits, sixteen at a time, in any order: which of
+ * the line's 16, and which of the 16 colours that is, are looked up by byte
+ * shuffles (gpu_texel_walk_table) */
+GPU_TABLE_TARGET static NO_INLINE void sprite_row_table(PS_GPU *gpu,
+      const sprite_columns *cols, uint8_t v, int n, uint16_t *tex,
+      const int track)
+{
+   const uint32_t row   = ((v & gpu->SUCV.TWY_AND) + gpu->SUCV.TWY_ADD) << 10;
+   const PS_GPU_TexCache_t *c = (const PS_GPU_TexCache_t*)gpu->last_tex_c;
+   uint32_t       last  = c ? gpu->last_tex_line : ~0u;
+   int            i     = 0, k;
+#if defined(__SSE2__)
+   const __m128i m4      = _mm_set1_epi8(0xF);
+   __m128i       clut_lo, clut_hi;
+   GPU_CLUT_BYTES(gpu, clut_lo, clut_hi);
+#else
+   uint8x8x2_t   clut_lo, clut_hi;
+   GPU_CLUT_BYTES(gpu, clut_lo, clut_hi);
+#endif
+   for (k = 0; i < n; k++)
+   {
+      const uint32_t line = row + (cols->line[k] & ~SPR_ALONG);
+      const int      end  = cols->first[k + 1] < n ? cols->first[k + 1] : n;
+      if (line != last)
+      {
+         c    = gpu_texel_line(gpu, line, 0, track);
+         last = line;
+      }
+      {
+#if defined(__SSE2__)
+         __m128i each = _mm_loadl_epi64((const __m128i*)c->Data);
+         each = _mm_unpacklo_epi8(_mm_and_si128(each, m4),
+               _mm_and_si128(_mm_srli_epi16(each, 4), m4));
+         for (; i < end; i += 16)
+         {
+            const __m128i at = _mm_shuffle_epi8(each,
+                  _mm_loadu_si128((const __m128i*)&cols->texel[i]));
+            const __m128i lo = _mm_shuffle_epi8(clut_lo, at);
+            const __m128i hi = _mm_shuffle_epi8(clut_hi, at);
+            _mm_storeu_si128((__m128i*)&tex[i], _mm_unpacklo_epi8(lo, hi));
+            _mm_storeu_si128((__m128i*)&tex[i + 8], _mm_unpackhi_epi8(lo, hi));
+         }
+#else
+         const uint8x8_t   two  = vld1_u8((const uint8_t*)c->Data);
+         const uint8x8x2_t each = vzip_u8(vand_u8(two, vdup_n_u8(0xF)),
+               vshr_n_u8(two, 4));
+         for (; i < end; i += 8)
+         {
+            const uint8x8_t at = vtbl2_u8(each, vld1_u8(&cols->texel[i]));
+            vst1q_u16(&tex[i], vorrq_u16(vmovl_u8(vtbl2_u8(clut_lo, at)),
+                     vshll_n_u8(vtbl2_u8(clut_hi, at), 8)));
+         }
+#endif
+      }
+      i = end;
+   }
+   gpu->last_tex_line = last;
+   gpu->last_tex_c    = (void*)c;
+   for (i = 0; i < 8; i++)
+      tex[n + i] = 0;
+}
+#endif
 
 /* Native pixels of a row at an upscale, each over its whole block */
 static void sprite_row_put(const PS_GPU *gpu, uint16_t *dest,
@@ -463,12 +528,17 @@ GPU_SPAN_INLINE bool sprite_row(PS_GPU *gpu, const sprite_columns *cols,
       const int MO_LIT, const int TRACK,
       void (*draw)(PS_GPU*, int32_t, int32_t, int32_t, const uint16_t*, uint32_t))
 {
-   uint16_t tex[SPR_COLUMNS + 8];
+   uint16_t tex[SPR_COLUMNS + 16];
    if (gpu->ov_view && gpu->upscale_factor > 1)
       return false;
    while (w > 0)
    {
       const int n = w < cols->n ? w : cols->n;
+#ifdef GPU_TABLE_WALK
+      if (MO_LIT == 0 && gpu_has_table)
+         sprite_row_table(gpu, cols, v, n, tex, TRACK);
+      else
+#endif
       if (gpu->upscale_factor == 1)
          sprite_row_read(gpu, cols, v, n, tex, MO_LIT, TRACK, 1);
       else

@@ -21,6 +21,21 @@
 #include <emmintrin.h>
 #endif
 
+/* SSSE3 has a byte shuffle, which looks up sixteen colours at once. A build
+ * for less has it in functions of their own, chosen at run time. */
+#if defined(__SSSE3__)
+#include <tmmintrin.h>
+#define GPU_TABLE_WALK
+#define GPU_TABLE_TARGET
+#elif defined(__SSE2__) && defined(__has_attribute) && defined(__has_include)
+#if __has_attribute(target) && __has_include(<tmmintrin.h>)
+#include <tmmintrin.h>
+#define GPU_TABLE_WALK
+#define GPU_TABLE_RUNTIME
+#define GPU_TABLE_TARGET __attribute__((target("ssse3")))
+#endif
+#endif
+
 /* NEON counterpart to the SSE2 GPU fast paths.  __ARM_NEON is defined
  * by both AArch64 (-march=armv8-a, NEON is mandatory) and 32-bit ARM
  * built with -mfpu=neon; __ARM_NEON__ is the older spelling some
@@ -32,6 +47,10 @@
 #include <arm_neon.h>
 #ifndef GPU_HAVE_NEON
 #define GPU_HAVE_NEON 1
+#endif
+#ifndef MSB_FIRST
+#define GPU_TABLE_WALK
+#define GPU_TABLE_TARGET
 #endif
 #endif
 
@@ -148,6 +167,13 @@ static void ov_texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v);
 /* Column phases shared by the raster lanes, rebuilt after they settle
  * (defined in gpu.c) */
 extern GPU_DRAW_LOCAL uint8_t gpu_dither_columns[1024 * PSX_MAX_RESOLUTION_SCALE];
+
+/* Whether the processor has what GPU_TABLE_WALK's functions are made of */
+#ifdef GPU_TABLE_RUNTIME
+extern GPU_DRAW_LOCAL bool gpu_has_table;
+#else
+#define gpu_has_table true
+#endif
 
 static const int8_t dither_table[4][4] =
 {
@@ -1126,6 +1152,9 @@ static INLINE void gpu_dispatch_command(PS_GPU *g, uint32_t cc, bool cont,
 #ifndef GPU_DRAW_PART
 gpu_overlay_t gpu_ov;
 GPU_DRAW_LOCAL uint8_t gpu_dither_columns[1024 * PSX_MAX_RESOLUTION_SCALE];
+#ifdef GPU_TABLE_RUNTIME
+GPU_DRAW_LOCAL bool gpu_has_table;
+#endif
 #endif
 
 /* Tile (tx, ty) from VRAM into the overlay, at the internal resolution */

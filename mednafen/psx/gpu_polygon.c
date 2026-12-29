@@ -738,7 +738,79 @@ typedef struct
    /* The next eight's own coordinates, for the perspective-correct ones: a
     * u of -1 has the affine ones above. NULL for an affine span */
    const int32_t *pct_u, *pct_v;
+#ifdef GPU_TABLE_WALK
+   /* The 16 colours of 4 bit texels, their low bytes and their high ones,
+    * where they are looked up eight at a time (gpu_texel_walk_table) */
+#if defined(__SSE2__)
+   __m128i clut_lo, clut_hi;
+#else
+   uint8x8x2_t clut_lo, clut_hi;
+#endif
+   bool    table, steep;
+#endif
 } gpu_texel_walk;
+
+/* The next eight pixels' texture coordinates, windowed, and on past them */
+#if defined(__SSE2__)
+typedef __m128i gpu_lanes4;
+#define GPU_WALK_COORDS(t, x0, x1, y0, y1) \
+   do { \
+      __m128i u0_ = _mm_srli_epi32((t)->u0, 24), u1_ = _mm_srli_epi32((t)->u1, 24); \
+      __m128i v0_ = _mm_srli_epi32((t)->v0, 24), v1_ = _mm_srli_epi32((t)->v1, 24); \
+      if ((t)->pct_u) \
+      { \
+         const __m128i pu0_ = _mm_loadu_si128((const __m128i*)&(t)->pct_u[0]); \
+         const __m128i pu1_ = _mm_loadu_si128((const __m128i*)&(t)->pct_u[4]); \
+         const __m128i pv0_ = _mm_loadu_si128((const __m128i*)&(t)->pct_v[0]); \
+         const __m128i pv1_ = _mm_loadu_si128((const __m128i*)&(t)->pct_v[4]); \
+         const __m128i a0_  = _mm_srai_epi32(pu0_, 31), a1_ = _mm_srai_epi32(pu1_, 31); \
+         u0_ = _mm_or_si128(_mm_and_si128(a0_, u0_), _mm_andnot_si128(a0_, pu0_)); \
+         u1_ = _mm_or_si128(_mm_and_si128(a1_, u1_), _mm_andnot_si128(a1_, pu1_)); \
+         v0_ = _mm_or_si128(_mm_and_si128(a0_, v0_), _mm_andnot_si128(a0_, pv0_)); \
+         v1_ = _mm_or_si128(_mm_and_si128(a1_, v1_), _mm_andnot_si128(a1_, pv1_)); \
+      } \
+      (x0) = _mm_add_epi32(_mm_and_si128(u0_, (t)->x_and), (t)->x_add); \
+      (x1) = _mm_add_epi32(_mm_and_si128(u1_, (t)->x_and), (t)->x_add); \
+      (y0) = _mm_add_epi32(_mm_and_si128(v0_, (t)->y_and), (t)->y_add); \
+      (y1) = _mm_add_epi32(_mm_and_si128(v1_, (t)->y_and), (t)->y_add); \
+   } while (0)
+#define GPU_WALK_ON(t) \
+   do { \
+      (t)->u0 = _mm_add_epi32((t)->u0, (t)->du8); \
+      (t)->u1 = _mm_add_epi32((t)->u1, (t)->du8); \
+      (t)->v0 = _mm_add_epi32((t)->v0, (t)->dv8); \
+      (t)->v1 = _mm_add_epi32((t)->v1, (t)->dv8); \
+   } while (0)
+#else
+typedef uint32x4_t gpu_lanes4;
+#define GPU_WALK_COORDS(t, x0, x1, y0, y1) \
+   do { \
+      uint32x4_t u0_ = vshrq_n_u32((t)->u0, 24), u1_ = vshrq_n_u32((t)->u1, 24); \
+      uint32x4_t v0_ = vshrq_n_u32((t)->v0, 24), v1_ = vshrq_n_u32((t)->v1, 24); \
+      if ((t)->pct_u) \
+      { \
+         const int32x4_t  pu0_ = vld1q_s32(&(t)->pct_u[0]); \
+         const int32x4_t  pu1_ = vld1q_s32(&(t)->pct_u[4]); \
+         const uint32x4_t a0_  = vcltq_s32(pu0_, vdupq_n_s32(0)); \
+         const uint32x4_t a1_  = vcltq_s32(pu1_, vdupq_n_s32(0)); \
+         u0_ = vbslq_u32(a0_, u0_, vreinterpretq_u32_s32(pu0_)); \
+         u1_ = vbslq_u32(a1_, u1_, vreinterpretq_u32_s32(pu1_)); \
+         v0_ = vbslq_u32(a0_, v0_, vreinterpretq_u32_s32(vld1q_s32(&(t)->pct_v[0]))); \
+         v1_ = vbslq_u32(a1_, v1_, vreinterpretq_u32_s32(vld1q_s32(&(t)->pct_v[4]))); \
+      } \
+      (x0) = vaddq_u32(vandq_u32(u0_, (t)->x_and), (t)->x_add); \
+      (x1) = vaddq_u32(vandq_u32(u1_, (t)->x_and), (t)->x_add); \
+      (y0) = vaddq_u32(vandq_u32(v0_, (t)->y_and), (t)->y_add); \
+      (y1) = vaddq_u32(vandq_u32(v1_, (t)->y_and), (t)->y_add); \
+   } while (0)
+#define GPU_WALK_ON(t) \
+   do { \
+      (t)->u0 = vaddq_u32((t)->u0, (t)->du8); \
+      (t)->u1 = vaddq_u32((t)->u1, (t)->du8); \
+      (t)->v0 = vaddq_u32((t)->v0, (t)->dv8); \
+      (t)->v1 = vaddq_u32((t)->v1, (t)->dv8); \
+   } while (0)
+#endif
 
 /* Four texels' lines and places (gpu_texel_line's index, 16 bytes each) */
 #if defined(__SSE2__)
@@ -918,9 +990,46 @@ GPU_SPAN_INLINE gpu_texels gpu_texels_dither(const gpu_texels t,
 }
 #endif
 
+#ifdef GPU_TABLE_WALK
+/* The CLUT's first 16 colours, their low bytes and their high ones */
+#if defined(__SSE2__)
+#define GPU_CLUT_BYTES(gpu, lo, hi) \
+   do { \
+      const __m128i c0_  = _mm_loadu_si128((const __m128i*)&(gpu)->CLUT_Cache[0]); \
+      const __m128i c1_  = _mm_loadu_si128((const __m128i*)&(gpu)->CLUT_Cache[8]); \
+      const __m128i low_ = _mm_set1_epi16(0xFF); \
+      (lo) = _mm_packus_epi16(_mm_and_si128(c0_, low_), _mm_and_si128(c1_, low_)); \
+      (hi) = _mm_packus_epi16(_mm_srli_epi16(c0_, 8), _mm_srli_epi16(c1_, 8)); \
+   } while (0)
+#else
+#define GPU_CLUT_BYTES(gpu, lo, hi) \
+   do { \
+      const uint8x16x2_t c_ = vld2q_u8((const uint8_t*)(gpu)->CLUT_Cache); \
+      (lo).val[0] = vget_low_u8(c_.val[0]); \
+      (lo).val[1] = vget_high_u8(c_.val[0]); \
+      (hi).val[0] = vget_low_u8(c_.val[1]); \
+      (hi).val[1] = vget_high_u8(c_.val[1]); \
+   } while (0)
+#endif
+#endif
+
 GPU_SPAN_INLINE void gpu_texel_walk_start(const PS_GPU *gpu, gpu_texel_walk *t,
-      const i_group *ig, const i_deltas *idl)
+      const i_group *ig, const i_deltas *idl, const int MO_LIT, const int TRACK)
 {
+#ifdef GPU_TABLE_WALK
+   /* Eight texels are of two lines at most where the span goes across the
+    * texture, not down it: 3/16 of a texel a pixel, and two across */
+   if (MO_LIT == 0 && !TRACK)
+   {
+      t->table = gpu_has_table;
+      t->steep = idl->dv_dx + (3u << 20) > (3u << 21)
+         || idl->du_dx + (2u << 24) > (4u << 24);
+      if (t->table)
+      {
+         GPU_CLUT_BYTES(gpu, t->clut_lo, t->clut_hi);
+      }
+   }
+#endif
    GPU_LANES(t->u0, t->u1, ig->u, &idl->u);
    GPU_LANES(t->v0, t->v1, ig->v, &idl->v);
    t->du8   = GPU_STEP_LOAD(idl->u.eight);
@@ -978,65 +1087,19 @@ GPU_SPAN_INLINE gpu_texels gpu_texel_walk_run(PS_GPU *gpu, gpu_texel_walk *t,
    uint16_t tex[8];
 #endif
 
+   {
 #if defined(__SSE2__)
-   {
       const __m128i m10 = _mm_set1_epi32(1023);
-      __m128i u0 = _mm_srli_epi32(t->u0, 24), u1 = _mm_srli_epi32(t->u1, 24);
-      __m128i v0 = _mm_srli_epi32(t->v0, 24), v1 = _mm_srli_epi32(t->v1, 24);
-      __m128i x0, x1, y0, y1;
-      if (t->pct_u)
-      {
-         const __m128i pu0 = _mm_loadu_si128((const __m128i*)&t->pct_u[0]);
-         const __m128i pu1 = _mm_loadu_si128((const __m128i*)&t->pct_u[4]);
-         const __m128i pv0 = _mm_loadu_si128((const __m128i*)&t->pct_v[0]);
-         const __m128i pv1 = _mm_loadu_si128((const __m128i*)&t->pct_v[4]);
-         const __m128i a0  = _mm_srai_epi32(pu0, 31), a1 = _mm_srai_epi32(pu1, 31);
-         u0 = _mm_or_si128(_mm_and_si128(a0, u0), _mm_andnot_si128(a0, pu0));
-         u1 = _mm_or_si128(_mm_and_si128(a1, u1), _mm_andnot_si128(a1, pu1));
-         v0 = _mm_or_si128(_mm_and_si128(a0, v0), _mm_andnot_si128(a0, pv0));
-         v1 = _mm_or_si128(_mm_and_si128(a1, v1), _mm_andnot_si128(a1, pv1));
-      }
-      x0 = _mm_add_epi32(_mm_and_si128(u0, t->x_and), t->x_add);
-      x1 = _mm_add_epi32(_mm_and_si128(u1, t->x_and), t->x_add);
-      y0 = _mm_add_epi32(_mm_and_si128(v0, t->y_and), t->y_add);
-      y1 = _mm_add_epi32(_mm_and_si128(v1, t->y_and), t->y_add);
-      GPU_TEXEL_PLACE(0, x0, y0);
-      GPU_TEXEL_PLACE(4, x1, y1);
-      t->u0 = _mm_add_epi32(t->u0, t->du8);
-      t->u1 = _mm_add_epi32(t->u1, t->du8);
-      t->v0 = _mm_add_epi32(t->v0, t->dv8);
-      t->v1 = _mm_add_epi32(t->v1, t->dv8);
-   }
 #else
-   {
       const uint32x4_t m10 = vdupq_n_u32(1023);
       const int32x4_t  sh  = vdupq_n_s32(-(2 - MO_LIT));
-      uint32x4_t u0 = vshrq_n_u32(t->u0, 24), u1 = vshrq_n_u32(t->u1, 24);
-      uint32x4_t v0 = vshrq_n_u32(t->v0, 24), v1 = vshrq_n_u32(t->v1, 24);
-      uint32x4_t x0, x1, y0, y1;
-      if (t->pct_u)
-      {
-         const int32x4_t  pu0 = vld1q_s32(&t->pct_u[0]);
-         const int32x4_t  pu1 = vld1q_s32(&t->pct_u[4]);
-         const uint32x4_t a0  = vcltq_s32(pu0, vdupq_n_s32(0));
-         const uint32x4_t a1  = vcltq_s32(pu1, vdupq_n_s32(0));
-         u0 = vbslq_u32(a0, u0, vreinterpretq_u32_s32(pu0));
-         u1 = vbslq_u32(a1, u1, vreinterpretq_u32_s32(pu1));
-         v0 = vbslq_u32(a0, v0, vreinterpretq_u32_s32(vld1q_s32(&t->pct_v[0])));
-         v1 = vbslq_u32(a1, v1, vreinterpretq_u32_s32(vld1q_s32(&t->pct_v[4])));
-      }
-      x0 = vaddq_u32(vandq_u32(u0, t->x_and), t->x_add);
-      x1 = vaddq_u32(vandq_u32(u1, t->x_and), t->x_add);
-      y0 = vaddq_u32(vandq_u32(v0, t->y_and), t->y_add);
-      y1 = vaddq_u32(vandq_u32(v1, t->y_and), t->y_add);
+#endif
+      gpu_lanes4 x0, x1, y0, y1;
+      GPU_WALK_COORDS(t, x0, x1, y0, y1);
       GPU_TEXEL_PLACE(0, x0, y0);
       GPU_TEXEL_PLACE(4, x1, y1);
-      t->u0 = vaddq_u32(t->u0, t->du8);
-      t->u1 = vaddq_u32(t->u1, t->du8);
-      t->v0 = vaddq_u32(t->v0, t->dv8);
-      t->v1 = vaddq_u32(t->v1, t->dv8);
+      GPU_WALK_ON(t);
    }
-#endif
 
 #ifdef GPU_TEXELS_IN_REGS
    if (n == 8)
@@ -1110,6 +1173,180 @@ DEFINE_gpu_texel_walk(MO1_tk, 1, 1)
 DEFINE_gpu_texel_walk(MO2_tk, 2, 1)
 #endif
 
+#ifdef GPU_TABLE_WALK
+/* All ones, then all zeroes: from 8 - n on, the lanes of n pixels */
+static const uint16_t gpu_lanes_on[16] =
+{
+   0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+   0, 0, 0, 0, 0, 0, 0, 0
+};
+
+/* gpu_texel_walk_MO0() with the colours looked up eight at a time. The bytes
+ * the texels are in come from the cache one by one, each from any line. */
+GPU_TABLE_TARGET GPU_TEXEL_WALK gpu_texel_walk_steep(PS_GPU *gpu,
+      gpu_texel_walk *t, int n)
+{
+   enum { MO_LIT = 0 };
+   uint32_t line[8], at[8], up[8];
+   uint64_t bytes = 0;
+   gpu_lanes4 x0, x1, y0, y1;
+   int      l;
+#if defined(__SSE2__)
+   const __m128i m10 = _mm_set1_epi32(1023), m4 = _mm_set1_epi8(0xF);
+   const __m128i one = _mm_set1_epi32(1);
+   __m128i  b, odd;
+#else
+   const uint32x4_t m10 = vdupq_n_u32(1023), one = vdupq_n_u32(1);
+   const int32x4_t  sh  = vdupq_n_s32(-2);
+   uint8x8_t b, odd;
+#endif
+
+   GPU_WALK_COORDS(t, x0, x1, y0, y1);
+   GPU_TEXEL_PLACE(0, x0, y0);
+   GPU_TEXEL_PLACE(4, x1, y1);
+   GPU_WALK_ON(t);
+   (void)up;
+#define GPU_TEXEL_BYTE(l) \
+   do { \
+      if (gpu->TexCache[at[l] >> 4].Tag != line[l]) \
+         gpu_texel_line(gpu, line[l], 0, 0); \
+      bytes |= (uint64_t)((const uint8_t*)gpu->TexCache)[at[l]] << (8 * (l)); \
+   } while (0)
+   if (n == 8)
+   {
+      GPU_TEXEL_BYTE(0);
+      GPU_TEXEL_BYTE(1);
+      GPU_TEXEL_BYTE(2);
+      GPU_TEXEL_BYTE(3);
+      GPU_TEXEL_BYTE(4);
+      GPU_TEXEL_BYTE(5);
+      GPU_TEXEL_BYTE(6);
+      GPU_TEXEL_BYTE(7);
+   }
+   else
+      for (l = 0; l < n; l++)
+         GPU_TEXEL_BYTE(l);
+#undef GPU_TEXEL_BYTE
+   gpu->last_tex_c = NULL; /* its entry may hold another line now */
+
+   /* Which half of the byte, then its colour */
+#if defined(__SSE2__)
+   odd = _mm_packs_epi32(_mm_cmpeq_epi32(_mm_and_si128(x0, one), one),
+         _mm_cmpeq_epi32(_mm_and_si128(x1, one), one));
+   odd = _mm_packs_epi16(odd, odd);
+   b   = _mm_loadl_epi64((const __m128i*)&bytes);
+   b   = _mm_and_si128(m4, _mm_or_si128(_mm_andnot_si128(odd, b),
+            _mm_and_si128(odd, _mm_srli_epi16(b, 4))));
+   return _mm_and_si128(_mm_loadu_si128((const __m128i*)&gpu_lanes_on[8 - n]),
+         _mm_unpacklo_epi8(_mm_shuffle_epi8(t->clut_lo, b),
+            _mm_shuffle_epi8(t->clut_hi, b)));
+#else
+   odd = vmovn_u16(vcombine_u16(vmovn_u32(vtstq_u32(x0, one)),
+            vmovn_u32(vtstq_u32(x1, one))));
+   b   = vcreate_u8(bytes);
+   b   = vbsl_u8(odd, vshr_n_u8(b, 4), vand_u8(b, vdup_n_u8(0xF)));
+   return vandq_u16(vld1q_u16(&gpu_lanes_on[8 - n]),
+         vorrq_u16(vmovl_u8(vtbl2_u8(t->clut_lo, b)),
+            vshll_n_u8(vtbl2_u8(t->clut_hi, b), 8)));
+#endif
+}
+
+/* gpu_texel_walk_MO0() with the texels, and then their colours, looked up
+ * eight at a time: a line of the cache is 16 texels, and the CLUT 16 colours
+ * of two bytes, each what one byte shuffle picks from. For texels of the
+ * first one's line and the last one's, both in the cache at once; what else
+ * there is that function does. */
+GPU_TABLE_TARGET GPU_TEXEL_WALK gpu_texel_walk_table(PS_GPU *gpu,
+      gpu_texel_walk *t, int n)
+{
+   uint32_t line[8];
+   uint32_t first, last;
+   const struct TexCache_t *c0, *c1;
+#if defined(__SSE2__)
+   const __m128i m10 = _mm_set1_epi32(1023), three = _mm_set1_epi32(3);
+   const __m128i m4  = _mm_set1_epi8(0xF);
+   const __m128i on  = _mm_loadu_si128((const __m128i*)&gpu_lanes_on[8 - n]);
+   __m128i u0, u1, v0, v1, l0, l1, w, is0, is1, at, b, texel;
+
+   GPU_WALK_COORDS(t, u0, u1, v0, v1);
+   l0 = _mm_andnot_si128(three, _mm_add_epi32(_mm_slli_epi32(v0, 10),
+            _mm_and_si128(_mm_srli_epi32(u0, 2), m10)));
+   l1 = _mm_andnot_si128(three, _mm_add_epi32(_mm_slli_epi32(v1, 10),
+            _mm_and_si128(_mm_srli_epi32(u1, 2), m10)));
+   _mm_storeu_si128((__m128i*)&line[0], l0);
+   _mm_storeu_si128((__m128i*)&line[4], l1);
+   first = line[0];
+   last  = line[n - 1];
+   w     = _mm_set1_epi32((int)first);
+   is0   = _mm_packs_epi32(_mm_cmpeq_epi32(l0, w), _mm_cmpeq_epi32(l1, w));
+   w     = _mm_set1_epi32((int)last);
+   is1   = _mm_packs_epi32(_mm_cmpeq_epi32(l0, w), _mm_cmpeq_epi32(l1, w));
+   if (_mm_movemask_epi8(_mm_andnot_si128(_mm_or_si128(is0, is1), on)))
+      return gpu_texel_walk_steep(gpu, t, n);
+#else
+   const uint32x4_t m10 = vdupq_n_u32(1023), three = vdupq_n_u32(3);
+   const uint16x8_t on  = vld1q_u16(&gpu_lanes_on[8 - n]);
+   uint32x4_t u0, u1, v0, v1, l0, l1, w;
+   uint16x8_t is0, is1;
+   uint8x8_t  at, b, texel;
+   uint8x8x2_t of;
+
+   GPU_WALK_COORDS(t, u0, u1, v0, v1);
+   l0 = vbicq_u32(vaddq_u32(vshlq_n_u32(v0, 10), vandq_u32(vshrq_n_u32(u0, 2), m10)), three);
+   l1 = vbicq_u32(vaddq_u32(vshlq_n_u32(v1, 10), vandq_u32(vshrq_n_u32(u1, 2), m10)), three);
+   vst1q_u32(&line[0], l0);
+   vst1q_u32(&line[4], l1);
+   first = line[0];
+   last  = line[n - 1];
+   w     = vdupq_n_u32(first);
+   is0   = vcombine_u16(vmovn_u32(vceqq_u32(l0, w)), vmovn_u32(vceqq_u32(l1, w)));
+   w     = vdupq_n_u32(last);
+   is1   = vcombine_u16(vmovn_u32(vceqq_u32(l0, w)), vmovn_u32(vceqq_u32(l1, w)));
+   if (vget_lane_u64(vreinterpret_u64_u8(vmovn_u16(
+                  vbicq_u16(on, vorrq_u16(is0, is1)))), 0))
+      return gpu_texel_walk_steep(gpu, t, n);
+#endif
+   c0 = gpu_texel_line(gpu, first, 0, 0);
+   c1 = c0;
+   if (last != first)
+   {
+      /* (one entry for both: each takes the other's place) */
+      if (c0 == &gpu->TexCache[((last >> 2) & 0x3) | ((last >> 8) & 0xFC)])
+         return gpu_texel_walk_steep(gpu, t, n);
+      c1 = gpu_texel_line(gpu, last, 0, 0);
+   }
+   gpu->last_tex_c = NULL; /* its entry may hold another line now */
+
+   GPU_WALK_ON(t);
+#if defined(__SSE2__)
+   /* The texel's place in its line; one of 80h and more picks 0 */
+   at    = _mm_and_si128(_mm_packs_epi32(u0, u1), _mm_set1_epi16(0xF));
+   b     = _mm_loadl_epi64((const __m128i*)c0->Data);
+   b     = _mm_unpacklo_epi8(_mm_and_si128(b, m4),
+         _mm_and_si128(_mm_srli_epi16(b, 4), m4));
+   texel = _mm_shuffle_epi8(b, _mm_packs_epi16(_mm_or_si128(at,
+               _mm_andnot_si128(is0, _mm_set1_epi16(-128))), at));
+   b     = _mm_loadl_epi64((const __m128i*)c1->Data);
+   b     = _mm_unpacklo_epi8(_mm_and_si128(b, m4),
+         _mm_and_si128(_mm_srli_epi16(b, 4), m4));
+   texel = _mm_or_si128(texel, _mm_shuffle_epi8(b, _mm_packs_epi16(_mm_or_si128(at,
+                  _mm_andnot_si128(is1, _mm_set1_epi16(-128))), at)));
+   return _mm_and_si128(on, _mm_unpacklo_epi8(
+            _mm_shuffle_epi8(t->clut_lo, texel), _mm_shuffle_epi8(t->clut_hi, texel)));
+#else
+   at    = vand_u8(vmovn_u16(vcombine_u16(vmovn_u32(u0), vmovn_u32(u1))), vdup_n_u8(0xF));
+   b     = vld1_u8((const uint8_t*)c0->Data);
+   of    = vzip_u8(vand_u8(b, vdup_n_u8(0xF)), vshr_n_u8(b, 4));
+   texel = vand_u8(vtbl2_u8(of, at), vmovn_u16(is0));
+   b     = vld1_u8((const uint8_t*)c1->Data);
+   of    = vzip_u8(vand_u8(b, vdup_n_u8(0xF)), vshr_n_u8(b, 4));
+   texel = vorr_u8(texel, vand_u8(vtbl2_u8(of, at), vmovn_u16(is1)));
+   return vandq_u16(on, vorrq_u16(vmovl_u8(vtbl2_u8(t->clut_lo, texel)),
+            vshll_n_u8(vtbl2_u8(t->clut_hi, texel), 8)));
+#endif
+}
+#endif
+
 GPU_SPAN_INLINE gpu_texels gpu_texel_walk_next(PS_GPU *gpu, gpu_texel_walk *t,
       const int n, const int MO_LIT, const int TRACK)
 {
@@ -1120,6 +1357,11 @@ GPU_SPAN_INLINE gpu_texels gpu_texel_walk_next(PS_GPU *gpu, gpu_texel_walk *t,
          : gpu_texel_walk_MO2_tk(gpu, t, n);
 #else
    (void)TRACK;
+#endif
+#ifdef GPU_TABLE_WALK
+   if (MO_LIT == 0 && t->table)
+      return t->steep ? gpu_texel_walk_steep(gpu, t, n)
+         : gpu_texel_walk_table(gpu, t, n);
 #endif
    return (MO_LIT == 0) ? gpu_texel_walk_MO0(gpu, t, n)
       : (MO_LIT == 1) ? gpu_texel_walk_MO1(gpu, t, n)
@@ -1183,7 +1425,7 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
 #endif
 
    if (!texels)
-      gpu_texel_walk_start(gpu, &walk, igp, idl);
+      gpu_texel_walk_start(gpu, &walk, igp, idl, MO_LIT, TRACK);
    if (pct)
    {
       walk.pct_u = pct_u;
