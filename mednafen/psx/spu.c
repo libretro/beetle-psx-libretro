@@ -93,6 +93,14 @@
 #include "spu.h"
 #include "psx_events.h"
 
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#define SPU_REVERB_SSE2 1
+#elif defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#define SPU_REVERB_NEON 1
+#endif
+
 uint32_t IntermediateBufferPos;
 int16_t IntermediateBuffer[4096][2];
 
@@ -756,6 +764,9 @@ static INLINE void SPU_DecodeWord(SPU_Voice *voice)
       m1 = sample;
       coded >>= 4;
    }
+   /* (the first are there again past the last: SPU_Interpolate) */
+   if(!voice->DecodeWritePos)
+      memcpy(&tb[0x20], tb, 4 * sizeof(tb[0]));
    voice->DecodeM1 = m1;
    voice->DecodeM2 = m2;
    voice->DecodeWritePos = (voice->DecodeWritePos + 4) & 0x1F;
@@ -979,16 +990,31 @@ static INLINE void SPU_RunEnvelope(SPU_Voice *voice, const unsigned n)
 }
 
 /* Each product is rounded down to one bit more than the result (nugget,
- * tests/spu/adpcm-decode) */
+ * tests/spu/adpcm-decode). The buffer's first samples follow its last, so
+ * the four are in a row from any place. */
 static INLINE int32_t SPU_Interpolate(const int16_t *buf, const uint32_t pos,
       const uint32_t phase)
 {
    const int16_t *fir = FIR_Table[phase >> 4];
 
+#if defined(SPU_REVERB_SSE2)
+   const __m128i in = _mm_loadl_epi64((const __m128i*)&buf[pos]);
+   const __m128i by = _mm_loadl_epi64((const __m128i*)fir);
+   __m128i v = _mm_srai_epi32(_mm_unpacklo_epi16(_mm_mullo_epi16(in, by),
+            _mm_mulhi_epi16(in, by)), 14);
+   v = _mm_add_epi32(v, _mm_shuffle_epi32(v, 0xEE));
+   v = _mm_add_epi32(v, _mm_shuffle_epi32(v, 0x55));
+   return _mm_cvtsi128_si32(v) >> 1;
+#elif defined(SPU_REVERB_NEON)
+   const int32x4_t v = vshrq_n_s32(vmull_s16(vld1_s16(&buf[pos]), vld1_s16(fir)), 14);
+   const int32x2_t h = vadd_s32(vget_low_s32(v), vget_high_s32(v));
+   return vget_lane_s32(vpadd_s32(h, h), 0) >> 1;
+#else
    return (((buf[pos] * fir[0]) >> 14)
-         + ((buf[(pos + 1) & 0x1F] * fir[1]) >> 14)
-         + ((buf[(pos + 2) & 0x1F] * fir[2]) >> 14)
-         + ((buf[(pos + 3) & 0x1F] * fir[3]) >> 14)) >> 1;
+         + ((buf[pos + 1] * fir[1]) >> 14)
+         + ((buf[pos + 2] * fir[2]) >> 14)
+         + ((buf[pos + 3] * fir[3]) >> 14)) >> 1;
+#endif
 }
 
 static INLINE void SPU_CheckIRQAddr(uint32_t addr)
@@ -1072,13 +1098,6 @@ static INLINE void SPU_WR_RVB(uint16_t raw_offs, int16_t sample,
  * no partial sum can overflow regardless of accumulation order, and integer
  * addition is associative absent overflow. The shift and saturation tail is kept
  * scalar so rounding/clamping is identical to the original. */
-#if defined(__SSE2__)
-#include <emmintrin.h>
-#define SPU_REVERB_SSE2 1
-#elif defined(__ARM_NEON) || defined(__ARM_NEON__)
-#include <arm_neon.h>
-#define SPU_REVERB_NEON 1
-#endif
 
 /* Zeroes optimized out; middle removed too(it's 16384) */
 #if !defined(SPU_REVERB_SSE2) && !defined(SPU_REVERB_NEON)
@@ -2657,7 +2676,7 @@ void SPU_Init(void)
       SFVAR((r).Current),	\
       SFVAR((r).Divider)
 
-#define SFVOICE(n) SFARRAY16(&Voices[n].DecodeBuffer[0], sizeof(Voices[n].DecodeBuffer) / sizeof(Voices[n].DecodeBuffer[0])),	\
+#define SFVOICE(n) SFARRAY16(&Voices[n].DecodeBuffer[0], 0x20),	\
       SFVAR(Voices[n].DecodeM2),											\
       SFVAR(Voices[n].DecodeM1),											\
       SFVAR(Voices[n].DecodePlayDelay),										\
@@ -2785,6 +2804,8 @@ void SPU_Init(void)
       {
          Voices[i].DecodeReadPos &= 0x1F;
          Voices[i].DecodeWritePos &= 0x1F;
+         memcpy(&Voices[i].DecodeBuffer[0x20], &Voices[i].DecodeBuffer[0],
+               4 * sizeof(Voices[i].DecodeBuffer[0]));
          Voices[i].CurAddr &= 0x3FFFF;
          Voices[i].StartAddr &= 0x3FFFF;
          Voices[i].LoopAddr &= 0x3FFFF;

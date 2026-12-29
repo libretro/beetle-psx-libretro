@@ -45,7 +45,7 @@ typedef struct
 
 typedef struct
 {
-   int16_t DecodeBuffer[0x20];
+   int16_t DecodeBuffer[0x20 + 4]; /* the first 4 again at the end */
    int16_t DecodeM2;
    int16_t DecodeM1;
 

@@ -4,7 +4,8 @@
  * linked-list mode every frame. The list is generated here from a fixed
  * seed and covers what the textured span paths specialise on: 4, 8 and
  * 15 bit textures, raw and modulated texels, flat and Gouraud colour,
- * dithering on and off, the four blend modes and opaque, mask set and
+ * dithering on and off, colours that make a triangle a simpler one
+ * (the same at each vertex, 80h), the four blend modes and opaque, mask set and
  * mask test, and drawing into the texture pages and CLUT rows that later
  * primitives sample, so the texture cache refills from VRAM the frame
  * just changed.
@@ -38,6 +39,7 @@
 #define LIST_ADDR   0x80020000u
 #define LIST_MAX    (64 * 1024)        /* words */
 #define PRIMS       360
+#define PLAIN_PRIMS 240
 
 #ifdef _WIN32
 typedef HMODULE core_handle;
@@ -77,15 +79,15 @@ struct pinned
 /* From the scalar renderer (an ARMv7 build without NEON), FRAMES frames. */
 static const struct pinned pins[] =
 {
-   { "1x", 0xa77a9028u, 0xc8c13afdu },
-   { "2x", 0x019d41a7u, 0x4a3878adu },
-   { "4x", 0x9c34eb81u, 0x293e609du }
+   { "1x", 0x0ef04925u, 0x0de46255u },
+   { "2x", 0x3eefe50cu, 0x18bae3c5u },
+   { "4x", 0x42f81e12u, 0x4ac9bbe5u }
 };
 
 /* Main RAM after FRAMES frames, the same at every internal resolution:
  * the probe counts its waits for the GPU's DMA into RAM, and emulated GPU
  * timing does not depend on the resolution. */
-#define PINNED_RAM 0xbc5c6b6bu
+#define PINNED_RAM 0x8c1af33eu
 
 static const char *resolution = "1x";
 static uint32_t    video_hash;
@@ -281,6 +283,56 @@ static void build_list(void)
       }
       node(w, n);
    }
+
+   /* One colour at every vertex, or at all but one, and the colour that
+    * leaves the texels as they are: Gouraud ones of these are drawn as flat
+    * ones, and flat ones as raw ones but for the dither */
+   for (i = 0; i < PLAIN_PRIMS; i++)
+   {
+      int      x, y;
+      uint32_t semi, mode, page, clut, k, col, other;
+      x     = (int)rnd(1024);
+      y     = (int)rnd(512);
+      semi  = rnd(2);
+      mode  = rnd(3);
+      page  = page_x[rnd(4)] >> 6;
+      page |= rnd(2) << 4;
+      page |= rnd(4) << 5;
+      page |= mode << 7;
+      /* (a polygon's own page leaves the dither as it is) */
+      w[0]  = 0xE1000400u | (rnd(3) ? 0x200u : 0u);
+      node(w, 1);
+      clut  = mode == 1 ? (501u << 6) : (500u << 6);
+      k     = rnd(4);
+      col   = rcol();
+      if (rnd(3))
+         col = 0x808080u;
+      other = col;
+      if (!rnd(4))
+         other ^= 1u << rnd(24);
+      if (!rnd(8))
+      {
+         w[0] = 0xE6000000u | rnd(4);
+         node(w, 1);
+      }
+      if (k < 2)
+      {
+         w[0] = 0x2C000000u | (semi << 25) | other;
+         w[1] = pt(x, y); w[2] = uv(clut); w[3] = pt(x, y); w[4] = uv(page);
+         w[5] = pt(x, y); w[6] = uv(0); w[7] = pt(x, y); w[8] = uv(0);
+         n = 9;
+      }
+      else
+      {
+         w[0] = 0x3C000000u | (semi << 25) | (k == 3 ? other : col);
+         w[1] = pt(x, y); w[2] = uv(clut); w[3] = col; w[4] = pt(x, y); w[5] = uv(page);
+         w[6] = k == 2 ? other : col; w[7] = pt(x, y); w[8] = uv(0);
+         w[9] = col; w[10] = pt(x, y); w[11] = uv(0);
+         n = 12;
+      }
+      node(w, n);
+   }
+   w[0] = 0xE1000400u; node(w, 1);
    w[0] = 0xE6000000u; node(w, 1);
 }
 
