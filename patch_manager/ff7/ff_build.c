@@ -44,6 +44,8 @@
 
 typedef unsigned int u32;
 typedef int s32;
+
+#include "ff_bones.h"
 typedef unsigned short u16;
 
 /* the code's state (ff_fps.S): ff[0] is n, the presents in two fields */
@@ -121,16 +123,13 @@ static u32 fb_game(u32 fn, u32 a0, u32 a1, u32 a2, u32 a3);
  * before it did, to within FF_ON_... of it */
 #define FF_CUT_POS    (64 << 12)   /* an actor's place */
 #define FF_ON_POS     (16 << 12)
-#define FF_CUT_BONE   256          /* a bone's, seen from the view */
-#define FF_ON_BONE    96
-#define FF_CUT_POSE   48           /* and where one is turned right round */
 #define FF_CUT_SCROLL 32           /* the background's scroll */
 #define FF_ON_SCROLL  16
 #define FF_CUT_DROP   512          /* a raindrop's end */
 #define FB_ACTORS     32
 #define FB_MODELS     16
 #define FB_POOL       (0x2a00 / 4) /* words of bone matrices a set */
-#define FB_MAGIC      0x46464234u  /* "FFB4" */
+#define FB_MAGIC      0x46464235u  /* "FFB5" */
 #define FB_GAP        8            /* fields between two logic ends that
                                     * are still neighbouring ticks */
 
@@ -142,6 +141,7 @@ struct fb_model
    u32 words;     /* its matrices' words */
    u32 at;        /* where in the set's pool */
    s32 step[3];   /* its first bone's, from the tick before */
+   u32 known;     /* how its bones go is (ff_bones_how) */
 };
 
 /* A tick's state, as its drawing uses it */
@@ -187,6 +187,7 @@ struct fb_set
    struct fb_model model[FB_MODELS];
    u32 pool_used;
    u32 pool[FB_POOL];
+   unsigned char how[FB_POOL / 8]; /* each bone's, once known */
 };
 
 /* In patch memory at fb (ff_fps.ld); the first words are ff_fps.S's */
@@ -244,6 +245,8 @@ struct ff_build
                          * layers lie, 0 for all but one being drawn */
    u32 half[FB_HALF]; /* a model's own bones, while they are put half way */
 };
+/* (the stack under fb_stack, ff_fps.ld, has 32 KiB) */
+typedef char fb_size_fits[sizeof(struct ff_build) <= 0x18000 ? 1 : -1];
 /* A battle puts its models' faces here and 0 into the magic
  * (bt_build.c, BT_MARK_FIELD) */
 typedef char fb_magic_at[
@@ -441,16 +444,6 @@ static u32 fb_game(u32 fn, u32 a0, u32 a1, u32 a2, u32 a3)
    return GAME(fn, a0, a1, a2, a3);
 }
 
-static s32 fb_abs(s32 v)
-{
-   return v < 0 ? -v : v;
-}
-
-static s32 fb_lerp(s32 a, s32 b, u32 f)
-{
-   return a + (s32)(((b - a) * (s32)f) >> 12);
-}
-
 /* to the nearest whole: a scroll moves whole pixels */
 static s32 fb_lerp_round(s32 a, s32 b, u32 f)
 {
@@ -549,115 +542,9 @@ static void fb_hooks(int on)
    ff_hooks[1] = on && !fb.own;
 }
 
-static const s32 fb_none[3] = {0, 0, 0};
-
-static int fb_far(const s32 *a, const s32 *b, s32 limit)
-{
-   return fb_abs(a[0] - b[0]) > limit || fb_abs(a[1] - b[1]) > limit
-      || fb_abs(a[2] - b[2]) > limit;
-}
-
 /* ---- ModelDraw's sites while a drawing here runs (ff_fps.S, ff_model):
  * the model's bones kept, or put between the two ticks', before the
  * game's ModelDraw runs on them from the game's own stack */
-/* The bone m, put between two turned far from each other, back to the size
- * each way it has at both (their squares, those of b): what is put between
- * is too small across the axis it turns about. M (3 - S^-1 M'M) / 2, which
- * comes to the matrix of that size nearest to M */
-static void fb_right(s32 *m, const s32 *b)
-{
-   s32 n[9], q[9], size[3];
-   u32 i, j, k;
-   for (j = 0; j < 3; j++)
-      size[j] = b[j] * b[j] + b[j + 3] * b[j + 3] + b[j + 6] * b[j + 6];
-   for (k = 0; k < 4; k++)
-   {
-      for (i = 0; i < 3; i++)
-      {
-         /* (12 bits of fraction, of any size) */
-         u32 up = size[i] < 1 << 18 ? 12 : size[i] < 1 << 24 ? 6 : 0;
-         s32 d  = size[i] >> (12 - up);
-         if (!d)
-            return;
-         for (j = 0; j < 3; j++)
-            q[i * 3 + j] = (m[i] * m[j] + m[i + 3] * m[j + 3]
-                  + m[i + 6] * m[j + 6]) * (1 << up) / d;
-      }
-      for (i = 0; i < 9; i += 3)
-         for (j = 0; j < 3; j++)
-            n[i + j] = (3 * m[i + j] - ((m[i] * q[j] + m[i + 1] * q[j + 3]
-                        + m[i + 2] * q[j + 6]) >> 12)) >> 1;
-      for (i = 0; i < 9; i++)
-         m[i] = n[i];
-   }
-}
-
-/* How far a bone is turned from a to b, a 3x3 of s16 in the first 18 bytes
- * of each: three times trace(A'B), which with no turn is the squares of all
- * the elements of both, kept in size, and with one of n degrees (1 + 2 cos n)
- * / 3 of that, whatever the size the model is drawn at. (A quarter of it each
- * way in the sums, for the largest to fit) */
-static s32 fb_turn(const s32 *a, const s32 *b, s32 *ea, s32 *eb, s32 *size)
-{
-   u32 j;
-   s32 dot = 0;
-   *size   = 0;
-   for (j = 0; j < 9; j++)
-   {
-      s32 x, y;
-      ea[j] = x = (short)(j & 1 ? a[j / 2] >> 16 : a[j / 2]);
-      eb[j] = y = (short)(j & 1 ? b[j / 2] >> 16 : b[j / 2]);
-      x >>= 2;
-      y >>= 2;
-      dot   += x * y;
-      *size += x * x + y * y;
-   }
-   return dot * 3;
-}
-
-static void fb_bones_between(u32 *bones, const s32 *a, const s32 *b,
-      u32 words, u32 frac, const s32 *went)
-{
-   s32 ea[9], eb[9], turn, size;
-   u32 i, j, far = 0, away = 0;
-   for (i = 0; i < words; i += 8)
-   {
-      s32 d[3];
-      for (j = 0; j < 3; j++)
-         d[j] = b[i + 5 + j] - a[i + 5 + j];
-      if (fb_far(d, fb_none, FF_CUT_BONE) && fb_far(d, went, FF_ON_BONE))
-         a = b;
-      away |= fb_far(d, fb_none, FF_CUT_POSE);
-      far  |= fb_turn(a + i, b + i, ea, eb, &size) < 0;
-   }
-   if (far && away)
-      a = b;   /* another pose, not a move */
-   for (i = 0; i < words; i += 8)
-   {
-      /* Halfway between two rotations far apart is a matrix near nothing,
-       * which the model's drawing blows up. From 45 degrees on what is
-       * between them is put right (fb_right). Where a bone is turned more
-       * than 120, all that are more than 60 are this tick's: with some of a
-       * body turned round between and some not it comes apart */
-      turn = fb_turn(a + i, b + i, ea, eb, &size);
-      if (far && turn < size)
-      {
-         for (j = 0; j < 8; j++)
-            bones[i + j] = (u32)b[i + j];
-         continue;
-      }
-      for (j = 0; j < 9; j++)
-         ea[j] = fb_lerp(ea[j], eb[j], frac);
-      if (frac < 4096 && turn < size - (size >> 4) * 3)
-         fb_right(ea, eb);
-      for (j = 0; j < 4; j++)
-         bones[i + j] = ((u32)ea[j * 2 + 1] << 16) | ((u32)ea[j * 2] & 0xffff);
-      bones[i + 4] = ((u32)b[i + 4] & 0xffff0000u) | ((u32)ea[8] & 0xffff);
-      for (j = 5; j < 8; j++)
-         bones[i + j] = (u32)fb_lerp(a[i + j], b[i + j], frac);
-   }
-}
-
 void ff_model_bones(u32 model)
 {
    u32 words = (u32)(*(volatile unsigned char *)(model + 2)) * 8;
@@ -689,8 +576,12 @@ void ff_model_bones(u32 model)
          for (i = 0; i < words && i < FB_HALF; i++)
             own[i] = bones[i];
          if (words <= FB_HALF)
-            fb_bones_between(bones, (const s32 *)&cur->pool[m->at],
-                  (const s32 *)own, words, 2048, fb_none);
+         {
+            const s32 *was = (const s32 *)&cur->pool[m->at];
+            unsigned char how[FB_HALF / 8];
+            ff_bones_how(how, was, (const s32 *)own, words, fb_none);
+            ff_bones_put(bones, was, (const s32 *)own, words, 2048, how);
+         }
       }
       for (i = 0; i < words; i++)
          cur->pool[m->at + i] = bones[i];
@@ -698,6 +589,7 @@ void ff_model_bones(u32 model)
       for (i = 0; i < 3; i++)
          m->step[i] = p && p->words == words ? (s32)(bones[5 + i]
                - fb.set[fb.cur ^ 1].pool[p->at + 5 + i]) : 0;
+      m->known = 0;
       return;
    }
    m = fb_find(cur, model);
@@ -706,7 +598,12 @@ void ff_model_bones(u32 model)
    {
       const s32 *a = (const s32 *)&fb.set[fb.cur ^ 1].pool[p->at];
       const s32 *b = (const s32 *)&cur->pool[m->at];
-      fb_bones_between(bones, a, b, words, fb.frac, p->step);
+      unsigned char *how = &cur->how[m->at / 8];
+      /* the same for all of a tick's pictures */
+      if (!m->known)
+         ff_bones_how(how, a, b, words, p->step);
+      m->known = 1;
+      ff_bones_put(bones, a, b, words, fb.frac, how);
    }
 }
 

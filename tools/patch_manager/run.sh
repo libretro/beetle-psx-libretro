@@ -107,6 +107,11 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/ff_between_test tools/patch_manager/ff_between_test.c
 ${RUN:-} tools/patch_manager/ff_between_test
 
+# a model's bones between two ticks': none shrinks where one is turned far
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
+   -o tools/patch_manager/ff_bones_test tools/patch_manager/ff_bones_test.c -lm
+${RUN:-} tools/patch_manager/ff_bones_test
+
 # and a scene's view along a line, to parts of a pixel
 $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/ff_view_test tools/patch_manager/ff_view_test.c -lm

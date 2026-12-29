@@ -498,6 +498,7 @@ Hz). The game sees 59.826 vertical blanks a second whatever the setting.
 | wm_gfx.S, wm_gfx.c, wm_gfx.ld, wm_gfx_code.h | the world map's Graphics Enhancements (code 0x80900000, 7.3); the drawing is the core's, patch_manager/patch_manager_terrain.c |
 | ff_view.h | a scene's view along a line, to parts of a pixel (tools/patch_manager/ff_view_test.c) |
 | ff_between.h | what every builder of pictures between shares: the present a flip is seen from, the presents after it, the words taken whole (tools/patch_manager/ff_between_test.c) |
+| ff_bones.h | a model's bones between two ticks': how each goes, found once a tick, and a picture's made from it (tools/patch_manager/ff_bones_test.c) |
 | ff_blank.c | what the vertical blank's callback draws by itself: the way out of a scene and off the world map between its fields (5.6), the swirl into a fight between its steps (4.3), the menus between their fields (5.7); linked with the field's |
 | ff_windows.h | the message windows between the ticks, for the field's builder and the world map's (5.3) |
 | build.sh | builds the field and the battle: ff_fps.S + ff_build.c to ff_fps_code.h (gen.py), bt_fps.S + bt_build.c to bt_fps_code.h (gen_bt.py) |
@@ -527,7 +528,7 @@ headers in the tree are built with none of them. The generated word counts
 for the battle, 4.8k for the minigames and 1.5k for the world map (estimate).
 
 Constants that matter in ff_build.c: FB_ACTORS 32, FB_MODELS 16, FB_MAGIC
-"FFB4", FB_GAP 8, FB_PIC_W 368, and the cut limits in 5.2.
+"FFB5", FB_GAP 8, FB_PIC_W 368, and the cut limits in 5.2.
 
 ## 4. The game
 
@@ -1149,7 +1150,7 @@ when one is, and was compiling all of it again twice a tick.
 Pictures are 368 x 240 (FB_PIC_W 368) at x 0, y 0 or 232, in the slot of
 the present each is for, its low three bits (2.5).
 
-### 5.2 Cut limits (ff_build.c)
+### 5.2 Cut limits (ff_build.c, ff_bones.h)
 
 A value that moves more than its limit between two ticks is not lerped
 (it is a cut, a teleport, a scene change): the in-between shows the later
@@ -1169,7 +1170,7 @@ Where a bone of a model is turned more than 120 degrees in a tick, all of its
 bones turned more than 60 are the tick's: with some of a body between and some
 not it comes apart. If one has moved more than FF_CUT_POSE (48) too, all of
 the model is the tick's: it is another pose. From 45 degrees on what is
-between its two matrices is put back to its size each way (`fb_right`, as the
+between its two matrices is put back to its size each way (`ff_bone_right`, as the
 battle's camera): halfway between two turned by 90 it is 0.7 of it across the
 axis. The angle is told from the matrices whatever their size: models are
 drawn at 0.07 to 7 times a matrix of ones, and with a limit for ones a small
