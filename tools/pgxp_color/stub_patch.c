@@ -14,6 +14,7 @@ MultiAccessSizeMem *PatchMem = NULL;
 int psx_pgxp_fog;
 
 MultiAccessSizeMem *MainRAM = NULL;
+MultiAccessSizeMem *ScratchRAM = NULL;
 
 int patch_manager_take_winding(uint8_t *ram)
 {

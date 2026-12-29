@@ -151,6 +151,13 @@ void InvalidLoad(uint32_t addr, uint32_t code, uint32_t value)
 
 	if (reg == 0)
 		return;
+	if (!(PGXP_GetModes() & PGXP_MODE_CPU))
+	{
+		/* (nothing but the flags is looked at: pgxp_mem.c) */
+		CPU_reg[reg].flags = 0;
+		CPU_reg[reg].count = 0;
+		return;
+	}
 
 	p.x = p.y = -1337; /* default values */
 
@@ -178,7 +185,10 @@ void InvalidLoad(uint32_t addr, uint32_t code, uint32_t value)
 void InvalidStore(uint32_t addr, uint32_t code, uint32_t value)
 {
 	uint32_t reg = ((code >> 16) & 0x1F); /* The rt part of the instruction register */
-	PGXP_value* dest = PGXP_GetMemForWrite(addr);
+	PGXP_value* dest;
+	if (PGXP_MemIsPlain(addr))
+		return;
+	dest = PGXP_GetMemForWrite(addr);
 	if (dest)
 	{
 		/* Retire in place. The remaining bytes are unchanged, including
@@ -1296,8 +1306,12 @@ void PGXP_CPU_SWR(uint32_t instr, uint32_t rtVal, uint32_t addr)
 void PGXP_CPU_SH(uint32_t instr, uint16_t rtVal, uint32_t addr)
 {
 	/* validate and copy half value */
-	MaskValidate(&CPU_reg[rt(instr)], rtVal, 0xFFFF, VALID_0);
-	WriteMem16(&CPU_reg[rt(instr)], addr);
+	PGXP_value *source = &CPU_reg[rt(instr)];
+	MaskValidate(source, rtVal, 0xFFFF, VALID_0);
+	/* (of a value that is none, the number is not kept: pgxp_mem.c) */
+	if (!source->compFlags[0] && !(PGXP_GetModes() & PGXP_MODE_CPU))
+		source->value = (source->value & 0xFFFF0000u) | rtVal;
+	WriteMem16(source, addr);
 }
 
 /* Store 8-bit */

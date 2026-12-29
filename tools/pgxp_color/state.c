@@ -102,7 +102,11 @@ static OGLVertex read_packed_vertex(uint32_t addr)
    PGXP_CPU_LW(3u << 16, packed, addr);
    PGXP_CPU_SRA((3u << 16) | (4u << 11) | (5u << 6), word, packed);
    PGXP_CPU_SW(4u << 16, word, addr + 4);
-   PGXP_WriteFIFO(ReadMem(addr + 4), 0);
+   /* (as GPU_WriteCB does: a word with no value of its own has none) */
+   if (ReadMem(addr + 4))
+      PGXP_WriteFIFO(ReadMem(addr + 4), 0);
+   else
+      PGXP_InvalidateFIFO(0);
    PGXP_WriteCB(PGXP_ReadFIFO(0), 0);
    PGXP_GetVertex(0, &word, &vertex, 0, 0);
    return vertex;

@@ -90,6 +90,8 @@ extern "C" {
    void ValidateAndCopyMem16(PGXP_value* dest, uint32_t addr, uint32_t value, int sign);
 
    void WriteMem(PGXP_value* value, uint32_t addr);
+   /* Nonzero for a word with no entry, where that says all (no CPU mode) */
+   int PGXP_MemIsPlain(uint32_t addr);
    void WriteMem16(PGXP_value* src, uint32_t addr);
 
 #ifdef __cplusplus

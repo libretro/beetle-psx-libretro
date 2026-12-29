@@ -233,6 +233,13 @@ static inline void MemBitSet(uint32_t paddr)
 		memory_dirty[paddr / PGXP_MEMORY_WORDS] = 1;
 }
 
+static inline void MemBitClear(uint32_t paddr)
+{
+	PGXP_MemInitialized[paddr >> 5] &= ~((uint32_t)1 << (paddr & 31));
+	if (memory_tracking)
+		memory_dirty[paddr / PGXP_MEMORY_WORDS] = 1;
+}
+
 /* Resolve an already-converted (packed) address to its entry.
  * Caller guarantees paddr < InvalidAddress. */
 static inline PGXP_value* MemSlot(uint32_t paddr)
@@ -640,13 +647,20 @@ void PGXP_InvalidateMem(uint32_t addr)
 {
 	uint32_t paddr = pgxp_mem_convert_address(addr);
 	if (paddr < InvalidAddress && MemBitTest(paddr))
-	{
-		PGXP_MemInitialized[paddr >> 5] &= ~((uint32_t)1 << (paddr & 31));
-		PGXP_MarkRAMWordDirty(paddr);
-	}
+		MemBitClear(paddr);
 }
 
 static const PGXP_value pgxp_mem_zero;
+
+/* A value with no flag is no coordinate, depth or colour to any reader but
+ * the CPU mode's arithmetic, which makes one of its word and keeps the rest.
+ * Without that mode such a value is only that: in memory a word without an
+ * entry, which nearly all a game loads and stores is, and in a register one
+ * whose other fields are not looked at. */
+static inline int PlainIsPlain(void)
+{
+	return !(PGXP_GetModes() & PGXP_MODE_CPU);
+}
 
 const PGXP_value* ValidateAndBorrowMem(uint32_t addr, uint32_t value)
 {
@@ -672,6 +686,15 @@ const PGXP_value* ValidateAndBorrowMem(uint32_t addr, uint32_t value)
 	return &PGXP_value_invalid_address;
 }
 
+int PGXP_MemIsPlain(uint32_t addr)
+{
+	uint32_t paddr;
+	if (!PlainIsPlain())
+		return 0;
+	paddr = pgxp_mem_convert_address(addr);
+	return paddr < InvalidAddress && !MemBitTest(paddr);
+}
+
 void ValidateAndCopyMem(PGXP_value* dest, uint32_t addr, uint32_t value)
 {
 	*dest = *ValidateAndBorrowMem(addr, value);
@@ -684,6 +707,16 @@ void PGXP_CPU_LW(uint32_t instr, uint32_t value, uint32_t addr)
 	uint32_t reg = (instr >> 16) & 31;
 	if (reg)
 	{
+		if (PlainIsPlain())
+		{
+			uint32_t paddr = pgxp_mem_convert_address(addr);
+			if (paddr < InvalidAddress && !MemBitTest(paddr))
+			{
+				CPU_reg[reg].flags = 0;
+				CPU_reg[reg].count = 0;
+				return;
+			}
+		}
 		CPU_reg[reg] = *ValidateAndBorrowMem(addr, value);
 		PGXP_CPU_ValidateColor(&CPU_reg[reg]);
 	}
@@ -699,6 +732,21 @@ void ValidateAndCopyMem16(PGXP_value* dest, uint32_t addr, uint32_t value, int s
 
 	if (paddr < InvalidAddress)
 	{
+		if (!MemBitTest(paddr) && PlainIsPlain())
+		{
+			/* What the below makes of a zero entry */
+			dest->x      = 0.f;
+			dest->y      = (sign && (value & 0x8000u)) ? -1.f : 0.f;
+			dest->z      = 0.f;
+			dest->flags  = 0;
+			dest->compFlags[1] = VALID;
+			dest->count  = 0;
+			dest->value  = value;
+			dest->gFlags = 0;
+			dest->lFlags = 0;
+			dest->hFlags = 0;
+			return;
+		}
 		if (!MemBitTest(paddr))
 		{
 			/* Never-written entry is the memset zero; run the
@@ -777,15 +825,51 @@ void WriteMem(PGXP_value* value, uint32_t addr)
 
 	if (paddr < InvalidAddress)
 	{
+		if (!value->flags && PlainIsPlain())
+		{
+			if (MemBitTest(paddr))
+				MemBitClear(paddr);
+			return;
+		}
 		MemBitSet(paddr);
 		*MemSlot(paddr) = *value;
 	}
 }
 
+/* The console's own word at a converted address, 0 where that is a
+ * device's */
+static uint32_t MemNativeWord(uint32_t paddr)
+{
+	const uint8_t *p = NULL;
+	if (paddr < PGXP_RAMWordCount)
+	{
+		if (MainRAM)
+			p = MainRAM->data8 + paddr * 4;
+	}
+	else if (paddr < RegisterOffset)
+	{
+		if (ScratchRAM)
+			p = ScratchRAM->data8 + (paddr - PGXP_RAMWordCount) * 4;
+	}
+	else if (paddr >= PatchOffset && PatchMem)
+		p = PatchMem->data8 + (paddr - PatchOffset) * 4;
+	return p ? p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16)
+		| ((uint32_t)p[3] << 24) : 0;
+}
+
 void WriteMem16(PGXP_value* src, uint32_t addr)
 {
-	PGXP_value* dest = PGXP_GetMemForWrite(addr);
+	const int plain = PGXP_MemIsPlain(addr);
+	PGXP_value* dest;
 
+	/* Half a coordinate that is none, into a word that has none */
+	if (plain && !src->compFlags[0])
+		return;
+	dest = PGXP_GetMemForWrite(addr);
+	/* The word's other half is what the memory has there: a precise one
+	 * may yet join it */
+	if (plain)
+		dest->value = MemNativeWord(pgxp_mem_convert_address(addr));
 	if (dest)
 	{
 		/* Load dest->value into a local psx_value, manipulate, store

@@ -11,7 +11,7 @@ PGXP_SRC := $(ROOT)/pgxp/pgxp_gpu.c $(ROOT)/pgxp/pgxp_gte.c \
             $(ROOT)/pgxp/pgxp_mem.c \
             $(ROOT)/pgxp/pgxp_main.c $(ROOT)/pgxp/pgxp_value.c
 
-all: oracle transport range precision isolation gte_projection state
+all: oracle transport range precision isolation gte_projection state plain
 
 oracle: oracle.c $(PGXP_SRC)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ oracle.c $(PGXP_SRC) stub_log.c stub_patch.c -lm
@@ -35,7 +35,10 @@ precision: precision.c $(PGXP_SRC)
 isolation: isolation.c $(PGXP_SRC)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -DHAVE_LIGHTREC=1 -o $@ isolation.c $(PGXP_SRC) stub_log.c stub_patch.c -lm
 
-check: oracle transport range precision isolation gte_projection state
+plain: plain.c $(PGXP_SRC)
+	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ plain.c $(PGXP_SRC) stub_log.c stub_patch.c -lm
+
+check: oracle transport range precision isolation gte_projection state plain
 	./oracle
 	@echo
 	./transport
@@ -47,8 +50,9 @@ check: oracle transport range precision isolation gte_projection state
 	./state
 	./precision
 	./isolation
+	./plain
 
 clean:
-	rm -f oracle transport range precision isolation gte_projection state
+	rm -f oracle transport range precision isolation gte_projection state plain
 
 .PHONY: all check clean
