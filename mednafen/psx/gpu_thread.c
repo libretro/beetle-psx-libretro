@@ -26,7 +26,9 @@
  * and anything that changes the GPU's state from outside the GP0 stream
  * (savestates, power, rescale, core options), which settle: drain, take
  * the texture and CLUT caches back from the GPU thread, and start it from
- * the emulation thread's state at the next record.
+ * the emulation thread's state at the next record. A state's load that
+ * brings back all of VRAM, on the GPU too, has no use for what is still to
+ * be drawn, and drops it instead of waiting (gpu_thread_settle_drop).
  *
  * There is no lock.  The ring's positions are free-running counters, each
  * written by one side with a release store and read by the other with an
@@ -110,6 +112,8 @@ static retro_atomic_size_t gpu_ring_read;    /* published by the consumer */
 static retro_eventcount_t  gpu_ec_work;      /* the consumer sleeps here  */
 static retro_eventcount_t  gpu_ec_idle;      /* the producer sleeps here  */
 static retro_atomic_int_t  gpu_thread_quit;
+/* The records left are passed over, none of them run */
+static retro_atomic_int_t  gpu_ring_drop;
 static sthread_t          *gpu_thread;
 
 /* Band lanes.  Set while every thread is idle (gpu_back_push). */
@@ -360,7 +364,7 @@ static void gpu_back_run(PS_GPU *g, uint32_t *rec)
 
 static void gpu_back_range(PS_GPU *g, size_t r, size_t e)
 {
-   while (r != e)
+   while (r != e && !retro_atomic_load_acquire_int(&gpu_ring_drop))
    {
       uint32_t *rec = &gpu_ring[r & GPU_RING_MASK];
       gpu_back_run(g, rec);
@@ -507,7 +511,7 @@ static INLINE uint32_t gpu_rec_flags(const uint32_t *rec)
 static void gpu_lanes_run(size_t r, size_t w)
 {
    size_t retired = r;
-   while (r != w)
+   while (r != w && !retro_atomic_load_acquire_int(&gpu_ring_drop))
    {
       uint32_t *rec = &gpu_ring[r & GPU_RING_MASK];
       uint32_t  f   = gpu_rec_flags(rec);
@@ -585,14 +589,11 @@ static void gpu_thread_main(void *unused)
       }
 
       if (gpu_lanes > 1)
-      {
          gpu_lanes_run(r, w);
-         r = w;
-      }
       else
       {
          retired = r;
-         while (r != w)
+         while (r != w && !retro_atomic_load_acquire_int(&gpu_ring_drop))
          {
             uint32_t *rec = &gpu_ring[r & GPU_RING_MASK];
             gpu_back_run(&GPU_R, rec);
@@ -605,6 +606,7 @@ static void gpu_thread_main(void *unused)
             }
          }
       }
+      r = w;
       retro_atomic_store_release_size(&gpu_ring_read, r);
       retro_eventcount_notify(&gpu_ec_idle);
    }
@@ -1138,6 +1140,19 @@ static void gpu_thread_settle(void)
    gpu_back_stale    = true;
 }
 
+/* The same before a load that replaces all of what the thread draws into,
+ * its caches and the GPU renderer's picture: what is not drawn yet is not
+ * drawn any more. */
+static void gpu_thread_settle_drop(void)
+{
+   if (GPU.role != GPU_ROLE_FRONT)
+      return;
+   retro_atomic_store_release_int(&gpu_ring_drop, 1);
+   gpu_thread_drain();
+   retro_atomic_store_release_int(&gpu_ring_drop, 0);
+   gpu_back_stale = true;
+}
+
 static void gpu_thread_stop(void);
 
 static void gpu_thread_start(unsigned lanes)
@@ -1151,6 +1166,7 @@ static void gpu_thread_start(unsigned lanes)
    retro_atomic_size_init(&gpu_ring_write, 0);
    retro_atomic_size_init(&gpu_ring_read, 0);
    retro_atomic_int_init(&gpu_thread_quit, 0);
+   retro_atomic_int_init(&gpu_ring_drop, 0);
    retro_atomic_int_init(&gpu_batch_gen, 0);
    retro_atomic_int_init(&gpu_batch_left, 0);
    gpu_w_pos = gpu_w_pub = gpu_w_woke = gpu_r_seen = 0;
@@ -1314,6 +1330,7 @@ static INLINE void gpu_thread_ov_capture(uint16_t *dst, unsigned dpitch,
 static INLINE void gpu_thread_fbwrite_ov(uint32_t word) { }
 static INLINE void gpu_thread_drain(void) { }
 static INLINE void gpu_thread_settle(void) { }
+static INLINE void gpu_thread_settle_drop(void) { }
 static INLINE void gpu_thread_stop(void) { }
 
 void GPU_ThreadSelect(int lanes) { (void)lanes; }

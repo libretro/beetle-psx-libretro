@@ -101,7 +101,6 @@ retro_input_state_t dbg_input_state_cb = 0;
 //Fast Save States exclude string labels from variables in the savestate, and are at least 20% faster.
 extern bool FastSaveStates;
 
-const int DEFAULT_STATE_SIZE = 16 * 1024 * 1024;
 
 /* Core-wide global state, formerly defined in beetle_psx_globals.c. Declared in
  * beetle_psx_globals.h and consumed across the core and the mednafen PSX module;
@@ -158,7 +157,6 @@ bool psx_frame_hidden = false;
 static unsigned image_offset = 0;
 static unsigned image_crop = 0;
 static bool enable_memcard1 = false;
-static bool enable_variable_serialization_size = false;
 static int frame_width = 0;
 static int frame_height = 0;
 static char bios_path[4096];
@@ -5342,7 +5340,7 @@ int StateAction(StateMem *sm, int load, int data_only)
          SFEND
       };
       unsigned i;
-      bool any = false;
+      bool any = sm->sizing;
       for (i = 0; i < OVERCLOCK_REMS; i++)
          if (psx_overclock_rem[i])
             any = true;
@@ -5778,6 +5776,10 @@ struct state_token
    uint32_t pgxp_gen;
 };
 #define STATE_TOKEN_SIZE  sizeof(struct state_token)
+#define STATE_SECTION_NAME 32       /* a section begins with (state.c) */
+#define STATE_SIZE_ROOM    0x8000u
+
+static uint32_t state_size_most;
 
 
 /* A load by the frontend's own rollback (Run-Ahead, Preemptive Frames)
@@ -5918,9 +5920,7 @@ void retro_init(void)
    else
       perf_get_cpu_features_cb = NULL;
 
-   if (environ_cb(RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS, &serialization_quirks) &&
-       (serialization_quirks & RETRO_SERIALIZATION_QUIRK_FRONT_VARIABLE_SIZE))
-      enable_variable_serialization_size = true;
+   environ_cb(RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS, &serialization_quirks);
 
    libretro_msg_interface_version = 0;
    environ_cb(RETRO_ENVIRONMENT_GET_MESSAGE_INTERFACE_VERSION, &libretro_msg_interface_version);
@@ -8242,6 +8242,7 @@ bool retro_load_game(const struct retro_game_info *info)
 
 void retro_unload_game(void)
 {
+   state_size_most = 0;
    sio_link_detach();
    PGXP_StateEnable(false);
    VCD_SetMode(VCD_MODE_OFF);
@@ -8996,7 +8997,6 @@ void retro_deinit(void)
    libretro_supports_option_categories = false;
    libretro_supports_bitmasks          = false;
    libretro_msg_interface_version      = 0;
-   enable_variable_serialization_size  = false;
 
    /* Frontend callbacks may point into a dynamically loaded module. Do not
     * retain them across sessions, since the frontend can be reloaded at a
@@ -9210,10 +9210,11 @@ void retro_set_video_refresh(retro_video_refresh_t cb)
    rhi_intf_set_video_refresh(cb);
 }
 
+/* The most a state of this game can take, whatever comes to be in it: a
+ * frontend sizes its buffers by this once. Measured once a game. */
 size_t retro_serialize_size(void)
 {
-   size_t token = state_managed() ? STATE_TOKEN_SIZE : 0;
-   if (enable_variable_serialization_size)
+   if (!state_size_most)
    {
       StateMem st;
 
@@ -9225,13 +9226,15 @@ size_t retro_serialize_size(void)
       st.fixed          = false;
       st.sizing         = true;
 
-      if (!MDFNSS_SaveSM(&st, 0, 0, NULL, NULL, NULL))
+      if (!MainRAM || !PSX_CDC || !PSX_CPU || !PSX_FIO
+            || !MDFNSS_SaveSM(&st, 0, 0, NULL, NULL, NULL))
          return 0;
 
-      return st.len + token;
+      /* (room for other devices plugged in later: some save more) */
+      state_size_most = (st.len + STATE_SIZE_ROOM + 0xFFFF) & ~0xFFFFu;
    }
 
-   return DEFAULT_STATE_SIZE + token; // 16MB
+   return state_size_most + (state_managed() ? STATE_TOKEN_SIZE : 0);
 }
 
 bool UsingFastSavestates(void)
@@ -9292,11 +9295,17 @@ bool retro_serialize(void *data, size_t size)
    FastSaveStates = false;
    GPU_SetStateSnapshotSaved(false);
 
-   /* A frontend that takes the fixed size gets the rest of its buffer
-    * zeroed, not left as it held it: the same moment saves the same
-    * bytes, whatever the buffer held before */
+   /* The rest of the buffer is zeroed, not left as it was: the same moment
+    * saves the same bytes, whatever the buffer held before. Of a state that
+    * nothing but this instance reads, only the next section's name, which is
+    * where a load stops looking. */
    if (ret && st.len < size)
-      memset((uint8_t*)data + st.len, 0, size - st.len);
+   {
+      size_t rest = size - st.len;
+      if (rest > STATE_SECTION_NAME && state_same_instance())
+         rest = STATE_SECTION_NAME;
+      memset((uint8_t*)data + st.len, 0, rest);
+   }
 
    if (!ret)
       log_cb(RETRO_LOG_ERROR,

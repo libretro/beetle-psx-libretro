@@ -117,6 +117,7 @@ static void      gpu_thread_ov_capture(uint16_t *dst, unsigned dpitch,
       unsigned x, unsigned y, unsigned w, unsigned h);
 static void      gpu_thread_drain(void);
 static void      gpu_thread_settle(void);
+static void      gpu_thread_settle_drop(void);
 static void      gpu_thread_stop(void);
 
 
@@ -4130,9 +4131,11 @@ int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels,
       if (sm->sizing && pixels)
          bytes = PM_PIC_DATA_MAX;
       ret &= MDFNSS_StateAction(sm, load, data_only, Regs, "PMPIC");
-      if (bytes && pm_pic.stage)
+      if (bytes && (pm_pic.stage || sm->sizing))
       {
          Data[1].size = bytes;
+         if (sm->sizing)
+            Data[1].v = &size;      /* (not looked at) */
          ret &= MDFNSS_StateAction(sm, load, data_only, Data, "PMPICD");
       }
       return ret;
@@ -5193,6 +5196,12 @@ static int GPU_StateActionGame(StateMem *sm, int load, int data_only)
     * the one they were drawn in. */
    if (load && sw_vram_tables)
       sw_vram_mark_draw(&GPU);
+   /* The snapshot has the GPU's picture and the state the software's, so
+    * what the GPU thread has still to draw is seen by nothing (but a
+    * Patch Manager picture may be in it) */
+   if (snapshot && rhi_intf_is_type() != RHI_SOFTWARE
+         && !cpu_free_capable && !pm_pic.used)
+      gpu_thread_settle_drop();
    GPU_RestoreStateP1(load, sm->sizing);
    {
       unsigned v, c;
@@ -5645,7 +5654,7 @@ static int GPU_StateActionLanes(StateMem *sm, int load, int data_only)
    }
    /* (and while the DMA is owed clocks from a run that ended with it kept:
     * DMA_UpdateLanes pays them at its next update, kept or not) */
-   else if (gpu_stock.on || gpu_stock.dma_carry)
+   else if (gpu_stock.on || gpu_stock.dma_carry || sm->sizing)
       ret &= MDFNSS_StateAction(sm, load, data_only, StockRegs, "GPUSTOCK");
    return ret;
 }

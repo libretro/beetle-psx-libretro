@@ -160,7 +160,7 @@ states()
    name="$1"
    ref="$2"
    host="$3"
-   opts="${P}_renderer_software_fb=disabled;${P}_pgxp_mode=disabled;${P}_internal_resolution=$4;${P}_color_format=24bit;${P}_dither_mode=1x(native)"
+   opts="${P}_renderer_software_fb=${SWFB:-disabled};${P}_pgxp_mode=disabled;${P}_internal_resolution=$4;${P}_color_format=24bit;${P}_dither_mode=1x(native)"
    shift 4
    rm -f "$OUT/$name.bin"
    if [ "$host" = vk ]; then
@@ -188,6 +188,14 @@ states gl_preempt  sw   gl "$N" GLHOST_PREEMPT=2
 states vk          sw   vk "$N"
 states vk_preempt  sw   vk "$N" VKHOST_PREEMPT=1
 states vk_managed  sw   vk "$N" VKHOST_PREEMPT=1 VKHOST_LIFETIME=1
+# the software framebuffer, which the GPU thread is still drawing into when
+# a state is loaded: with a managed one the rest is dropped
+SWFB=enabled
+states gl_fb_preempt sw gl "$N" GLHOST_PREEMPT=2
+states gl_fb_managed sw gl "$N" GLHOST_PREEMPT=2 GLHOST_LIFETIME=1
+states vk_fb_preempt sw vk "$N" VKHOST_PREEMPT=1
+states vk_fb_managed sw vk "$N" VKHOST_PREEMPT=1 VKHOST_LIFETIME=1
+SWFB=
 states vk_reload   sw   vk "$N" VKHOST_RELOAD=1
 states gl2x        -    gl 2x
 states gl2x_managed gl2x gl 2x GLHOST_PREEMPT=2 GLHOST_LIFETIME=1

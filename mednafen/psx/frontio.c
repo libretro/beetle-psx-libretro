@@ -5354,7 +5354,7 @@ static int InputDevice_Memcard_StateAction(InputDevice *self_, StateMem* sm, int
    if(MDFNSS_StateAction(sm, load, data_only, StateRegs, section_name) != 0)
    {
       /* printf("%s data_used=%d\n", section_name, data_used); */
-      if(self->data_used)
+      if(self->data_used || sm->sizing)
       {
          char tmp_name[64];
          snprintf(tmp_name, sizeof(tmp_name), "%s_DT", section_name);

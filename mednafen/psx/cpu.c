@@ -1061,7 +1061,8 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
       SFARRAY(cpu_keep_ram, MainRAM->size),
       SFEND
    };
-   if (!cpu_free_capable)
+   /* (a patch may yet be switched on) */
+   if (!cpu_free_capable && !sm->sizing)
       return 1;
    if (load)
    {
@@ -1083,13 +1084,14 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
          cpu_keep = false;
       cpu_free_watch = cpu_free_n || cpu_free_section || cpu_free_on;
    }
-   else if (cpu_free_on || cpu_free_section)
+   else if (cpu_free_on || cpu_free_section || sm->sizing)
    {
       ret &= MDFNSS_StateAction(sm, load, data_only, FreeRegs, "CPUFREE");
-      if (cpu_keep && cpu_keep_ram)
+      if (cpu_keep_ram && (cpu_keep || sm->sizing))
       {
          /* all of it, as a state has it */
-         cpu_keep_complete();
+         if (!sm->sizing)
+            cpu_keep_complete();
          ret &= MDFNSS_StateAction(sm, load, data_only, KeepRAM,
                "CPUKEEPR");
       }

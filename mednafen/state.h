@@ -13,7 +13,9 @@ typedef struct
    uint32_t malloced;
    uint32_t initial_malloc; /* A setting! */
    bool     fixed;          /* data is the caller's, malloced bytes long; never grown */
-   bool     sizing;         /* writes only count bytes; data is never touched */
+   bool     sizing;         /* writes only count bytes; data is never touched.
+                             * What a later state of the same game may have
+                             * besides is counted too */
 } StateMem;
 
 typedef struct

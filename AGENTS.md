@@ -495,6 +495,10 @@ options only while a disc that has patches is loaded.
   Frames a card the game writes reaches its file during play, two seconds
   of kept frames after the write, and is not written again unchanged.
   Needs a built core.
+- `sh tools/state_size/run.sh` - the size a frontend is given for savestates
+  holds every state of the game, whatever is switched on later, and little
+  more. What a state may have now and then has to count while `sm->sizing`.
+  Needs a built core.
 - `sh tools/hidden_frames/run.sh` - with Frame Duping on, a change to the
   display made in a frame the frontend hides (Run-Ahead, Preemptive
   Frames) still reaches the screen. Needs a built core.
