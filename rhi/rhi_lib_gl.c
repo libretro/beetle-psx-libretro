@@ -373,6 +373,8 @@ typedef void (BEETLE_GL_APIENTRYP PFN_BEETLE_GL_COPYIMAGESUBDATA)(
       GLint dstX, GLint dstY, GLint dstZ,
       GLsizei srcWidth, GLsizei srcHeight, GLsizei srcDepth);
 
+#include "rhi_gl_ring.h"
+
 typedef struct gl_caps
 {
    /* Identity */
@@ -398,6 +400,9 @@ typedef struct gl_caps
    /* Desktop GL 3.2+. Without it the provoking vertex is always the last
     * one, which is the convention the native planes rely on. */
    PFN_BEETLE_GL_PROVOKINGVERTEX  fp_glProvokingVertex;
+   /* Desktop GL 4.4 or GL_ARB_buffer_storage: vertices and indices go into
+    * buffers mapped for good (rhi_gl_ring.h) */
+   PFN_BEETLE_GL_BUFFERSTORAGE    fp_glBufferStorage;
 
    /* Set to 1 when the detected version is below the floor
     * beetle's GL renderer needs to function (GL/GLES 3.0).
@@ -1301,6 +1306,9 @@ struct gl_draw_buffer
    /* Absolute offset of the 1st mapped element in the current
     * buffer relative to the beginning of the GL storage. */
    size_t map_start;
+   /* The storage mapped for good, where the driver has that: map is then a
+    * place in it, and nothing is mapped or unmapped around a draw */
+   gl_ring ring;
 };
 typedef struct gl_draw_buffer gl_draw_buffer;
 
@@ -1404,6 +1412,7 @@ struct gl_renderer {
     * of INDEX_RING_LEN: index_base is where this flush's indices start,
     * index_ring_pos where the next flush's go. */
    GLuint index_buffer;
+   gl_ring index_ring;
    unsigned index_base;
    unsigned index_ring_pos;
    unsigned vertex_index_pos;
@@ -1993,6 +2002,29 @@ static void gl_draw_buffer_disable_attribute(gl_draw_buffer *drawbuffer, const c
    } while (0)
 #endif
 
+/* Before what was pushed is drawn */
+static void gl_draw_buffer_unmap(gl_draw_buffer *drawbuffer)
+{
+   if (!drawbuffer->ring.held)
+   {
+      glBindBuffer(GL_ARRAY_BUFFER, drawbuffer->id);
+      glUnmapBuffer(GL_ARRAY_BUFFER);
+   }
+   drawbuffer->map = NULL;
+}
+
+/* And after: the next goes behind it */
+static void gl_draw_buffer_drawn(gl_draw_buffer *drawbuffer)
+{
+   size_t from = drawbuffer->map_start * drawbuffer->element_size;
+   size_t to   = from + drawbuffer->map_index * drawbuffer->element_size;
+
+   gl_ring_passed(&drawbuffer->ring, from, to);
+   drawbuffer->map_start += drawbuffer->map_index;
+   drawbuffer->map_index  = 0;
+   gl_draw_buffer_map_no_bind(drawbuffer);
+}
+
 static void gl_draw_buffer_draw(gl_draw_buffer *drawbuffer, GLenum mode)
 {
    if (!drawbuffer->map)
@@ -2003,11 +2035,7 @@ static void gl_draw_buffer_draw(gl_draw_buffer *drawbuffer, GLenum mode)
       gl_draw_buffer_map_no_bind(drawbuffer);
       return;
    }
-   glBindBuffer(GL_ARRAY_BUFFER, drawbuffer->id);
-   /* Unmap the active buffer */
-   glUnmapBuffer(GL_ARRAY_BUFFER);
-
-   drawbuffer->map = NULL;
+   gl_draw_buffer_unmap(drawbuffer);
 
    /* The VAO needs to be bound now or else glDrawArrays
     * errors out on some systems */
@@ -2017,10 +2045,7 @@ static void gl_draw_buffer_draw(gl_draw_buffer *drawbuffer, GLenum mode)
    /* Length in number of vertices */
    glDrawArrays(mode, drawbuffer->map_start, drawbuffer->map_index);
 
-   drawbuffer->map_start += drawbuffer->map_index;
-   drawbuffer->map_index  = 0;
-
-   gl_draw_buffer_map_no_bind(drawbuffer);
+   gl_draw_buffer_drawn(drawbuffer);
 }
 
 /* Map the buffer for write-only access */
@@ -2041,10 +2066,19 @@ static void gl_draw_buffer_map_no_bind(gl_draw_buffer *drawbuffer)
          | GL_MAP_UNSYNCHRONIZED_BIT;
 #endif
 
-   glBindBuffer(GL_ARRAY_BUFFER, drawbuffer->id);
-
    /* If we're already mapped something's wrong */
    assert(drawbuffer->map == NULL);
+
+   if (drawbuffer->ring.held)
+   {
+      size_t at = gl_ring_window(&drawbuffer->ring,
+            map_start * element_size, (size_t)buffer_size);
+      drawbuffer->map_start = at / element_size;
+      drawbuffer->map       = drawbuffer->ring.held + at;
+      return;
+   }
+
+   glBindBuffer(GL_ARRAY_BUFFER, drawbuffer->id);
 
    /* We don't have enough room left to remap 'capacity',
     * start back from the beginning of the buffer. */
@@ -2117,8 +2151,9 @@ static void gl_draw_buffer_free(gl_draw_buffer *drawbuffer)
    {
       /* Unmap if currently mapped */
       glBindBuffer(GL_ARRAY_BUFFER, drawbuffer->id);
-      if (drawbuffer->map)
+      if (drawbuffer->map && !drawbuffer->ring.held)
          glUnmapBuffer(GL_ARRAY_BUFFER);
+      gl_ring_free(&drawbuffer->ring, GL_ARRAY_BUFFER);
    }
 
    if (drawbuffer->program)
@@ -2302,7 +2337,18 @@ static bool gl_draw_buffer_new(gl_draw_buffer *drawbuffer,
     * sure the entire buffer is indexable. */
    assert(drawbuffer->capacity * 3 <= 0xffff);
 
-   glBufferData(GL_ARRAY_BUFFER, storage_size, NULL, GL_DYNAMIC_DRAW);
+   if (!gl_ring_make(&drawbuffer->ring, gl_caps.fp_glBufferStorage,
+            GL_ARRAY_BUFFER, (size_t)storage_size))
+   {
+      if (gl_caps.fp_glBufferStorage)
+      {
+         /* (storage that would not be mapped cannot be given anew) */
+         glDeleteBuffers(1, &drawbuffer->id);
+         glGenBuffers(1, &drawbuffer->id);
+         glBindBuffer(GL_ARRAY_BUFFER, drawbuffer->id);
+      }
+      glBufferData(GL_ARRAY_BUFFER, storage_size, NULL, GL_DYNAMIC_DRAW);
+   }
 
    gl_draw_buffer_bind_attributes(drawbuffer, attrs, n_attrs);
    gl_draw_buffer_map_no_bind(drawbuffer);
@@ -4242,7 +4288,11 @@ static void gl_renderer_upload_indices(gl_renderer *renderer)
       n += renderer->batches.items[bi].count;
 
    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, renderer->index_buffer);
-   if (renderer->index_ring_pos + n > INDEX_RING_LEN)
+   if (renderer->index_ring.held)
+      renderer->index_ring_pos = (unsigned)(gl_ring_window(&renderer->index_ring,
+            renderer->index_ring_pos * sizeof(GLushort),
+            n * sizeof(GLushort)) / sizeof(GLushort));
+   else if (renderer->index_ring_pos + n > INDEX_RING_LEN)
    {
       /* Wrapped: fresh storage while the draws in flight keep the old. */
       glBufferData(GL_ELEMENT_ARRAY_BUFFER,
@@ -4252,9 +4302,12 @@ static void gl_renderer_upload_indices(gl_renderer *renderer)
    renderer->index_base = renderer->index_ring_pos;
    if (!n)
       return;
-   dst = (GLushort *)glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER,
-         (GLintptr)renderer->index_base * sizeof(GLushort),
-         (GLsizeiptr)(n * sizeof(GLushort)), flags);
+   if (renderer->index_ring.held)
+      dst = (GLushort *)renderer->index_ring.held + renderer->index_base;
+   else
+      dst = (GLushort *)glMapBufferRange(GL_ELEMENT_ARRAY_BUFFER,
+            (GLintptr)renderer->index_base * sizeof(GLushort),
+            (GLsizeiptr)(n * sizeof(GLushort)), flags);
    for (bi = 0, n = 0; bi < renderer->batches.count; bi++)
    {
       struct gl_primitive_batch *batch = &renderer->batches.items[bi];
@@ -4272,7 +4325,7 @@ static void gl_renderer_upload_indices(gl_renderer *renderer)
          n += stretch->count;
       }
    }
-   if (dst)
+   if (dst && !renderer->index_ring.held)
       glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
    renderer->index_ring_pos += n;
 }
@@ -4350,15 +4403,11 @@ static void gl_renderer_draw(gl_renderer *renderer)
    glStencilMask(1);
    glEnable(GL_STENCIL_TEST);
 
-   /* Bind and unmap the command buffer */
-   glBindBuffer(GL_ARRAY_BUFFER, renderer->command_buffer->id);
-   glUnmapBuffer(GL_ARRAY_BUFFER);
+   gl_draw_buffer_unmap(renderer->command_buffer);
 
    /* The VAO needs to be bound here or the glDrawElements calls
     * will error out on some systems */
    glBindVertexArray(renderer->command_buffer->vao);
-
-   renderer->command_buffer->map = NULL;
 
    /* Upload index data to EBO (required for core profile - client-side
     * index pointers are not allowed) past the previous flush's indices,
@@ -4676,9 +4725,9 @@ static void gl_renderer_draw(gl_renderer *renderer)
 
    glDisable(GL_STENCIL_TEST);
 
-   renderer->command_buffer->map_start += renderer->command_buffer->map_index;
-   renderer->command_buffer->map_index  = 0;
-   gl_draw_buffer_map_no_bind(renderer->command_buffer);
+   gl_draw_buffer_drawn(renderer->command_buffer);
+   gl_ring_passed(&renderer->index_ring, renderer->index_base * sizeof(GLushort),
+         renderer->index_ring_pos * sizeof(GLushort));
 
    renderer->primitive_ordering = 0;
    renderer->pgxp_depth.maximum = 0.f;
@@ -6135,9 +6184,19 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    /* Create index buffer object for core profile compatibility */
    glGenBuffers(1, &renderer->index_buffer);
    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, renderer->index_buffer);
-   glBufferData(GL_ELEMENT_ARRAY_BUFFER,
-                INDEX_RING_LEN * sizeof(GLushort),
-                NULL, GL_DYNAMIC_DRAW);
+   if (!gl_ring_make(&renderer->index_ring, gl_caps.fp_glBufferStorage,
+            GL_ELEMENT_ARRAY_BUFFER, INDEX_RING_LEN * sizeof(GLushort)))
+   {
+      if (gl_caps.fp_glBufferStorage)
+      {
+         glDeleteBuffers(1, &renderer->index_buffer);
+         glGenBuffers(1, &renderer->index_buffer);
+         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, renderer->index_buffer);
+      }
+      glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                   INDEX_RING_LEN * sizeof(GLushort),
+                   NULL, GL_DYNAMIC_DRAW);
+   }
    renderer->index_base     = 0;
    renderer->index_ring_pos = 0;
    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
@@ -7584,7 +7643,11 @@ static void gl_renderer_free(gl_renderer *renderer)
    gl_primitive_batch_vec_free(&renderer->batches);
 
    if (renderer->index_buffer)
+   {
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, renderer->index_buffer);
+      gl_ring_free(&renderer->index_ring, GL_ELEMENT_ARRAY_BUFFER);
       glDeleteBuffers(1, &renderer->index_buffer);
+   }
    renderer->index_buffer = 0;
 
    glDeleteTextures(1, &renderer->fb_texture.id);
@@ -8960,6 +9023,21 @@ static void gl_caps_parse_version(const char *version,
    *minor = mn;
 }
 
+#ifdef RHI_GL_HAVE_RING
+static bool gl_caps_has_extension(const char *name)
+{
+   GLint n = 0, i;
+   glGetIntegerv(GL_NUM_EXTENSIONS, &n);
+   for (i = 0; i < n; i++)
+   {
+      const char *has = (const char *)glGetStringi(GL_EXTENSIONS, (GLuint)i);
+      if (has && !strcmp(has, name))
+         return true;
+   }
+   return false;
+}
+#endif
+
 /* Initialise gl_caps once a real GL context is current.
  * Must be called after rglgen_resolve_symbols(...) so the
  * baseline GL function-pointer table is populated. */
@@ -9048,6 +9126,17 @@ static void gl_caps_init(void)
          gl_caps.fp_glProvokingVertex =
             (PFN_BEETLE_GL_PROVOKINGVERTEX)gl_caps_resolve(
                get_proc, "glProvokingVertex", NULL);
+#ifdef RHI_GL_HAVE_RING
+      /* (a pointer says nothing: some platforms give one for any name.
+       * The fences are 3.2's.) */
+      if (gl_caps.api == GL_API_DESKTOP && gl_caps.version_packed >= 0x0302
+            && !getenv("BEETLE_GL_MAP_EACH")
+            && (gl_caps.version_packed >= 0x0404
+               || gl_caps_has_extension("GL_ARB_buffer_storage")))
+         gl_caps.fp_glBufferStorage =
+            (PFN_BEETLE_GL_BUFFERSTORAGE)gl_caps_resolve(
+               get_proc, "glBufferStorage", NULL);
+#endif
    }
 
    log_cb(RETRO_LOG_INFO,
@@ -9121,6 +9210,10 @@ static void gl_caps_init(void)
             gl_caps.has_compute ? "available"
                                 : "unavailable - composite/RF will show "
                                   "hanging dots");
+   if (log_cb && !gl_caps.unsupported)
+      log_cb(RETRO_LOG_INFO,
+            "[gl_caps] vertex and index buffers: mapped %s\n",
+            gl_caps.fp_glBufferStorage ? "once" : "for each draw");
 }
 
 /*
