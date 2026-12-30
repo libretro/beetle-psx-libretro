@@ -13,6 +13,10 @@
 # And noise magnified is what filter_model.c works out from the texels. Its
 # places are the console's, which are the renderer's at native resolution.
 #
+# A picture drawn earlier and read as 16-bit colours has the internal
+# resolution already and is not filtered, nor is a VRAM copy of one; a
+# texture copied in VRAM still is.
+#
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/glhost/filter_lanes.sh [core.so]
 set -e
@@ -84,5 +88,31 @@ for f in nearest bilinear 3-point; do
       tools/glhost/glhost "$CORE" "$OUT/magnified.exe" - "$FRAMES" "$OUT/noise_$f" \
       2> "$OUT/noise_$f.log" || { cat "$OUT/noise_$f.log"; exit 1; }
    "$OUT/filter_model" "$(last "noise_$f")" 1 "$f" || fail=1
+done
+python3 tools/glhost/gen_picture_exe.py "$OUT/picture.exe"
+for f in nearest bilinear 3-point SABR xBR JINC2; do
+   GLHOST_VARS="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_dither_mode=disabled;${P}_internal_resolution=2x;${P}_filter=$f" \
+      tools/glhost/glhost "$CORE" "$OUT/picture.exe" - "$FRAMES" "$OUT/picture_$f" \
+      2> "$OUT/picture_$f.log" || { cat "$OUT/picture_$f.log"; exit 1; }
+   [ "$f" = nearest ] && continue
+   python3 - "$(last picture_nearest)" "$(last "picture_$f")" "$f" <<'EOF' || fail=1
+import sys
+def picture(name):
+    d = open(name, 'rb').read()
+    return d[len(d) - 640 * 480 * 3:]
+near, ours = picture(sys.argv[1]), picture(sys.argv[2])
+def part(d, x, y, size=64):
+    return [d[((y + r) * 640 + x) * 3:((y + r) * 640 + x + size * 2) * 3]
+            for r in range(size * 2)]
+def at(x, y): return part(near, x * 2, y * 2), part(ours, x * 2, y * 2)
+drawn   = [a == b for a, b in (at(160, 16), at(240, 16))]
+textures = [at(x, 144) for x in (16, 96, 176)]
+alike   = all(b == textures[0][1] for a, b in textures)
+changed = all(a != b for a, b in textures)
+print('%s: drawn pictures %s, textures %s' % (sys.argv[3],
+      'as they were' if all(drawn) else 'FILTERED AGAIN',
+      'filtered' if changed and alike else 'NOT FILTERED ALIKE'))
+sys.exit(not (all(drawn) and alike and changed))
+EOF
 done
 [ "$fail" = 0 ] && echo "filter_lanes: PASS" || { echo "filter_lanes: FAIL" >&2; exit 1; }

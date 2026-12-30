@@ -1373,6 +1373,9 @@ struct gl_vram_sync_tile
    /* Pixels whose current contents originated from GPU rendering. Unlike
     * pending writers, this provenance survives synchronization and frames. */
    uint64_t gpu_written_mask;
+   /* Those that hold what was drawn, at the internal resolution. A copy is
+    * GPU-written whatever it copies; here it is what its source is. */
+   uint64_t picture_mask;
    uint64_t scaled_dirty_mask;
    /* Written since the last end-of-frame resolve: on vram_sync.pending. */
    bool pending;
@@ -3148,8 +3151,17 @@ static bool gl_vram_sync_rect_is_dirty(gl_renderer *renderer,
    return false;
 }
 
+enum gl_vram_sync_mask
+{
+   GL_VRAM_MASK_WRITTEN = 0,
+   GL_VRAM_MASK_SCALED_DIRTY,
+   GL_VRAM_MASK_PICTURE,
+   GL_VRAM_MASK_NOT_PICTURE
+};
+
 static bool gl_vram_sync_rect_has_mask(gl_renderer *renderer,
-      unsigned x, unsigned y, unsigned w, unsigned h, bool scaled_dirty)
+      unsigned x, unsigned y, unsigned w, unsigned h,
+      enum gl_vram_sync_mask which)
 {
    unsigned tx0;
    unsigned tx1;
@@ -3177,9 +3189,12 @@ static bool gl_vram_sync_rect_has_mask(gl_renderer *renderer,
          uint64_t read_mask = gl_vram_sync_tile_mask(
                x, y, w, h, raw_tx, raw_ty);
 
-         uint64_t mask = scaled_dirty ?
-               renderer->vram_sync.tiles[ty][tx].scaled_dirty_mask :
-               renderer->vram_sync.tiles[ty][tx].gpu_written_mask;
+         const struct gl_vram_sync_tile *tile =
+               &renderer->vram_sync.tiles[ty][tx];
+         uint64_t mask = which == GL_VRAM_MASK_WRITTEN ? tile->gpu_written_mask :
+               which == GL_VRAM_MASK_SCALED_DIRTY ? tile->scaled_dirty_mask :
+               which == GL_VRAM_MASK_PICTURE ? tile->picture_mask :
+               ~tile->picture_mask;
 
          if (read_mask & mask)
             return true;
@@ -3189,8 +3204,16 @@ static bool gl_vram_sync_rect_has_mask(gl_renderer *renderer,
    return false;
 }
 
+enum gl_vram_picture
+{
+   GL_VRAM_PICTURE_NO = 0,
+   GL_VRAM_PICTURE_YES,
+   GL_VRAM_PICTURE_KEEP
+};
+
 static void gl_vram_sync_update_gpu_written_rect(gl_renderer *renderer,
-      unsigned x, unsigned y, unsigned w, unsigned h, bool gpu_written)
+      unsigned x, unsigned y, unsigned w, unsigned h, bool gpu_written,
+      enum gl_vram_picture picture)
 {
    unsigned tx0;
    unsigned tx1;
@@ -3223,6 +3246,57 @@ static void gl_vram_sync_update_gpu_written_rect(gl_renderer *renderer,
             renderer->vram_sync.tiles[ty][tx].gpu_written_mask |= mask;
          else
             renderer->vram_sync.tiles[ty][tx].gpu_written_mask &= ~mask;
+         if (picture == GL_VRAM_PICTURE_YES)
+            renderer->vram_sync.tiles[ty][tx].picture_mask |= mask;
+         else if (picture == GL_VRAM_PICTURE_NO)
+            renderer->vram_sync.tiles[ty][tx].picture_mask &= ~mask;
+      }
+   }
+}
+
+/* What the pixels of a copy become; KEEP is for gl_vram_sync_copy_picture. */
+static enum gl_vram_picture gl_vram_sync_copied_picture(
+      gl_renderer *renderer, unsigned x, unsigned y, unsigned w, unsigned h,
+      bool apart)
+{
+   if (!gl_vram_sync_rect_has_mask(renderer, x, y, w, h,
+         GL_VRAM_MASK_PICTURE))
+      return GL_VRAM_PICTURE_NO;
+   /* (in part, onto itself: all of it, rather than in the copy's order) */
+   if (!apart || !gl_vram_sync_rect_has_mask(renderer, x, y, w, h,
+         GL_VRAM_MASK_NOT_PICTURE))
+      return GL_VRAM_PICTURE_YES;
+   return GL_VRAM_PICTURE_KEEP;
+}
+
+/* The source of a copy is a picture in part: each row of a tile gets the
+ * eight pixels it was copied from. */
+static void gl_vram_sync_copy_picture(gl_renderer *renderer,
+      unsigned src_x, unsigned src_y, unsigned dst_x, unsigned dst_y,
+      unsigned w, unsigned h)
+{
+   unsigned x, y;
+   for (y = 0; y < h; y++)
+   {
+      const unsigned sy = (src_y + y) % VRAM_HEIGHT;
+      const unsigned dy = (dst_y + y) % VRAM_HEIGHT;
+      unsigned count;
+      for (x = 0; x < w; x += count)
+      {
+         const unsigned sx = (src_x + x) % VRAM_WIDTH_PIXELS;
+         const unsigned dx = (dst_x + x) % VRAM_WIDTH_PIXELS;
+         const unsigned sbit = sx & 7, dbit = dx & 7;
+         const unsigned sshift = (sy & 7) * 8 + sbit;
+         const unsigned dshift = (dy & 7) * 8 + dbit;
+         uint64_t *dst = &renderer->vram_sync.tiles
+               [dy >> 3][dx >> 3].picture_mask;
+         uint64_t bits;
+         count = 8 - (sbit > dbit ? sbit : dbit);
+         if (count > w - x)
+            count = w - x;
+         bits = ((uint64_t)1 << count) - 1;
+         *dst = (*dst & ~(bits << dshift)) | (((renderer->vram_sync.tiles
+               [sy >> 3][sx >> 3].picture_mask >> sshift) & bits) << dshift);
       }
    }
 }
@@ -3737,7 +3811,8 @@ static void gl_vram_sync_clean_rect(gl_renderer *renderer,
 }
 
 static void gl_vram_sync_mark_rect(gl_renderer *renderer,
-      unsigned x, unsigned y, unsigned w, unsigned h)
+      unsigned x, unsigned y, unsigned w, unsigned h,
+      enum gl_vram_picture picture)
 {
    unsigned tx0;
    unsigned tx1;
@@ -3751,7 +3826,7 @@ static void gl_vram_sync_mark_rect(gl_renderer *renderer,
       return;
 
    sequence = ++renderer->vram_sync.sequence;
-   gl_vram_sync_update_gpu_written_rect(renderer, x, y, w, h, true);
+   gl_vram_sync_update_gpu_written_rect(renderer, x, y, w, h, true, picture);
    x %= VRAM_WIDTH_PIXELS;
    y %= VRAM_HEIGHT;
    tx0 = x / GL_VRAM_SYNC_TILE_SIZE;
@@ -4165,7 +4240,7 @@ static void gl_vram_sync_primitive(gl_renderer *renderer,
             texture_rect.width, texture_rect.height, &producer_rect);
       texture_gpu_written = gl_vram_sync_rect_has_mask(renderer,
             texture_rect.x, texture_rect.y,
-            texture_rect.width, texture_rect.height, false);
+            texture_rect.width, texture_rect.height, GL_VRAM_MASK_WRITTEN);
       if (depth == 1 || depth == 2)
       {
          clut_cached = renderer->palette_cache.valid &&
@@ -4184,7 +4259,7 @@ static void gl_vram_sync_primitive(gl_renderer *renderer,
             clut_dirty = gl_vram_sync_rect_is_dirty(renderer,
                   v[0].clut[0], v[0].clut[1], clut_width, 1);
             clut_gpu_written = gl_vram_sync_rect_has_mask(renderer,
-                  v[0].clut[0], v[0].clut[1], clut_width, 1, false);
+                  v[0].clut[0], v[0].clut[1], clut_width, 1, GL_VRAM_MASK_WRITTEN);
             renderer->palette_cache.x = v[0].clut[0];
             renderer->palette_cache.y = v[0].clut[1];
             renderer->palette_cache.depth = (uint8_t)depth;
@@ -4232,14 +4307,14 @@ static void gl_vram_sync_primitive(gl_renderer *renderer,
       {
          if (gl_vram_sync_rect_has_mask(renderer,
                texture_rect.x, texture_rect.y,
-               texture_rect.width, texture_rect.height, true))
+               texture_rect.width, texture_rect.height, GL_VRAM_MASK_SCALED_DIRTY))
             scaled_feedback = gl_snapshot_fb_out(renderer,
                   texture_rect.x, texture_rect.y,
                   texture_rect.width, texture_rect.height);
          if (scaled_feedback && (depth == 1 || depth == 2) &&
              !renderer->palette_cache.saved &&
              gl_vram_sync_rect_has_mask(renderer,
-                  v[0].clut[0], v[0].clut[1], clut_width, 1, true))
+                  v[0].clut[0], v[0].clut[1], clut_width, 1, GL_VRAM_MASK_SCALED_DIRTY))
             scaled_feedback = gl_snapshot_fb_out(renderer,
                   v[0].clut[0], v[0].clut[1], clut_width, 1);
 
@@ -4260,7 +4335,8 @@ static void gl_vram_sync_primitive(gl_renderer *renderer,
    if (rect[2] && rect[3])
    {
       gl_palette_cache_preserve(renderer, rect[0], rect[1], rect[2], rect[3]);
-      gl_vram_sync_mark_rect(renderer, rect[0], rect[1], rect[2], rect[3]);
+      gl_vram_sync_mark_rect(renderer, rect[0], rect[1], rect[2], rect[3],
+            GL_VRAM_PICTURE_YES);
    }
 
    for (i = 0; i < vertices; i++)
@@ -8898,10 +8974,30 @@ static bool gl_native_texturing(const gl_renderer *renderer,
          hd_handle_is_none(&hd);
 }
 
+/* Whether a primitive's texture is a picture drawn earlier, read as the
+ * 16-bit colours it is. That has the internal resolution already, and one
+ * read back at its own size is to stay as sharp as it was. */
+static bool gl_texture_is_picture(gl_renderer *renderer,
+      const gl_command_vertex *v)
+{
+   TTRect rect;
+   if (v->depth_shift == 1 || v->depth_shift == 2)
+      return false;
+   rect = gl_tt_texture_vram_rect(renderer,
+         v->texture_page[0], v->texture_page[1],
+         v->texture_limits[0], v->texture_limits[1],
+         v->texture_limits[2], v->texture_limits[3], 0, false);
+   if (rect.height && !rect.width)
+      rect.width = 1;
+   return gl_vram_sync_rect_has_mask(renderer,
+         rect.x, rect.y, rect.width, rect.height, GL_VRAM_MASK_PICTURE);
+}
+
 /* Which texels of a primitive the filter leaves alone: those without bit 15
  * (64), and those with it (128). As on Vulkan "Opaque Only" is what is not
- * blended, and not under the mask test. */
-static void gl_filter_exclude(const gl_renderer *renderer,
+ * blended, and not under the mask test, and a picture drawn earlier is not
+ * filtered whatever the options say. */
+static void gl_filter_exclude(gl_renderer *renderer,
       gl_command_vertex *v, unsigned count, bool is_sprite, bool may_be_2d,
       bool mask_test)
 {
@@ -8909,10 +9005,14 @@ static void gl_filter_exclude(const gl_renderer *renderer,
       : may_be_2d ? renderer->filter_exclude_2d : 0;
    uint8_t  flags = 64;
    unsigned i;
-   if (!level || renderer->filter_type == FILTER_MODE_NEAREST ||
-         v[0].texture_blend_mode == 0 || (level == 1 && mask_test))
+   if (renderer->filter_type == FILTER_MODE_NEAREST ||
+         v[0].texture_blend_mode == 0)
       return;
-   if (level == 2 || !v[0].semi_transparent)
+   if (gl_texture_is_picture(renderer, v))
+      flags |= 128;
+   else if (!level || (level == 1 && mask_test))
+      return;
+   else if (level == 2 || !v[0].semi_transparent)
       flags |= 128;
    for (i = 0; i < count; i++)
       v[i].native_flags |= flags;
@@ -11462,7 +11562,8 @@ void rhi_gl_load_image(
 
    /* The CPU upload is applied to both fb_texture and fb_out. */
    gl_vram_sync_clean_rect(renderer, x, y, w, h);
-   gl_vram_sync_update_gpu_written_rect(renderer, x, y, w, h, false);
+   gl_vram_sync_update_gpu_written_rect(renderer, x, y, w, h, false,
+         GL_VRAM_PICTURE_NO);
 #ifdef GL_READ_FRAMEBUFFER
    /* (one under the mask bits is in fb_texture as it was sent, and in
     * fb_out as it came out: what is sampled is made again from there) */
@@ -11470,8 +11571,9 @@ void rhi_gl_load_image(
    {
       (void)gl_mirror_fb_out_to_fb_texture(renderer, x, y, w, h, false);
       if (gl_caps.fp_glBlitFramebuffer && has_software_fb)
-         gl_vram_sync_mark_rect(renderer, x, y, w, h);
-      gl_vram_sync_update_gpu_written_rect(renderer, x, y, w, h, true);
+         gl_vram_sync_mark_rect(renderer, x, y, w, h, GL_VRAM_PICTURE_KEEP);
+      gl_vram_sync_update_gpu_written_rect(renderer, x, y, w, h, true,
+            GL_VRAM_PICTURE_KEEP);
    }
 #endif
 
@@ -12630,12 +12732,13 @@ void rhi_gl_fill_rect(
    if (gl_caps.fp_glBlitFramebuffer)
    {
       if (has_software_fb)
-         gl_vram_sync_mark_rect(renderer, x, y, w, h);
+         gl_vram_sync_mark_rect(renderer, x, y, w, h, GL_VRAM_PICTURE_YES);
       else
          gl_vram_sync_clean_rect(renderer, x, y, w, h);
    }
 #endif
-   gl_vram_sync_update_gpu_written_rect(renderer, x, y, w, h, true);
+   gl_vram_sync_update_gpu_written_rect(renderer, x, y, w, h, true,
+         GL_VRAM_PICTURE_YES);
 }
 
 #ifdef GL_READ_FRAMEBUFFER
@@ -12999,6 +13102,7 @@ void rhi_gl_copy_rect(
    uint32_t upscale;
    bool inside;
    bool apart;
+   enum gl_vram_picture picture;
 #ifdef GL_READ_FRAMEBUFFER
    struct gl_copy_piece dst[4];
    unsigned nd;
@@ -13074,13 +13178,19 @@ void rhi_gl_copy_rect(
       if (gl_caps.fp_glBlitFramebuffer)
       {
          if (has_software_fb)
-            gl_vram_sync_mark_rect(renderer, dst[i].x, dst[i].y, dst[i].w, dst[i].h);
+            gl_vram_sync_mark_rect(renderer, dst[i].x, dst[i].y, dst[i].w,
+                  dst[i].h, GL_VRAM_PICTURE_KEEP);
          else
             gl_vram_sync_clean_rect(renderer, dst[i].x, dst[i].y, dst[i].w, dst[i].h);
       }
    }
 #endif
-   gl_vram_sync_update_gpu_written_rect(renderer, dst_x, dst_y, w, h, true);
+   picture = gl_vram_sync_copied_picture(renderer, src_x, src_y, w, h,
+         inside && apart);
+   gl_vram_sync_update_gpu_written_rect(renderer, dst_x, dst_y, w, h, true,
+         picture);
+   if (picture == GL_VRAM_PICTURE_KEEP)
+      gl_vram_sync_copy_picture(renderer, src_x, src_y, dst_x, dst_y, w, h);
 
 #ifdef DEBUG
    get_error("rhi_gl_copy_rect");
