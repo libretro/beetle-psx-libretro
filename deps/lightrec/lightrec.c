@@ -3587,6 +3587,11 @@ void lightrec_set_free_ranges(struct lightrec_state *state,
 				 : lightrec_emulate_block;
 }
 
+const u8 * lightrec_free_flag(const struct lightrec_state *state)
+{
+	return &state->in_free;
+}
+
 _Bool lightrec_in_free_block(const struct lightrec_state *state, u32 *cycle)
 {
 	/* a compiled free block counts no cycles: its time is the count's */

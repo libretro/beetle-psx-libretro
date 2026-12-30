@@ -20,8 +20,23 @@ static void reset_target_cycle_count_free(struct lightrec_state *state,
          lightrec_set_exit_flags(state, LIGHTREC_EXIT_CHECK_INTERRUPT);
    }
    /* (free code's cycles are none of the console's) */
-   else if (!cpu_free_section && !lightrec_in_free_block(state, NULL))
+   else if (!LR_IN_FREE())
       lightrec_lower_target(state, next_event_ts);
+}
+
+/* And a read, whose time is the dynarec's count from here (not free code's,
+ * whose own does not move) */
+static void read_done_free(struct lightrec_state *state, int32_t timestamp)
+{
+   if (MDFN_UNLIKELY(LR_IN_FREE()))
+      reset_target_cycle_count_free(state, timestamp);
+   else if (timestamp < next_event_ts)
+   {
+      lightrec_access_done(state, timestamp, false);
+      lightrec_lower_target(state, next_event_ts);
+   }
+   else
+      lightrec_access_done(state, timestamp, !PSX_ScanStop(timestamp));
 }
 #endif
 

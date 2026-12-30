@@ -622,6 +622,32 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
                   break;
                }
 
+               /* Most of an ordering table is headers alone, one after
+                * another: up to the first with words, or the end of the
+                * list or of the clocks */
+               if(ch == CH_GPU && CRModeCache == 0x00000401
+                     && !track_pgxp_ordering)
+               {
+                  const uint32_t mask = PSX_RAMMask() & ~3u;
+                  uint32_t at         = DMACH[ch].CurAddr;
+                  int32_t left        = DMACH[ch].ClockCounter;
+
+                  while(!(at & 0x800000) && left > 0)
+                  {
+                     header = MASMEM_ReadU32(MainRAM, at & mask);
+                     if((header >> 24) || header == 0xFFFFFF)
+                        break;
+                     DMACH[ch].CurAddr = at + 4;
+                     at                = header;
+                     left             -= 10;
+                  }
+                  DMACH[ch].BaseAddr     = at;
+                  DMACH[ch].ClockCounter = left;
+                  if(left <= 0)
+                     break;
+                  DMACH[ch].CurAddr      = at;
+               }
+
                if(MDFN_UNLIKELY(DMACH[ch].CurAddr & 0x800000))
                {
                   if (PATCH_MEM_HAS(DMACH[ch].CurAddr))
@@ -729,6 +755,41 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
                DMACH[ch].WordCounter  -= done;
                DMACH[ch].ClockCounter -= done;
                goto SkipPayloadStuff;
+            }
+         }
+
+         /* An ordering table's links, all but the last: each entry has the
+          * address of the one before it, a clock each */
+         if(ch == CH_OT && CRModeCache == 0x00000002
+               && !(DMACH[ch].CurAddr & 0x800003))
+         {
+            const uint32_t at = DMACH[ch].CurAddr & PSX_RAMMask();
+            uint32_t n        = DMACH[ch].WordCounter - 1u;
+
+            if(n > (uint32_t)DMACH[ch].ClockCounter)
+               n = DMACH[ch].ClockCounter;
+            if(n > at >> 2)
+               n = at >> 2;
+            if(n)
+            {
+               const uint32_t low = at - ((n - 1) << 2);
+               uint32_t i;
+
+               for(i = 0; i < n; i++)
+                  MASMEM_WriteU32(MainRAM, low + (i << 2), low + (i << 2) - 4);
+               if(!inv_count)
+                  inv_first = at;
+#ifdef HAVE_LIGHTREC
+               if(!inv_count || low < inv_min)
+                  inv_min = low;
+               if(!inv_count || at > inv_max)
+                  inv_max = at;
+#endif
+               inv_count              += n;
+               DMACH[ch].CurAddr      -= n << 2;
+               DMACH[ch].WordCounter  -= n;
+               DMACH[ch].ClockCounter -= n;
+               continue;
             }
          }
 

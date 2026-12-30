@@ -444,6 +444,9 @@ options only while a disc that has patches is loaded.
   and words to and from the MDEC take the time, and leave what, they do word
   by word, and a block with more branches than the compiler takes in one
   still runs.
+- `sh tools/lightrec/table.sh` - ordering tables DMA clears and lists of
+  mostly empty packets it sends take the time, and leave what, they do word
+  by word; the sums are pinned. Needs a built core.
 - `sh tools/lightrec/wait.sh` - a loop that only waits ends at the very
   turn it would have, though compiled code passes most of its turns; the
   sums are pinned. Needs a built core.

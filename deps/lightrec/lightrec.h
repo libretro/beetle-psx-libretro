@@ -324,6 +324,10 @@ __api void lightrec_free_all_code(struct lightrec_state *state);
 __api void lightrec_set_free_ranges(struct lightrec_state *state,
 				    const u32 *lo, const u32 *len, unsigned int n);
 /* A free range's block is being run; *cycle, the count it is run at */
+/* Where the state says it is running a free block: 0 while it does not. It
+ * stays there, for a look at every access. */
+__api const u8 * lightrec_free_flag(const struct lightrec_state *state);
+
 __api _Bool lightrec_in_free_block(const struct lightrec_state *state,
 				   u32 *cycle);
 /* lightrec_reset_cycle_count() from where a free range's block may be

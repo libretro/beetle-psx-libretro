@@ -66,6 +66,8 @@ uint8_t next_interpreter;
 static struct lightrec_registers *lightrec_regs;
 /* lightrec's count of cycles, lent */
 static const uint32_t *lightrec_cycles;
+/* and whether it runs a free block */
+static const uint8_t *lightrec_free;
 #endif
 
 extern bool psx_gte_overclock;
@@ -3204,18 +3206,20 @@ static uint32_t lightrec_exception(uint32_t PC)
 #undef LR_NOW_READ
 #undef LR_READ_DONE
 
+/* Whether the access being made is free code's */
+#define LR_IN_FREE() (cpu_free_section || *lightrec_free)
+
 /* The time a device access is made at: free code's is the time it is run
  * at, and what the access adds to it is not kept */
 static INLINE int32_t lr_now(struct lightrec_state *state)
 {
    uint32_t c;
-   if (MDFN_LIKELY(!cpu_free_watch))
-      return (int32_t)lightrec_current_cycle_count(state);
+   if (MDFN_LIKELY(!LR_IN_FREE()))
+      return (int32_t)*lightrec_cycles;
    if (cpu_free_section)
       return cpu_free_section_ts;
-   if (lightrec_in_free_block(state, &c))
-      return (int32_t)c;
-   return (int32_t)lightrec_current_cycle_count(state);
+   lightrec_in_free_block(state, &c);
+   return (int32_t)c;
 }
 
 /* And a load's: so much before it as the bus adds on the way to the
@@ -3224,24 +3228,14 @@ static INLINE int32_t lr_now_read(struct lightrec_state *state, uint32_t mem,
       unsigned bytes)
 {
    uint32_t c;
-   if (MDFN_LIKELY(!cpu_free_watch))
-      return (int32_t)lightrec_current_cycle_count(state);
+   if (MDFN_LIKELY(!LR_IN_FREE()))
+      return (int32_t)*lightrec_cycles;
    if (cpu_free_section)
       return cpu_free_section_ts - PSX_ReadCost(mem, bytes);
-   if (lightrec_in_free_block(state, &c))
-   {
-      /* (the events due at its own time are, not only those before that) */
-      PSX_EventHandler((int32_t)c);
-      return (int32_t)c - PSX_ReadCost(mem, bytes);
-   }
-   return (int32_t)lightrec_current_cycle_count(state);
-}
-
-static INLINE void lr_set(int32_t timestamp)
-{
-   if (MDFN_LIKELY(!cpu_free_watch)
-         || (!cpu_free_section && !lightrec_in_free_block(lightrec_state, NULL)))
-      lightrec_reset_cycle_count(lightrec_state, timestamp);
+   lightrec_in_free_block(state, &c);
+   /* (the events due at its own time are, not only those before that) */
+   PSX_EventHandler((int32_t)c);
+   return (int32_t)c - PSX_ReadCost(mem, bytes);
 }
 
 /* And with free code, for a disc that has patches (CPU_SetKeepRAM) */
@@ -3249,8 +3243,7 @@ static INLINE void lr_set(int32_t timestamp)
 #define LR_FREE 1
 #define LR_NOW(state) lr_now(state)
 #define LR_NOW_READ(state, mem, bytes) lr_now_read((state), (mem), (bytes))
-#define LR_READ_DONE(state, ts) \
-   do { lr_set(ts); reset_target_cycle_count_free((state), (ts)); } while (0)
+#define LR_READ_DONE(state, ts) read_done_free((state), (ts))
 #include "cpu_lightrec.h"
 #undef LR_NAME
 #undef LR_FREE
@@ -3653,6 +3646,7 @@ static int lightrec_plugin_init(PS_CPU *self)
    }
    lightrec_regs = lightrec_get_registers(lightrec_state);
    lightrec_cycles = lightrec_cycle_count(lightrec_state);
+   lightrec_free   = lightrec_free_flag(lightrec_state);
 
    lightrec_set_unsafe_opt_flags(lightrec_state,
          (psx_dynarec_invalidate ? LIGHTREC_OPT_INV_DMA_ONLY : 0) |
