@@ -250,10 +250,28 @@ bool DMA_SPUStarted(void)
    return (DMACH[4].ChanControl & (1U << 24)) != 0;
 }
 
-bool DMA_VirtualRow(const int32_t event_time)
+/* How far apart the virtual events from event_time on are, all of them; 0
+ * where not all are the same, or the first comes from no regular update.
+ * EventCycles of the device's clocks are whole ones of the processor's or
+ * not by the CPU's clock; where they are, what the first span leaves over
+ * stays as it is from one to the next. */
+int32_t DMA_VirtualRow(const int32_t event_time)
 {
-   return (idle_virtual || dma_gpu_stall) && !psx_overclock_factor
-      && DMACycleCounter == event_time - lastts;
+   if(!idle_virtual && !dma_gpu_stall)
+      return 0;
+   if(!psx_overclock_factor)
+      return DMACycleCounter == event_time - lastts ? EventCycles : 0;
+   {
+      const int64_t span = ((int64_t)(event_time - lastts) << OVERCLOCK_SHIFT)
+         + psx_overclock_rem[OVERCLOCK_REM_DMA]
+         - (int64_t)DMACycleCounter * psx_overclock_factor;
+      const int64_t step = (int64_t)EventCycles * psx_overclock_factor;
+
+      if(span < 0 || span >= psx_overclock_factor
+            || (step & ((1 << OVERCLOCK_SHIFT) - 1)))
+         return 0;
+      return (int32_t)(step >> OVERCLOCK_SHIFT);
+   }
 }
 
 void DMA_VirtualRun(const int32_t last)

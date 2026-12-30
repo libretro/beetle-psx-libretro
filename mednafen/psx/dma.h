@@ -45,7 +45,7 @@ extern PSX_ENTRY uint32_t (*DMA_Read)(const int32_t timestamp, uint32_t A);
 void DMA_ResetTS(void);
 /* Whether DMA's virtual event at event_time is one of an even row of them,
  * EventCycles apart; and the row run up to the one at last */
-bool DMA_VirtualRow(const int32_t event_time);
+int32_t DMA_VirtualRow(const int32_t event_time);
 void DMA_VirtualRun(const int32_t last);
 
 /* The game's GPU channel has a transfer started or a block in flight */

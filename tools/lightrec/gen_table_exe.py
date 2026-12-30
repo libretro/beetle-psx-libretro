@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Ordering tables cleared by DMA and lists of mostly empty packets sent by it,
-of random lengths and at random places, mirrors of RAM and addresses that are
+some of which draw and have the next wait, of random lengths and at random places, mirrors of RAM and addresses that are
 not a word's among them. How long each takes, where the channel is part of the
 way and what is in RAM after go into a sum.
 
@@ -75,6 +75,9 @@ code.extend(li(9, 0x0fffffff))
 code.append(i(43, 20, 9, 0xf0))         # DPCR
 code.extend(li(9, 0x04000002))
 code.append(i(43, 20, 9, 0x814))        # the GPU's DMA: to it
+for word in (0xe3000000, 0xe4000000 | 511 << 10 | 1023):
+    code.extend(li(9, word))
+    code.append(i(43, 20, 9, 0x810))    # the drawing area: all of VRAM
 code.append(i(9, 0, 17, PASSES))
 
 label("loop")
@@ -109,10 +112,17 @@ rnd()
 code.extend((r(27, 9, 21, 0), 0x5010, r(0, 0, 10, 10, 2)))
 code.extend((r(35, 22, 10, 11), i(15, 0, 10, 0x8000), r(33, 11, 10, 11),
              i(35, 11, 13, 0), i(12, 9, 12, 3), i(9, 12, 12, 1),
-             r(0, 0, 12, 12, 24), r(37, 13, 12, 13), i(43, 25, 13, 0)))
+             r(0, 0, 12, 14, 24), r(37, 13, 14, 13), i(43, 25, 13, 0)))
 code.extend((r(0, 0, 25, 13, 8), r(2, 0, 13, 13, 8), i(43, 11, 13, 0),
              i(43, 25, 0, 4), i(43, 25, 0, 8), i(43, 25, 0, 12),
              i(43, 25, 0, 16)))
+# one of three words is a rectangle, up to 511 by 127, that takes its time
+code.append(i(9, 0, 10, 3))
+branch(5, 12, 10, "nothing")
+rnd()
+code.extend((i(15, 0, 10, 0x6000), i(43, 25, 10, 4), i(15, 0, 10, 0x007f),
+             i(13, 10, 10, 0x01ff), r(36, 9, 10, 10), i(43, 25, 10, 12)))
+label("nothing")
 branch(4, 0, 0, "packet", i(9, 25, 25, 20))
 label("packed")
 code.append(i(43, 20, 22, 0xa0))

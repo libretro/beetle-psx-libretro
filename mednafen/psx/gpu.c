@@ -4389,6 +4389,20 @@ void GPU_VirtualRun(const int32_t last)
    GPU.idle_last = last;
 }
 
+/* The virtual events from 'at' up to 'now' are run: the next one's time, or 0,
+ * and none is, where one is the last in its line or the next is after
+ * 'before' */
+int32_t GPU_IdleStep(int32_t at, const int32_t now, const int32_t before)
+{
+   if(now - at >= EventCycles)
+      at += (now - at) / EventCycles * EventCycles;
+   if(at >= GPU.idle_line_end - EventCycles || at > before - EventCycles)
+      return 0;
+   gpu_lane_set(false);
+   GPU.idle_last = at;
+   return at + EventCycles;
+}
+
 /* The end of the line an idle GPU's virtual events lead to */
 int32_t GPU_IdleLineEnd(void)
 {

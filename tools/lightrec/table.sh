@@ -19,9 +19,18 @@ $CC -O1 -Ilibretro-common/include -o "$WORK/host" tools/lightrec/lightrec_host.c
 python3 tools/lightrec/gen_table_exe.py "$WORK/table.exe"
 
 fail=0
-for pinned in disabled:100%:1918082614 run_interpreter:100%:3423306306 \
-      execute:100%:3423306306 disabled:300%:2975374743 \
-      run_interpreter:300%:3158561938 execute:300%:3158561938; do
+for pinned in disabled:100%:3294691100 \
+      run_interpreter:100%:3264762638 \
+      execute:100%:3264762638 \
+      disabled:130%:961316990 \
+      run_interpreter:130%:3624375287 \
+      execute:130%:3624375287 \
+      disabled:300%:3735469907 \
+      run_interpreter:300%:2149241925 \
+      execute:300%:2149241925 \
+      disabled:750%:3626389522 \
+      run_interpreter:750%:4027526648 \
+      execute:750%:4027526648; do
    cpu="${pinned%%:*}"
    clock="${pinned#*:}"
    clock="${clock%%:*}"

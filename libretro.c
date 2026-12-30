@@ -1630,12 +1630,12 @@ static INLINE int32_t FirstRealEventTS(const bool line_ends)
    const uint32_t lazy = line_ends
       ? lazy_events & ~(1U << PSX_EVENT_DMA) : lazy_events;
    const uint32_t past = virtual_events | lazy;
-   int32_t ts = events[PSX_EVENT__SYNLAST].event_time;
-   unsigned i;
+   const struct event_list_entry *e = events[PSX_EVENT__SYNFIRST].next;
+   int32_t ts;
 
-   for(i = PSX_EVENT__SYNFIRST + 1; i < PSX_EVENT__SYNLAST; i++)
-      if(!((past >> i) & 1) && events[i].event_time < ts)
-         ts = events[i].event_time;
+   while((past >> e->which) & 1)
+      e = e->next;
+   ts = e->event_time;
 
    if(virtual_events & (1U << PSX_EVENT_DMA))
    {
@@ -2002,8 +2002,8 @@ void ForceEventUpdates(const int32_t timestamp)
 }
 
 /* The idle GPU's and DMA's events, first and second in the list, up to
- * limit: rows of them EventCycles apart that do nothing but move on, run at
- * once. So do those of a GPU that owes drawing time, and of the channel that
+ * limit: rows of them that do nothing but move on, run at once: EventCycles
+ * apart, DMA's by its own clock. So do those of a GPU that owes drawing time, and of the channel that
  * waits for it. The list ends up as one PSX_SetEventNT() each would leave it.
  * False where not even one of each is. */
 static bool VirtualRows(struct event_list_entry *e, int32_t limit)
@@ -2012,11 +2012,16 @@ static bool VirtualRows(struct event_list_entry *e, int32_t limit)
    struct event_list_entry *gpu = e->which == PSX_EVENT_GPU ? e : f;
    struct event_list_entry *dma = e->which == PSX_EVENT_GPU ? f : e;
    const bool owed = !(virtual_events & (1U << PSX_EVENT_GPU));
-   int32_t steps_gpu, steps_dma, steps_f, end;
+   int32_t step, steps_gpu, steps_dma, end;
+   bool turns;
 
    /* (they are the game's) */
    if(cpu_free_capable)
       GPU_GameLane();
+
+   step = DMA_VirtualRow(dma->event_time);
+   if(!step)
+      return false;
 
    /* All of an idle line that is over: the GPU's update at its end is next,
     * which has nothing before it to be brought up to date for, as nothing
@@ -2027,14 +2032,14 @@ static bool VirtualRows(struct event_list_entry *e, int32_t limit)
       end = GPU_IdleLineEnd();
       if(end <= limit && end <= f->next->event_time
             && gpu->event_time < end && dma->event_time < end
-            && !GPU_StockTime() && DMA_VirtualRow(dma->event_time))
+            && !GPU_StockTime())
       {
-         steps_dma = (end - 1 - dma->event_time) / EventCycles + 1;
-         if(dma->event_time + steps_dma * EventCycles != end)
+         steps_dma = (end - 1 - dma->event_time) / step + 1;
+         if(dma->event_time + steps_dma * step != end)
          {
-            DMA_VirtualRun(dma->event_time + (steps_dma - 1) * EventCycles);
+            DMA_VirtualRun(dma->event_time + (steps_dma - 1) * step);
             GPU_VirtualToEnd(end - 1 - (end - 1 - gpu->event_time) % EventCycles);
-            MoveEvent(dma, dma->event_time + steps_dma * EventCycles);
+            MoveEvent(dma, dma->event_time + steps_dma * step);
             MoveEvent(gpu, end);
             return true;
          }
@@ -2044,34 +2049,40 @@ static bool VirtualRows(struct event_list_entry *e, int32_t limit)
    /* Short of the GPU's last one in the line, which wakes both, or of the
     * channel's that finds the time paid at the next */
    end = owed ? GPU_OwedRowEnd() : GPU_IdleLineEnd();
+   if(owed && step > EventCycles)
+      end -= step - EventCycles;
    if(limit > end - EventCycles - 1)
       limit = end - EventCycles - 1;
    if(limit > f->next->event_time - 1)
       limit = f->next->event_time - 1;
-   if(limit < f->event_time || !DMA_VirtualRow(dma->event_time))
+   if(limit < f->event_time)
       return false;
 
    steps_gpu = (limit - gpu->event_time) / EventCycles + 1;
-   steps_dma = (limit - dma->event_time) / EventCycles + 1;
+   steps_dma = (limit - dma->event_time) / step + 1;
    /* (an update is exact over any span) */
    if(owed)
       GPU_Update(gpu->event_time + (steps_gpu - 1) * EventCycles);
    else
       GPU_VirtualRun(gpu->event_time + (steps_gpu - 1) * EventCycles);
-   DMA_VirtualRun(dma->event_time + (steps_dma - 1) * EventCycles);
+   DMA_VirtualRun(dma->event_time + (steps_dma - 1) * step);
 
-   /* Where both are due at one time they take turns at being first */
-   steps_f = f == gpu ? steps_gpu : steps_dma;
-   if(steps_f & 1)
+   /* Where both are due at one time the one moved there last is first: they
+    * take turns at that, or it is the one with the shorter way */
+   if(step == EventCycles)
+      turns = (f == gpu ? steps_gpu : steps_dma) & 1;
+   else
+      turns = f == (step > EventCycles ? gpu : dma);
+   if(turns)
    {
       struct event_list_entry *swap = e;
       e = f;
       f = swap;
    }
    MoveEvent(f, f->event_time
-         + (f == gpu ? steps_gpu : steps_dma) * EventCycles);
+         + (f == gpu ? steps_gpu * EventCycles : steps_dma * step));
    MoveEvent(e, e->event_time
-         + (e == gpu ? steps_gpu : steps_dma) * EventCycles);
+         + (e == gpu ? steps_gpu * EventCycles : steps_dma * step));
    return true;
 }
 
@@ -2081,6 +2092,20 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
 
    if(timestamp < e->event_time && !stop_moved)
       return(Running);
+
+   /* Nothing due but an idle GPU's events short of its line's end, which
+    * stay first in the list: no more than where the row has come to */
+   if(e->which == PSX_EVENT_GPU && (virtual_events & (1U << PSX_EVENT_GPU))
+         && !stop_moved && !irq_waits && timestamp < e->next->event_time)
+   {
+      const int32_t nt = GPU_IdleStep(e->event_time, timestamp,
+            e->next->event_time);
+      if(nt)
+      {
+         e->event_time = nt;
+         return(Running);
+      }
+   }
 
    events_running++;
 
@@ -2114,6 +2139,9 @@ bool MDFN_FASTCALL PSX_EventHandler(const int32_t timestamp)
                 * and run next, as here */
                const int32_t limit = e->next->event_time - 1 < timestamp
                   ? e->next->event_time - 1 : timestamp;
+               nt = GPU_IdleStep(e->event_time, limit, 0x7FFFFFFF);
+               if(nt)
+                  break;
                nt = GPU_VirtualAdvance(e->event_time);
                while(nt <= limit && (virtual_events & (1U << PSX_EVENT_GPU)))
                   nt = GPU_VirtualAdvance(nt);

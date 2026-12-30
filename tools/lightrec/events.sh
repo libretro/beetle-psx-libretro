@@ -26,15 +26,15 @@ mkdir "$WORK/sys"
 python3 tools/lightrec/gen_patch_disc.py "$WORK/patch.cue" \
    "$WORK/sys/scph5501.bin" "cdrom:SCUS_941.63;1"
 
-run() # program cpu check
+run() # program cpu check [CPU clock]
 {
-   if LRHOST_VARS="beetle_psx_hw_cpu_dynarec=$2;beetle_psx_hw_skip_bios=enabled" \
+   if LRHOST_VARS="beetle_psx_hw_cpu_dynarec=$2;beetle_psx_hw_skip_bios=enabled;beetle_psx_cpu_freq_scale=${4:-100%}" \
       timeout 120 "$WORK/host" "$CORE" "$WORK/$1.exe" 300 "$2" "" "$3" \
       > "$WORK/log" 2>&1; then
-      echo "[events] $1, cpu $2: OK"
+      echo "[events] $1, cpu $2 at ${4:-100%}: OK"
    else
       grep "FAIL" "$WORK/log" >&2 || tail -3 "$WORK/log" >&2
-      echo "[events] $1, cpu $2: FAIL" >&2
+      echo "[events] $1, cpu $2 at ${4:-100%}: FAIL" >&2
       fail=1
    fi
 }
@@ -59,6 +59,20 @@ fail=0
 run events disabled sum=3293215560
 run events run_interpreter sum=3801159639
 run events execute sum=3801159639
+# A CPU clock moves the devices' events apart: a slower one, one that EventCycles
+# of the DMA's are no whole clocks of, and faster ones
+run events disabled sum=721733483 50%
+run events run_interpreter sum=2712067695 50%
+run events execute sum=2712067695 50%
+run events disabled sum=661334652 130%
+run events run_interpreter sum=1237267420 130%
+run events execute sum=1237267420 130%
+run events disabled sum=3337794351 300%
+run events run_interpreter sum=88621824 300%
+run events execute sum=88621824 300%
+run events disabled sum=3153421172 750%
+run events run_interpreter sum=3016739779 750%
+run events execute sum=3016739779 750%
 for rate in disabled 60; do
    run_patched events disabled sum=164802289 "$rate"
    run_patched events run_interpreter sum=2467016318 "$rate"
