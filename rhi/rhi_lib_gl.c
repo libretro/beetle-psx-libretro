@@ -1132,6 +1132,7 @@ enum
    GL_MSAA_LOC_EOTF,
    GL_MSAA_LOC_WEIGHTED,
    GL_MSAA_LOC_EXPAND,
+   GL_MSAA_LOC_TEXELS,
    GL_MSAA_LOC_COUNT
 };
 
@@ -5198,6 +5199,8 @@ static void gl_msaa_draw(gl_renderer *renderer, const gl_texture *dst,
             m->color.internal_format != GL_RGB5_A1
             || dst->internal_format == GL_RGB5_A1 ? 0
             : gl_expand(renderer, GL_RGB5_A1));
+      glUniform1i(loc[GL_MSAA_LOC_TEXELS],
+            dst == &renderer->fb_feedback_texture);
    }
 
    if (!stale)
@@ -5309,7 +5312,8 @@ static unsigned gl_msaa_ready(gl_renderer *renderer, unsigned wanted)
 {
 #ifdef GL_HAVE_MSAA
    static const char *const names[GL_MSAA_LOC_COUNT] = {
-      "rect", "src", "scale", "samples", "sdr_eotf", "weighted", "expand"
+      "rect", "src", "scale", "samples", "sdr_eotf", "weighted", "expand",
+      "texels"
    };
    struct gl_msaa *m = &renderer->msaa;
    GLint color = 0, depth = 0;

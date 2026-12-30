@@ -8,13 +8,17 @@
  * its brightness so that one far over white does not carry the pixel.
  * expand: the target is RGB5, whose codes stand for q*8 (1) or q*255/31 (2)
  * on the screen; the average is of those, and written as bytes. A pixel
- * whose samples are all alike is that sample, to the bit. */
+ * whose samples are all alike is that sample, to the bit.
+ * texels: it is for a texture, whose colour 0 is no colour but a hole.
+ * There is none of it in the average, which had a dark rim round what was
+ * cut out; a pixel is a hole where most of its samples are. */
 static const char *msaa_resolve_fragment = GLSL_FRAGMENT(
       uniform highp sampler2DMS src;
       uniform int samples;
       uniform int sdr_eotf;
       uniform int weighted;
       uniform int expand;
+      uniform int texels;
       out vec4 frag_color;
 
       vec3 to_linear(vec3 c) {
@@ -51,6 +55,7 @@ static const char *msaa_resolve_fragment = GLSL_FRAGMENT(
          vec3  acc = vec3(0.0);
          float wsum = 0.0;
          float a = 0.0;
+         int   holes = 0;
          bool  alike = true;
          for (int i = 0; i < samples; i++) {
             vec4  s = one(at, i);
@@ -58,12 +63,21 @@ static const char *msaa_resolve_fragment = GLSL_FRAGMENT(
             float w = weighted != 0
                   ? 1.0 / (1.0 + dot(lin, vec3(0.2126, 0.7152, 0.0722))) : 1.0;
             alike = alike && s == first;
+            if (texels != 0 && s == vec4(0.0)) {
+               holes++;
+               continue;
+            }
             acc  += lin * w;
             wsum += w;
             a    += s.a;
          }
-         frag_color = alike ? first
-               : vec4(from_linear(acc / wsum), a / float(samples));
+         if (alike)
+            frag_color = first;
+         else if (holes * 2 > samples)
+            frag_color = vec4(0.0);
+         else
+            frag_color = vec4(from_linear(acc / wsum),
+                  a / float(samples - holes));
       }
 );
 

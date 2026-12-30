@@ -6394,6 +6394,10 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
             Program *reduce_cached_color;
             Program *msaa_resolve_weighted;       /* light-domain MSAA resolve, Karis-weighted (rgba16f) */
             Program *msaa_resolve_weighted_sdr;   /* light-domain MSAA resolve, plain box (rgba8) */
+            /* The same for what is sampled as a texture: without the texels
+             * that are transparent. NULL where resolve_part_to_scaled has no
+             * shader either, and the device's own resolve is used. */
+            Program *resolve_texels;
 
             Program *blit_vram_scaled;
             Program *blit_vram_scaled_masked;
@@ -7078,6 +7082,12 @@ static bool vk_spirv_unpack(void)
       ;
    static const ShaderModuleInfo resolve_part_to_msaa_scaled_hdr16_info =
 #include "shaders_vulkan/prebuilt/resolve.part.hdr16.msaa.scaled.comp.info.inc"
+      ;
+   static const ShaderModuleInfo resolve_texels_info =
+#include "shaders_vulkan/prebuilt/resolve.texels.comp.info.inc"
+      ;
+   static const ShaderModuleInfo resolve_texels_hdr16_info =
+#include "shaders_vulkan/prebuilt/resolve.texels.hdr16.comp.info.inc"
       ;
 #endif
    static const ShaderModuleInfo resolve_to_msaa_scaled_info =
@@ -8216,6 +8226,10 @@ static void renderer_init_pipelines(Renderer *self)
    self->pipelines.resolve_to_unscaled = self->msaa > 1 ?
       SSP(resolve_msaa_to_unscaled) : SSP(resolve_to_unscaled);
 
+#ifndef RHI_NO_PART_RESOLVE
+   self->pipelines.resolve_texels = self->msaa > 1 ? SSP(resolve_texels) : NULL;
+#endif
+
    if (!device_can_blit_images())
       device_set_blit_program(self->device,
             device_request_program_graphics_code(self->device, VK_SPIRV(blit_vert), VK_SPIRV_SIZE(blit_vert), &blit_vert_info, VK_SPIRV(blit_frag), VK_SPIRV_SIZE(blit_frag), &blit_frag_info));
@@ -8888,13 +8902,14 @@ static void renderer_set_unscaled_resolve_state(Renderer *self, bool average)
    commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd), -1);
 }
 
-static void renderer_set_scanout_resolve_state(Renderer *self)
+static void renderer_set_msaa_resolve_state(Renderer *self, bool texels)
 {
    commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_Samples, self->msaa);
    commandbuffer_set_specialization_constant(cbh_get(&self->cmd), SpecConstIndex_ResolveEotf, psx_hdr_sdr_eotf);
    commandbuffer_set_specialization_constant_mask(cbh_get(&self->cmd),
       (1u << SpecConstIndex_Samples) | (1u << SpecConstIndex_ResolveEotf));
    commandbuffer_set_program(cbh_get(&self->cmd),
+      texels ? self->pipelines.resolve_texels :
       self->scaled_fb_format == VK_FORMAT_R16G16B16A16_SFLOAT
          ? self->pipelines.msaa_resolve_weighted
          : self->pipelines.msaa_resolve_weighted_sdr);
@@ -9098,30 +9113,84 @@ static DisplayRect renderer_compute_display_rect(Renderer *self)
    }
 }
 
+/* That rect of the multisampled framebuffer, averaged into the single-sample
+ * image. The caller has its commands wait for each other. */
+static void renderer_dispatch_msaa_resolve(Renderer *self,
+      unsigned x, unsigned y, unsigned w, unsigned h)
+{
+   struct WPush { int32_t offset[2]; int32_t extent[2]; } push;
+   push.offset[0] = (int32_t)(x * self->scaling);
+   push.offset[1] = (int32_t)(y * self->scaling);
+   push.extent[0] = (int32_t)(w * self->scaling);
+   push.extent[1] = (int32_t)(h * self->scaling);
+   commandbuffer_push_constants(cbh_get(&self->cmd), &push, 0, sizeof(push));
+   commandbuffer_dispatch(cbh_get(&self->cmd), (push.extent[0] + 7) / 8, (push.extent[1] + 7) / 8, 1);
+}
+
+static void renderer_bind_msaa_resolve(Renderer *self, bool texels)
+{
+   renderer_set_msaa_resolve_state(self, texels);
+   commandbuffer_set_storage_texture(cbh_get(&self->cmd), 0, 0, iv_get(imageview_vec_at(&self->scaled_views, 0)));
+   commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 1,
+      image_get_view(ih_get(&self->scaled_framebuffer_msaa)), StockSampler_NearestClamp);
+}
+
 /* Resolve the exact region scanout will read, in both SDR and HDR. The
  * single-sample image is derived from the MSAA framebuffer; neither scanout
  * entry point may sample its previous contents instead of current draws. */
 static void renderer_resolve_scanout_msaa(Renderer *self, const TTRect *rect)
 {
-   struct WPush { int32_t offset[2]; int32_t extent[2]; } push;
    renderer_ensure_command_buffer(self);
-   push.offset[0] = (int32_t)(rect->x * self->scaling);
-   push.offset[1] = (int32_t)(rect->y * self->scaling);
-   push.extent[0] = (int32_t)(rect->width * self->scaling);
-   push.extent[1] = (int32_t)(rect->height * self->scaling);
    commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->scaled_framebuffer_msaa),
       VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
       VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
-   renderer_set_scanout_resolve_state(self);
-   commandbuffer_set_storage_texture(cbh_get(&self->cmd), 0, 0, iv_get(imageview_vec_at(&self->scaled_views, 0)));
-   commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 1,
-      image_get_view(ih_get(&self->scaled_framebuffer_msaa)), StockSampler_NearestClamp);
-   commandbuffer_push_constants(cbh_get(&self->cmd), &push, 0, sizeof(push));
-   commandbuffer_dispatch(cbh_get(&self->cmd), (push.extent[0] + 7) / 8, (push.extent[1] + 7) / 8, 1);
+   renderer_bind_msaa_resolve(self, false);
+   renderer_dispatch_msaa_resolve(self, rect->x, rect->y, rect->width, rect->height);
    commandbuffer_barrier_simple(cbh_get(&self->cmd),
       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+}
+
+/* What the queued draws sample of the multisampled framebuffer. Texture
+ * colour 0 is a hole, which the device's own resolve would average with. */
+static void renderer_resolve_texels(Renderer *self)
+{
+   unsigned i;
+   commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->scaled_framebuffer_msaa),
+      VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+      VK_PIPELINE_STAGE_TRANSFER_BIT |
+      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+      VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT |
+      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+   commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->scaled_framebuffer),
+      VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+      VK_PIPELINE_STAGE_TRANSFER_BIT,
+      VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
+   renderer_bind_msaa_resolve(self, true);
+   /* (rects that overlap get the same there from each) */
+   for (i = 0; i < Rect2DVec_size(&self->queue.scaled_texture_reads); i++)
+   {
+      const VkRect2D *rect = Rect2DVec_at(&self->queue.scaled_texture_reads, i);
+      renderer_dispatch_msaa_resolve(self,
+            (unsigned)rect->offset.x, (unsigned)rect->offset.y,
+            rect->extent.width, rect->extent.height);
+   }
+   commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->scaled_framebuffer),
+      VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+   commandbuffer_image_barrier(cbh_get(&self->cmd), ih_get(&self->scaled_framebuffer_msaa),
+      VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0,
+      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+      VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
 }
 
 /* Display ColorMode spec constant: the selected SDR mode, 3 for 16 bpp with
@@ -12526,6 +12595,12 @@ static void renderer_snapshot_scaled_texture_reads(Renderer *self)
    renderer_flush_blits(self);
    renderer_flush_resolves(self);
 
+   if (self->msaa > 1 && self->pipelines.resolve_texels)
+   {
+      renderer_resolve_texels(self);
+      return;
+   }
+
    /* Single-sample: the snapshot keeps what it was given. Only blocks
     * that have changed since are copied, whole blocks, and when none of
     * the reads has such a block nothing is recorded at all. */
@@ -15462,8 +15537,13 @@ static void renderer_prepare_pipelines(Renderer *self)
       }
       if (self->msaa > 1)
       {
-         renderer_set_scanout_resolve_state(self);
+         renderer_set_msaa_resolve_state(self, false);
          commandbuffer_prepare_dispatch(cmd);
+         if (self->pipelines.resolve_texels)
+         {
+            renderer_set_msaa_resolve_state(self, true);
+            commandbuffer_prepare_dispatch(cmd);
+         }
       }
    }
    renderer_prepare_display(self, renderer_analog_active(self));

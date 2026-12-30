@@ -38,7 +38,12 @@ layout(local_size_x = 8, local_size_y = 8) in;
  * Fully-covered pixels (all samples equal) resolve to exactly the input,
  * so only mixed-coverage edges are affected. Alpha is resolved with a plain
  * average to match the fixed-function behaviour for anything that later reads
- * it. */
+ * it.
+ *
+ * TEXELS: what a primitive samples of a picture drawn earlier. Colour 0 is no
+ * colour there but a hole, so there is none of it in the average, which had a
+ * dark rim round what was cut out; a pixel is a hole where most of its
+ * samples are. */
 
 layout(constant_id = 0) const int NUM_SAMPLES = 1;
 /* Transfer curve used to combine samples - the average is taken in light. */
@@ -70,6 +75,9 @@ void main()
 	float wsum  = 0.0;
 	float a     = 0.0;
 	int   i;
+#ifdef TEXELS
+	int   holes = 0;
+#endif
 
 	if (any(greaterThanEqual(local, reg.extent)))
 		return;
@@ -77,6 +85,13 @@ void main()
 	for (i = 0; i < NUM_SAMPLES; i++)
 	{
 		vec4  s    = texelFetch(uScaledMS, coord, i);
+#ifdef TEXELS
+		if (all(equal(s, vec4(0.0))))
+		{
+			holes++;
+			continue;
+		}
+#endif
 		vec3  lin  = sdr_to_linear(max(s.rgb, vec3(0.0)), RESOLVE_EOTF);
 		float luma = dot(lin, vec3(0.2126, 0.7152, 0.0722));
 #if defined(HDR16)
@@ -92,6 +107,14 @@ void main()
 		a    += s.a;
 	}
 
+#ifdef TEXELS
+	if (holes * 2 > NUM_SAMPLES)
+	{
+		imageStore(uResolved, coord, vec4(0.0));
+		return;
+	}
+	a *= float(NUM_SAMPLES) / float(NUM_SAMPLES - holes);
+#endif
 	imageStore(uResolved, coord,
 	           vec4(linear_to_sdr(acc / wsum, RESOLVE_EOTF), a / float(NUM_SAMPLES)));
 }

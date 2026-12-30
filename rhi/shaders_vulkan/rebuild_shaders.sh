@@ -101,6 +101,8 @@ mkdir -p prebuilt
 "$GLSLC" -o prebuilt/resolve.hdr16.msaa.unscaled.comp.inc -mfmt=c -DUNSCALED -DMSAA -DHDR16 resolve.comp
 "$GLSLC" -o prebuilt/msaa_resolve_weighted.comp.inc -mfmt=c -DHDR16 msaa_resolve_weighted.comp
 "$GLSLC" -o prebuilt/msaa_resolve_weighted.sdr.comp.inc -mfmt=c msaa_resolve_weighted.comp
+"$GLSLC" -o prebuilt/resolve.texels.comp.inc -mfmt=c -DTEXELS msaa_resolve_weighted.comp
+"$GLSLC" -o prebuilt/resolve.texels.hdr16.comp.inc -mfmt=c -DTEXELS -DHDR16 msaa_resolve_weighted.comp
 # The multisampled framebuffer's copies and fill as draws, for a device
 # that cannot store to a multisampled image (device_can_store_multisampled)
 "$GLSLC" -o prebuilt/msaa_rect.vert.inc -mfmt=c msaa_rect.vert

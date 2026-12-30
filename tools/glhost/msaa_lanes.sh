@@ -11,6 +11,8 @@
 #   driver's, with samples or without).
 # - The picture on the screen is Vulkan's as nearly, and is not the one
 #   without samples.
+# - What was drawn on colour 0 and is a texture then has no dark rim: white
+#   on white is not to be seen, on either renderer.
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/glhost/msaa_lanes.sh [core.so]
@@ -106,6 +108,25 @@ for how in "$ALL|1|1x(native)" "$ALL|2|1x(native)" \
    run vk vk "$opts;${P}_msaa=4x"
    run one gl "$opts;${P}_msaa=1x"
    compare "$how" gl vk 200 one 700
+done
+
+python3 tools/glhost/gen_picture_exe.py "$OUT/mix.exe"
+for how in "1x(native)" 2x 4x "2x;${P}_depth=32bpp" "2x;${P}_color_format=hdr10"; do
+   for on in gl vk; do
+      run "cut_$on" "$on" "${P}_internal_resolution=$how;${P}_msaa=4x"
+      python3 - "$OUT/cut_$on/frame_00$FRAMES.ppm" "$on, $how" <<'PY' || fail=1
+import sys
+d = open(sys.argv[1], 'rb').read()
+w, h = (int(v) for v in d.split(None, 3)[1:3])
+d = d[len(d) - w * h * 3:]
+s = w // 320
+white = d[(8 * s * w + 8 * s) * 3 + 1]
+dark = sum(d[(y * w + x) * 3 + 1] + 8 < white
+           for y in range(16 * s, 144 * s) for x in range(16 * s, 144 * s))
+print('white on white, %s: %d pixels are dark' % (sys.argv[2], dark))
+sys.exit(dark != 0 or white < 100)
+PY
+   done
 done
 
 [ "$fail" = 0 ] || { echo 'msaa_lanes: FAIL'; exit 1; }
