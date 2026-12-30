@@ -627,18 +627,22 @@ static void log_cb(enum retro_log_level level, const char *fmt, ...)
 
 static const char *get_var(const char *key)
 {
-   if (!strcmp(key, "beetle_psx_skip_bios"))
+   /* (a core with the hardware renderers has hw_ before each) */
+   if (strncmp(key, "beetle_psx_", 11))
+      return NULL;
+   key += strncmp(key + 11, "hw_", 3) ? 11 : 14;
+   if (!strcmp(key, "skip_bios"))
       return "enabled";
-   if (!strcmp(key, "beetle_psx_renderer"))
+   if (!strcmp(key, "renderer"))
       return "software";
-   if (!strcmp(key, "beetle_psx_cpu_dynarec"))
+   if (!strcmp(key, "cpu_dynarec"))
       return "disabled";
-   if (!strcmp(key, "beetle_psx_internal_resolution"))
+   if (!strcmp(key, "internal_resolution"))
       return resolution;
    /* the drawing takes its own time at 1x, as with one processor */
-   if (!strcmp(key, "beetle_psx_gpu_thread"))
+   if (!strcmp(key, "gpu_thread"))
       return "disabled";
-   if (!strcmp(key, "beetle_psx_deinterlacer") && interlaced)
+   if (!strcmp(key, "deinterlacer") && interlaced)
       return interlaced;
    return NULL;
 }

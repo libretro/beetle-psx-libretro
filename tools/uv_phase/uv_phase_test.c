@@ -210,6 +210,50 @@ static void check_color(int32_t cross, int32_t area, unsigned scale)
    }
 }
 
+/* An edge's step, and U/V's slope at 1x, against whole numbers divided: the
+ * quotients next to a whole number are those that could be rounded over */
+static void check_divide(void)
+{
+   uint32_t seed = 1;
+   long n;
+   int32_t dx, dy;
+   for (dy = 1; dy <= 511 * 16; dy += (dy < 1100) ? 1 : 37)
+      for (dx = -1023 * 16; dx <= 1023 * 16; dx += (dy < 1100) ? 13 : 57)
+      {
+         int64_t want = (int64_t)dx * ((int64_t)1 << 32);
+         if (want < 0)
+            want -= dy - 1;
+         if (want > 0)
+            want += dy - 1;
+         want /= dy;
+         if (gpu_edge_step(dx, dy) != want)
+         {
+            if (failures < 16)
+               fprintf(stderr, "FAIL edge step %ld / %ld\n", (long)dx, (long)dy);
+            failures++;
+         }
+      }
+   for (n = 0; n < 4000000; n++)
+   {
+      int32_t area, near_whole, cross;
+      seed  = seed * 1664525u + 1013904223u;
+      area  = (int32_t)((seed >> 11) >> (seed & 15)) + 1;
+      seed  = seed * 1664525u + 1013904223u;
+      cross = (int32_t)(seed >> 13) - (1 << 18);
+      /* (one short of a whole number of areas, or it, or one more) */
+      near_whole = (int32_t)((int64_t)cross / area * area) + (int32_t)(n % 3) - 1;
+      if (near_whole > -(1 << 18) && near_whole < (1 << 18) && (n & 1))
+         cross = near_whole;
+      if (gpu_uv_delta(cross, (n & 2) ? -area : area, 1)
+            != color_reference(cross, (n & 2) ? -area : area))
+      {
+         if (failures < 16)
+            fprintf(stderr, "FAIL slope %ld / %ld\n", (long)cross, (long)area);
+         failures++;
+      }
+   }
+}
+
 static void check_gouraud(void)
 {
    unsigned scale;
@@ -246,6 +290,7 @@ int main(void)
    check_magnified();
    check_slopes();
    check_gouraud();
+   check_divide();
    if (failures)
    {
       fprintf(stderr, "uv_phase: %u failure(s)\n", failures);

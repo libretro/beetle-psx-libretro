@@ -730,75 +730,127 @@ DEFINE_TimingLine(TM0, 0)
 DEFINE_TimingLine(TM1, 1)
 DEFINE_TimingLine(TM2, 2)
 
-#define TIMING_GRO_LINE(g, u_arg, v_arg, TM_VAL) \
-   (((((uint32_t)(v_arg) & (g)->SUCV.TWY_AND) + (g)->SUCV.TWY_ADD) * 1024U \
-     + (((((uint32_t)(u_arg) & (g)->SUCV.TWX_AND) + (g)->SUCV.TWX_ADD) \
-          >> (2 - (TM_VAL))) & 1023)) & ~0x3U)
-
-/* The texture cache's timing along a run of w texels whose coordinates
- * step linearly in 8.24 fixed point: texel k is at ((u + k * du) >> 24,
- * (v + k * dv) >> 24), as an affine polygon span or a sprite row steps.
- * The cache lines are worked out eight at a time and the tags checked
- * where the line changes, which is what TimingLine per texel does. */
+/* The texture cache's timing along the rows of a triangle: what is the same
+ * for all of them, kept out of the GPU's state, whose words the tags could
+ * be any of as far as the compiler knows; and what they come to so far.
+ *
+ * The texels' coordinates step linearly in 8.24 fixed point: texel k of a
+ * row is at ((u + k * du) >> 24, (v + k * dv) >> 24), as an affine polygon
+ * span steps. The cache lines are worked out eight at a time and the tags
+ * checked where the line changes, which is what TimingLine per texel does. */
+struct timing_walk
+{
 #if defined(__SSE2__)
-#define TIMING_SPAN_LINES(g, u, v, du, dv, TM_VAL, lines) \
+   __m128i lane_u, lane_v, du4, dv4, xa, xd, ya, yd, line;
+#elif defined(GPU_HAVE_NEON)
+   uint32x4_t lane_u, lane_v, du4, dv4, xa, xd, ya, yd, line;
+#endif
+   uint32_t *tags;
+   uint32_t du, dv;
+   uint32_t twx_and, twx_add, twy_and, twy_add;
+   uint32_t last;       /* the line of the texel before (last_timing_line) */
+   int32_t  time;       /* the time taken */
+   bool     dense;      /* a line change on most texels */
+   bool     in_lines;   /* less than a line a texel, and no texture window
+                         * across: a row of the texture is line after line */
+};
+
+GPU_FORCE_INLINE void timing_walk_begin(struct timing_walk *t, PS_GPU *g,
+      const uint32_t du, const uint32_t dv, const int TM_VAL)
+{
+   const uint32_t adu = ((int32_t)du < 0) ? 0u - du : du;
+   const uint32_t adv = ((int32_t)dv < 0) ? 0u - dv : dv;
+
+   t->tags     = g->TexCacheTimingTag;
+   t->du       = du;
+   t->dv       = dv;
+   t->twx_and  = g->SUCV.TWX_AND;
+   t->twx_add  = g->SUCV.TWX_ADD;
+   t->twy_and  = g->SUCV.TWY_AND;
+   t->twy_add  = g->SUCV.TWY_ADD;
+   t->last     = g->last_timing_line;
+   t->time     = 0;
+   /* half a texel down or half a cache line across per pixel */
+   t->dense    = adv >= (1u << 23) || adu >= (1u << (27 - TM_VAL));
+   t->in_lines = adu < (1u << (28 - TM_VAL)) && (t->twx_and & 0xFF) == 0xFF;
+#if defined(__SSE2__)
+   t->lane_u = _mm_set_epi32((int)(du * 3u), (int)(du * 2u), (int)du, 0);
+   t->lane_v = _mm_set_epi32((int)(dv * 3u), (int)(dv * 2u), (int)dv, 0);
+   t->du4    = _mm_set1_epi32((int)(du * 4u));
+   t->dv4    = _mm_set1_epi32((int)(dv * 4u));
+   t->xa     = _mm_set1_epi32((int)t->twx_and);
+   t->xd     = _mm_set1_epi32((int)t->twx_add);
+   t->ya     = _mm_set1_epi32((int)t->twy_and);
+   t->yd     = _mm_set1_epi32((int)t->twy_add);
+   t->line   = _mm_set1_epi32(1020);
+#elif defined(GPU_HAVE_NEON)
+   {
+      static const uint32_t lane[4] = { 0, 1, 2, 3 };
+      t->lane_u = vmulq_n_u32(vld1q_u32(lane), du);
+      t->lane_v = vmulq_n_u32(vld1q_u32(lane), dv);
+   }
+   t->du4    = vdupq_n_u32(du * 4u);
+   t->dv4    = vdupq_n_u32(dv * 4u);
+   t->xa     = vdupq_n_u32(t->twx_and);
+   t->xd     = vdupq_n_u32(t->twx_add);
+   t->ya     = vdupq_n_u32(t->twy_and);
+   t->yd     = vdupq_n_u32(t->twy_add);
+   t->line   = vdupq_n_u32(1020);
+#endif
+}
+
+GPU_FORCE_INLINE void timing_walk_end(const struct timing_walk *t, PS_GPU *g)
+{
+   g->DrawTimeAvail   -= t->time;
+   g->last_timing_line = t->last;
+}
+
+/* The cache line of the texel at u, v */
+#define TIMING_GRO_LINE(t, u, v, TM_VAL) \
+   (((((v) & (t)->twy_and) + (t)->twy_add) << 10) \
+    + (((((u) & (t)->twx_and) + (t)->twx_add) >> (2 - (TM_VAL))) & 1020u))
+
+/* Those of the eight texels from u, v (8.24) on */
+#if defined(__SSE2__)
+#define TIMING_SPAN_LINES(t, u, v, TM_VAL, lines) \
    do { \
-      const __m128i du4_ = _mm_set1_epi32((int)((du) * 4u)); \
-      const __m128i dv4_ = _mm_set1_epi32((int)((dv) * 4u)); \
-      const __m128i xa_  = _mm_set1_epi32((int)(g)->SUCV.TWX_AND); \
-      const __m128i xd_  = _mm_set1_epi32((int)(g)->SUCV.TWX_ADD); \
-      const __m128i ya_  = _mm_set1_epi32((int)(g)->SUCV.TWY_AND); \
-      const __m128i yd_  = _mm_set1_epi32((int)(g)->SUCV.TWY_ADD); \
-      const __m128i m10_ = _mm_set1_epi32(1023); \
-      const __m128i m4_  = _mm_set1_epi32(~3); \
-      __m128i uu_ = _mm_add_epi32(_mm_set1_epi32((int)(u)), \
-            _mm_set_epi32((int)((du) * 3u), (int)((du) * 2u), (int)(du), 0)); \
-      __m128i vv_ = _mm_add_epi32(_mm_set1_epi32((int)(v)), \
-            _mm_set_epi32((int)((dv) * 3u), (int)((dv) * 2u), (int)(dv), 0)); \
+      __m128i uu_ = _mm_add_epi32(_mm_set1_epi32((int)(u)), (t)->lane_u); \
+      __m128i vv_ = _mm_add_epi32(_mm_set1_epi32((int)(v)), (t)->lane_v); \
       int h_; \
       for (h_ = 0; h_ < 2; h_++) \
       { \
-         __m128i fx_ = _mm_add_epi32(_mm_and_si128(_mm_srli_epi32(uu_, 24), xa_), xd_); \
-         __m128i fy_ = _mm_add_epi32(_mm_and_si128(_mm_srli_epi32(vv_, 24), ya_), yd_); \
-         fx_ = _mm_and_si128(_mm_srli_epi32(fx_, 2 - (TM_VAL)), m10_); \
+         __m128i fx_ = _mm_add_epi32(_mm_and_si128(_mm_srli_epi32(uu_, 24), (t)->xa), (t)->xd); \
+         __m128i fy_ = _mm_add_epi32(_mm_and_si128(_mm_srli_epi32(vv_, 24), (t)->ya), (t)->yd); \
+         fx_ = _mm_and_si128(_mm_srli_epi32(fx_, 2 - (TM_VAL)), (t)->line); \
          _mm_storeu_si128((__m128i*)&(lines)[h_ * 4], \
-               _mm_and_si128(_mm_add_epi32(_mm_slli_epi32(fy_, 10), fx_), m4_)); \
-         uu_ = _mm_add_epi32(uu_, du4_); \
-         vv_ = _mm_add_epi32(vv_, dv4_); \
+               _mm_add_epi32(_mm_slli_epi32(fy_, 10), fx_)); \
+         uu_ = _mm_add_epi32(uu_, (t)->du4); \
+         vv_ = _mm_add_epi32(vv_, (t)->dv4); \
       } \
    } while (0)
 #elif defined(GPU_HAVE_NEON)
-#define TIMING_SPAN_LINES(g, u, v, du, dv, TM_VAL, lines) \
+#define TIMING_SPAN_LINES(t, u, v, TM_VAL, lines) \
    do { \
-      static const uint32_t k_lane_[4] = { 0, 1, 2, 3 }; \
-      const uint32x4_t k_   = vld1q_u32(k_lane_); \
-      const uint32x4_t xa_  = vdupq_n_u32((g)->SUCV.TWX_AND); \
-      const uint32x4_t xd_  = vdupq_n_u32((g)->SUCV.TWX_ADD); \
-      const uint32x4_t ya_  = vdupq_n_u32((g)->SUCV.TWY_AND); \
-      const uint32x4_t yd_  = vdupq_n_u32((g)->SUCV.TWY_ADD); \
-      const uint32x4_t m10_ = vdupq_n_u32(1023); \
-      const uint32x4_t m4_  = vdupq_n_u32(~3u); \
-      uint32x4_t uu_ = vmlaq_n_u32(vdupq_n_u32(u), k_, (du)); \
-      uint32x4_t vv_ = vmlaq_n_u32(vdupq_n_u32(v), k_, (dv)); \
+      uint32x4_t uu_ = vaddq_u32(vdupq_n_u32(u), (t)->lane_u); \
+      uint32x4_t vv_ = vaddq_u32(vdupq_n_u32(v), (t)->lane_v); \
       int h_; \
       for (h_ = 0; h_ < 2; h_++) \
       { \
-         uint32x4_t fx_ = vaddq_u32(vandq_u32(vshrq_n_u32(uu_, 24), xa_), xd_); \
-         uint32x4_t fy_ = vaddq_u32(vandq_u32(vshrq_n_u32(vv_, 24), ya_), yd_); \
-         fx_ = vandq_u32(vshlq_u32(fx_, vdupq_n_s32(-(2 - (TM_VAL)))), m10_); \
-         vst1q_u32(&(lines)[h_ * 4], \
-               vandq_u32(vaddq_u32(vshlq_n_u32(fy_, 10), fx_), m4_)); \
-         uu_ = vaddq_u32(uu_, vdupq_n_u32((du) * 4u)); \
-         vv_ = vaddq_u32(vv_, vdupq_n_u32((dv) * 4u)); \
+         uint32x4_t fx_ = vaddq_u32(vandq_u32(vshrq_n_u32(uu_, 24), (t)->xa), (t)->xd); \
+         uint32x4_t fy_ = vaddq_u32(vandq_u32(vshrq_n_u32(vv_, 24), (t)->ya), (t)->yd); \
+         fx_ = vandq_u32(vshlq_u32(fx_, vdupq_n_s32(-(2 - (TM_VAL)))), (t)->line); \
+         vst1q_u32(&(lines)[h_ * 4], vaddq_u32(vshlq_n_u32(fy_, 10), fx_)); \
+         uu_ = vaddq_u32(uu_, (t)->du4); \
+         vv_ = vaddq_u32(vv_, (t)->dv4); \
       } \
    } while (0)
 #else
-#define TIMING_SPAN_LINES(g, u, v, du, dv, TM_VAL, lines) \
+#define TIMING_SPAN_LINES(t, u, v, TM_VAL, lines) \
    do { \
       int h_; \
       for (h_ = 0; h_ < 8; h_++) \
-         (lines)[h_] = TIMING_GRO_LINE(g, ((u) + (uint32_t)h_ * (du)) >> 24, \
-               ((v) + (uint32_t)h_ * (dv)) >> 24, TM_VAL); \
+         (lines)[h_] = TIMING_GRO_LINE(t, ((u) + (uint32_t)h_ * (t)->du) >> 24, \
+               ((v) + (uint32_t)h_ * (t)->dv) >> 24, TM_VAL); \
    } while (0)
 #endif
 
@@ -851,102 +903,84 @@ DEFINE_TimingLine(TM2, 2)
 #define TIMING_LOW_BIT(m) \
    ("\0\1\2\4\7\3\6\5"[((((m) & (0u - (m))) * 0x17u) & 0xFFu) >> 5])
 
-/* Only the texels whose line differs from the one before look the tag up;
- * misses are counted and charged once at the end of the span.  A span
- * stepping half a texel down or half a cache line across per pixel changes
- * line on most texels, so it checks every changed lane without branching;
- * other spans visit the changed lanes only.
+/* A row of w texels. Only those whose line differs from the one before look
+ * the tag up, and the tag is written whether it was the same or not: which
+ * it is follows no pattern, and a store costs less than a branch guessed
+ * wrong. Where lines change on most texels every one is checked without
+ * branching; else the changed ones only.
  *
- * A span that stays on one row of the texture, and goes round neither it nor
+ * A row that stays on one row of the texture, and goes round neither it nor
  * a texture window, needs no texels at all: it goes through the cache lines
  * from its first texel's to its last one's in order, and through every one
  * of them when it steps less than a line per pixel. (The line of the texel
  * before, if that is the first, still has its tag: the tags go when what
  * they are indexed by changes.) */
-#define DEFINE_TimingSpan(SUFFIX, TM_VAL) \
-static INLINE void TimingSpan_##SUFFIX(PS_GPU *g, uint32_t u, uint32_t v, \
-      uint32_t du, uint32_t dv, int32_t w) \
-{ \
-   uint32_t lines[8]; \
-   uint32_t last   = g->last_timing_line; \
-   int32_t  misses = 0; \
-   const uint32_t adu = ((int32_t)du < 0) ? 0u - du : du; \
-   const uint32_t adv = ((int32_t)dv < 0) ? 0u - dv : dv; \
-   const int dense = adv >= (1u << 23) || adu >= (1u << (27 - (TM_VAL))); \
-   const int64_t ue = (int64_t)u + (int64_t)(int32_t)du * (w - 1); \
-   const int64_t ve = (int64_t)v + (int64_t)(int32_t)dv * (w - 1); \
-   if (     w > 0 && (ve >> 24) == (int64_t)(v >> 24) && !(ue >> 32) \
-         && adu < (1u << (28 - (TM_VAL))) && (g->SUCV.TWX_AND & 0xFF) == 0xFF) \
-   { \
-      const uint32_t first = TIMING_GRO_LINE(g, u >> 24, v >> 24, TM_VAL); \
-      const uint32_t row   = first & ~1023u; \
-      const uint32_t step  = ((int32_t)du < 0) ? 0u - 4u : 4u; \
-      const int32_t  from  = (int32_t)(u >> (28 - (TM_VAL))); \
-      const int32_t  to    = (int32_t)(ue >> (28 - (TM_VAL))); \
-      int32_t  n    = (to < from) ? from - to : to - from; \
-      uint32_t line = first; \
-      for (;;) \
-      { \
-         const uint32_t idx = TIMING_LINE_IDX(line, TM_VAL); \
-         if (g->TexCacheTimingTag[idx] != line) \
-         { \
-            misses++; \
-            g->TexCacheTimingTag[idx] = line; \
-         } \
-         if (!n--) \
-            break; \
-         line = row | ((line + step) & 1023u); \
-      } \
-      g->last_timing_line  = line; \
-      g->DrawTimeAvail    -= misses * 4; \
-      return; \
-   } \
-   while (w > 0) \
-   { \
-      uint32_t mask; \
-      int32_t  n = (w < 8) ? w : 8; \
-      TIMING_SPAN_LINES(g, u, v, du, dv, TM_VAL, lines); \
-      TIMING_SPAN_CHANGES(lines, last, mask); \
-      mask &= (1u << n) - 1u; \
-      if (dense) \
-      { \
-         int32_t k; \
-         for (k = 0; k < n; k++) \
-         { \
-            const uint32_t line = lines[k]; \
-            const uint32_t idx  = TIMING_LINE_IDX(line, TM_VAL); \
-            const uint32_t t    = g->TexCacheTimingTag[idx]; \
-            const uint32_t d    = (t ^ line) & (0u - ((mask >> k) & 1u)); \
-            misses += (d != 0); \
-            g->TexCacheTimingTag[idx] = t ^ d; \
-         } \
-      } \
-      else \
-      { \
-         while (mask) \
-         { \
-            const uint32_t line = lines[(int)TIMING_LOW_BIT(mask)]; \
-            const uint32_t idx  = TIMING_LINE_IDX(line, TM_VAL); \
-            mask &= mask - 1u; \
-            if (g->TexCacheTimingTag[idx] != line) \
-            { \
-               misses++; \
-               g->TexCacheTimingTag[idx] = line; \
-            } \
-         } \
-      } \
-      last = lines[n - 1]; \
-      u += du * 8u; \
-      v += dv * 8u; \
-      w -= 8; \
-   } \
-   g->last_timing_line  = last; \
-   g->DrawTimeAvail    -= misses * 4; \
-}
+GPU_FORCE_INLINE void timing_walk_row(struct timing_walk *t, uint32_t u,
+      uint32_t v, int32_t w, const int TM_VAL)
+{
+   uint32_t *const tags = t->tags;
+   uint32_t last   = t->last;
+   int32_t  misses = 0;
+   const int64_t ue = (int64_t)u + (int64_t)(int32_t)t->du * (w - 1);
+   const int64_t ve = (int64_t)v + (int64_t)(int32_t)t->dv * (w - 1);
 
-DEFINE_TimingSpan(TM0, 0)
-DEFINE_TimingSpan(TM1, 1)
-DEFINE_TimingSpan(TM2, 2)
+   if (t->in_lines && (ve >> 24) == (int64_t)(v >> 24) && !(ue >> 32))
+   {
+      const uint32_t first = TIMING_GRO_LINE(t, u >> 24, v >> 24, TM_VAL);
+      const uint32_t row   = first & ~1023u;
+      const uint32_t step  = ((int32_t)t->du < 0) ? 0u - 4u : 4u;
+      const int32_t  from  = (int32_t)(u >> (28 - TM_VAL));
+      const int32_t  to    = (int32_t)(ue >> (28 - TM_VAL));
+      int32_t n = (to < from) ? from - to : to - from;
+
+      last = first;
+      for (;;)
+      {
+         const uint32_t idx = TIMING_LINE_IDX(last, TM_VAL);
+         misses   += tags[idx] != last;
+         tags[idx] = last;
+         if (!n--)
+            break;
+         last = row | ((last + step) & 1023u);
+      }
+   }
+   else for (; w > 0; w -= 8, u += t->du * 8u, v += t->dv * 8u)
+   {
+      uint32_t lines[8], mask;
+      const int32_t n = (w < 8) ? w : 8;
+
+      TIMING_SPAN_LINES(t, u, v, TM_VAL, lines);
+      TIMING_SPAN_CHANGES(lines, last, mask);
+      mask &= (1u << n) - 1u;
+      if (t->dense)
+      {
+         int32_t k;
+         for (k = 0; k < n; k++)
+         {
+            const uint32_t line = lines[k];
+            const uint32_t idx  = TIMING_LINE_IDX(line, TM_VAL);
+            const uint32_t was  = tags[idx];
+            const uint32_t d    = (was ^ line) & (0u - ((mask >> k) & 1u));
+            misses   += (d != 0);
+            tags[idx] = was ^ d;
+         }
+      }
+      else
+      {
+         while (mask)
+         {
+            const uint32_t line = lines[(int)TIMING_LOW_BIT(mask)];
+            const uint32_t idx  = TIMING_LINE_IDX(line, TM_VAL);
+            mask     &= mask - 1u;
+            misses   += tags[idx] != line;
+            tags[idx] = line;
+         }
+      }
+      last = lines[n - 1];
+   }
+   t->last  = last;
+   t->time += misses * 4;
+}
 
 /* PS_GPU_TexCache_t aliases the nested TexCache_t struct from
  * PS_GPU.  The nested struct is hoisted to file scope in C, so we

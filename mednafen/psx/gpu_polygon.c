@@ -119,22 +119,6 @@ static INLINE int64_t MakePolyXFP(uint32_t x)
    return ((uint64_t)x << 32) + ((UINT64_C(1) << 32) - (1 << 11));
 }
 
-static INLINE int64_t MakePolyXFPStep(int32_t dx, int32_t dy)
-{
-   int64_t ret;
-   int64_t dx_ex = (int64_t)dx << 32;
-
-   if(dx_ex < 0)
-      dx_ex -= dy - 1;
-
-   if(dx_ex > 0)
-      dx_ex += dy - 1;
-
-   ret = dx_ex / dy;
-
-   return(ret);
-}
-
 static INLINE int32_t GetPolyXFP_Int(int64_t xfp)
 {
    return(xfp >> 32);
@@ -2230,7 +2214,7 @@ GPU_SPAN_INLINE void gpu_tri_edges(gpu_tripart *tripart,
    unsigned vo = 0;
    unsigned vp = 0;
    base_coord = MakePolyXFP(vertices[0].x);
-   base_step  = MakePolyXFPStep((vertices[2].x - vertices[0].x), (vertices[2].y - vertices[0].y));
+   base_step  = gpu_edge_step((vertices[2].x - vertices[0].x), (vertices[2].y - vertices[0].y));
    if (vertices[1].y == vertices[0].y)
    {
       bound_coord_us = 0;
@@ -2238,13 +2222,13 @@ GPU_SPAN_INLINE void gpu_tri_edges(gpu_tripart *tripart,
    }
    else
    {
-      bound_coord_us = MakePolyXFPStep((vertices[1].x - vertices[0].x), (vertices[1].y - vertices[0].y));
+      bound_coord_us = gpu_edge_step((vertices[1].x - vertices[0].x), (vertices[1].y - vertices[0].y));
       right_facing = (bool)(bound_coord_us > base_step);
    }
    if (vertices[2].y == vertices[1].y)
       bound_coord_ls = 0;
    else
-      bound_coord_ls = MakePolyXFPStep((vertices[2].x - vertices[1].x), (vertices[2].y - vertices[1].y));
+      bound_coord_ls = gpu_edge_step((vertices[2].x - vertices[1].x), (vertices[2].y - vertices[1].y));
    if (core_vertex)
       vo = 1;
    if (core_vertex == 2)
@@ -2502,7 +2486,8 @@ GPU_DRAW_SLICE_3(DRAWTRI_T1_BMGROUP(1, 1, 2))
 #define TRI_TIME_BLENDED 4
 #define TRI_TIME_PLAIN   5
 
-GPU_SPAN_INLINE void gpu_tri_time_row(PS_GPU *gpu, const int32_t x_start,
+GPU_SPAN_INLINE void gpu_tri_time_row(struct timing_walk *walk,
+      const int32_t clipx0, const int32_t clipx1, const int32_t x_start,
       const int32_t x_bound, uint32_t u, uint32_t v, const i_deltas *idl,
       const int kind)
 {
@@ -2510,28 +2495,23 @@ GPU_SPAN_INLINE void gpu_tri_time_row(PS_GPU *gpu, const int32_t x_start,
    int32_t x = gpu_wrap_draw_coord(x_start, 1);
    int32_t skipped = 0;
 
-   if (x < gpu->ClipX0)
+   if (x < clipx0)
    {
-      skipped = gpu->ClipX0 - x;
+      skipped = clipx0 - x;
       x      += skipped;
       w      -= skipped;
    }
-   if (x + w > gpu->ClipX1 + 1)
-      w = gpu->ClipX1 + 1 - x;
+   if (x + w > clipx1 + 1)
+      w = clipx1 + 1 - x;
    if (w <= 0)
       return;
-   gpu->DrawTimeAvail -= (kind == TRI_TIME_PLAIN) ? w
+   walk->time += (kind == TRI_TIME_PLAIN) ? w
       : (kind == TRI_TIME_BLENDED) ? w + ((w + 1) >> 1) : w * 2;
    if (kind <= TRI_TIME_TM2)
    {
       u += idl->du_dx * (uint32_t)(x_start + skipped);
       v += idl->dv_dx * (uint32_t)(x_start + skipped);
-      if (kind == TRI_TIME_TM0)
-         TimingSpan_TM0(gpu, u, v, idl->du_dx, idl->dv_dx, w);
-      else if (kind == TRI_TIME_TM1)
-         TimingSpan_TM1(gpu, u, v, idl->du_dx, idl->dv_dx, w);
-      else
-         TimingSpan_TM2(gpu, u, v, idl->du_dx, idl->dv_dx, w);
+      timing_walk_row(walk, u, v, w, kind);
    }
 }
 
@@ -2547,6 +2527,9 @@ GPU_SPAN_INLINE void gpu_tri_time(PS_GPU *gpu, const tri_vertex *drawn, const in
    tri_vertex  vertices[3];
    gpu_tripart tripart[2];
    i_deltas    idl;
+   struct timing_walk walk;
+   const int32_t clipx0 = gpu->ClipX0, clipx1 = gpu->ClipX1;
+   const int32_t clipy0 = gpu->ClipY0, clipy1 = gpu->ClipY1;
    uint32_t    u = 0, v = 0;
    unsigned    core_vertex, i;
 
@@ -2573,6 +2556,10 @@ GPU_SPAN_INLINE void gpu_tri_time(PS_GPU *gpu, const tri_vertex *drawn, const in
    else if (!CalcIDeltas_g0_t0(&idl, &vertices[0], &vertices[1], &vertices[2], 1))
       return;
    gpu_tri_edges(tripart, vertices, core_vertex);
+   if (kind <= TRI_TIME_TM2)
+      timing_walk_begin(&walk, gpu, idl.du_dx, idl.dv_dx, kind);
+   else
+      walk.time = 0;
 
    for (i = 0; i < 2; i++)
    {
@@ -2599,11 +2586,11 @@ GPU_SPAN_INLINE void gpu_tri_time(PS_GPU *gpu, const tri_vertex *drawn, const in
 
          /* Rows before the drawing area take time; the first one past it
           * is the end */
-         if (up ? y < gpu->ClipY0 : y > gpu->ClipY1)
+         if (up ? y < clipy0 : y > clipy1)
             break;
-         if (up ? y > gpu->ClipY1 : y < gpu->ClipY0)
+         if (up ? y > clipy1 : y < clipy0)
          {
-            gpu->DrawTimeAvail -= 2;
+            walk.time += 2;
             continue;
          }
          if (interlaced && DfeWouldSkip(gpu, (unsigned)y))
@@ -2613,10 +2600,14 @@ GPU_SPAN_INLINE void gpu_tri_time(PS_GPU *gpu, const tri_vertex *drawn, const in
             row_u = u + idl.du_dy * (uint32_t)yi;
             row_v = v + idl.dv_dy * (uint32_t)yi;
          }
-         gpu_tri_time_row(gpu, GetPolyXFP_Int(lc), GetPolyXFP_Int(rc),
+         gpu_tri_time_row(&walk, clipx0, clipx1, GetPolyXFP_Int(lc), GetPolyXFP_Int(rc),
                row_u, row_v, &idl, kind);
       }
    }
+   if (kind <= TRI_TIME_TM2)
+      timing_walk_end(&walk, gpu);
+   else
+      gpu->DrawTimeAvail -= walk.time;
 }
 
 #define DEFINE_gpu_tri_time(KIND) \
