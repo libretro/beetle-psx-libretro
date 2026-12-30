@@ -110,6 +110,11 @@ void rhi_metal_load_image(uint16_t x, uint16_t y,
 bool rhi_metal_read_vram_rects(const uint16_t (*rects)[4], unsigned count,
                                 uint16_t *vram);
 
+/* The same begun at a frame's end and ended when a state is saved, with
+ * nothing written to VRAM in between. False if there is none. */
+bool rhi_metal_read_ahead(const uint16_t (*rects)[4], unsigned count);
+bool rhi_metal_read_ahead_end(uint16_t *vram);
+
 void rhi_metal_fill_rect(uint32_t color,
                           uint16_t x, uint16_t y,
                           uint16_t w, uint16_t h);

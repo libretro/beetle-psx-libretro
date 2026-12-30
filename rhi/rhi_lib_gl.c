@@ -1456,6 +1456,11 @@ struct gl_renderer {
    GLuint   rb_pack_tex;
    GLuint   rb_pack_fbo;
    bool     rb_pack_failed;
+   /* What a frame's end began to read back for the state about to be saved
+    * (rhi_gl_read_ahead): VRAM's layout in a buffer, and which parts */
+   GLuint   rb_ahead_pbo;
+   uint16_t rb_ahead_rects[8][4];
+   unsigned rb_ahead_count;
 
    /* Subcarrier phase carried in from every field before this one, in
     * cycles. Advanced once per displayed field; wrapped to [0,1) so a long
@@ -7566,6 +7571,10 @@ static void gl_renderer_free(gl_renderer *renderer)
       glDeleteFramebuffers(1, &renderer->rb_pack_fbo);
    if (renderer->rb_pack_tex)
       glDeleteTextures(1, &renderer->rb_pack_tex);
+   if (renderer->rb_ahead_pbo)
+      glDeleteBuffers(1, &renderer->rb_ahead_pbo);
+   renderer->rb_ahead_pbo   = 0;
+   renderer->rb_ahead_count = 0;
    renderer->rb_pack_fbo = renderer->rb_pack_tex = 0;
    renderer->rb_pack_failed = false;
    renderer->rb_read_fbo = renderer->rb_scratch_tex = 0;
@@ -11305,9 +11314,11 @@ static uint32_t gl_half_to_color5(float value)
    return !(level >= 1.0f) ? 0u : level >= 31.0f ? 31u : (uint32_t)level;
 }
 
-bool rhi_gl_read_vram(uint16_t x, uint16_t y,
+/* pbo: into it, at VRAM's own layout, without waiting; vram is NULL then.
+ * Only what the GPU writes as PlayStation words can go there. */
+static bool gl_read_vram_to(uint16_t x, uint16_t y,
                       uint16_t w, uint16_t h,
-                      uint16_t *vram)
+                      uint16_t *vram, GLuint pbo)
 {
    const gl_texture *source;
    gl_renderer *renderer;
@@ -11336,7 +11347,7 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
    renderer = static_renderer.state_data;
    if (!renderer)
       return false;
-   if (vram == NULL)
+   if (vram == NULL && !pbo)
       return false;
 
    /* Wrap-around FBReads aren't supported here. */
@@ -11347,7 +11358,7 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
    if (w == 0 || h == 0)
       return true;
 
-   diag_full_read = GL_DIAG_ON() && !gl_diag_nested &&
+   diag_full_read = GL_DIAG_ON() && !gl_diag_nested && !pbo &&
          x == 0 && y == 0 && w == VRAM_WIDTH_PIXELS && h == VRAM_HEIGHT;
 
    is_32bpp = renderer->fb_out_internal_format == GL_RGBA8;
@@ -11398,7 +11409,14 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
 #else
    direct = false;
 #endif
-   dst = &vram[(size_t)y * VRAM_WIDTH_PIXELS + (size_t)x];
+   if (pbo)
+   {
+      /* (an offset into the buffer) */
+      dst = (uint16_t *)(((uintptr_t)y * VRAM_WIDTH_PIXELS + x) * sizeof(uint16_t));
+      glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo);
+   }
+   else
+      dst = &vram[(size_t)y * VRAM_WIDTH_PIXELS + (size_t)x];
 
    glPixelStorei(GL_PACK_ALIGNMENT, 1);
 #ifdef GL_PACK_ROW_LENGTH
@@ -11416,6 +11434,8 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
    }
 #endif
 
+   if (pbo && !direct)
+      goto cleanup;
    if (!direct)
    {
       size_t n     = (size_t)w * (size_t)h;
@@ -11678,7 +11698,7 @@ read_done:
 
       /* Shared HD texture tracker: rendered content flowed back into
        * VRAM - refresh the mirror + invalidate covered rects. */
-      if (renderer->tracker && renderer->texture_tracking_enabled)
+      if (!pbo && renderer->tracker && renderer->texture_tracking_enabled)
       {
          TTRect _rb = { x, y, w, h };
          texture_tracker_notifyReadback(renderer->tracker, _rb, vram);
@@ -11720,6 +11740,8 @@ cleanup:
    glPixelStorei(GL_PACK_ROW_LENGTH, prev_pack_row_length);
 #endif
    glPixelStorei(GL_PACK_ALIGNMENT,  prev_pack_alignment);
+   if (pbo)
+      glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 
    glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint) prev_read_fbo);
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint) prev_draw_fbo);
@@ -11734,6 +11756,100 @@ cleanup:
 
    return ok;
 }
+
+bool rhi_gl_read_vram(uint16_t x, uint16_t y,
+                      uint16_t w, uint16_t h,
+                      uint16_t *vram)
+{
+   return vram && gl_read_vram_to(x, y, w, h, vram, 0);
+}
+
+#if defined(HAVE_OPENGLES) || defined(HAVE_OPENGLES2) || defined(HAVE_OPENGLES3)
+/* (ES gives other words than the PlayStation's, turned into them on the CPU) */
+bool rhi_gl_read_ahead(const uint16_t (*rects)[4], unsigned count)
+{
+   (void)rects;
+   (void)count;
+   return false;
+}
+
+bool rhi_gl_read_ahead_end(uint16_t *vram)
+{
+   (void)vram;
+   return false;
+}
+#else
+#define GL_READ_AHEAD_BYTES \
+   ((GLsizeiptr)VRAM_WIDTH_PIXELS * VRAM_HEIGHT * sizeof(uint16_t))
+bool rhi_gl_read_ahead(const uint16_t (*rects)[4], unsigned count)
+{
+   gl_renderer *renderer = static_renderer.state_data;
+   unsigned     i;
+
+   if (!rhi_gl_context_ready() || !count || count > 8)
+      return false;
+   renderer->rb_ahead_count = 0;
+   if (!renderer->rb_ahead_pbo)
+   {
+      glGenBuffers(1, &renderer->rb_ahead_pbo);
+      if (!renderer->rb_ahead_pbo)
+         return false;
+      glBindBuffer(GL_PIXEL_PACK_BUFFER, renderer->rb_ahead_pbo);
+      glBufferData(GL_PIXEL_PACK_BUFFER, GL_READ_AHEAD_BYTES, NULL, GL_STREAM_READ);
+      glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+   }
+   for (i = 0; i < count; i++)
+      if (!gl_read_vram_to(rects[i][0], rects[i][1], rects[i][2], rects[i][3],
+               NULL, renderer->rb_ahead_pbo))
+         return false;
+   memcpy(renderer->rb_ahead_rects, rects, count * sizeof(*rects));
+   renderer->rb_ahead_count = count;
+   return true;
+}
+
+bool rhi_gl_read_ahead_end(uint16_t *vram)
+{
+   gl_renderer    *renderer = static_renderer.state_data;
+   const uint16_t *words;
+   unsigned        count, i, row;
+
+   if (!vram || !rhi_gl_context_ready() || !renderer->rb_ahead_count)
+      return false;
+   count                    = renderer->rb_ahead_count;
+   renderer->rb_ahead_count = 0;
+
+   glBindBuffer(GL_PIXEL_PACK_BUFFER, renderer->rb_ahead_pbo);
+   words = (const uint16_t *)glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0,
+         GL_READ_AHEAD_BYTES, GL_MAP_READ_BIT);
+   if (words)
+   {
+      for (i = 0; i < count; i++)
+      {
+         const uint16_t *r = renderer->rb_ahead_rects[i];
+         for (row = r[1]; row < (unsigned)r[1] + r[3]; row++)
+            memcpy(vram + row * VRAM_WIDTH_PIXELS + r[0],
+                  words + row * VRAM_WIDTH_PIXELS + r[0], r[2] * sizeof(uint16_t));
+      }
+      if (!glUnmapBuffer(GL_PIXEL_PACK_BUFFER))
+         words = NULL;
+   }
+   glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+   if (!words)
+      return false;
+   if (renderer->tracker && renderer->texture_tracking_enabled)
+      for (i = 0; i < count; i++)
+      {
+         const uint16_t *r = renderer->rb_ahead_rects[i];
+         TTRect _rb;
+         _rb.x      = r[0];
+         _rb.y      = r[1];
+         _rb.width  = r[2];
+         _rb.height = r[3];
+         texture_tracker_notifyReadback(renderer->tracker, _rb, vram);
+      }
+   return true;
+}
+#endif
 
 
 #ifdef GL_READ_FRAMEBUFFER

@@ -398,6 +398,10 @@ options only while a disc that has patches is loaded.
   samples rendered textures from, on Vulkan made to use it
   (`BEETLE_RHI_NO_TARGET_SAMPLE`) against Vulkan sampling the framebuffer.
   Needs a built core.
+- `sh tools/rhi_coherence/rollback_lanes.sh` - no stale VRAM in a state,
+  on Vulkan and OpenGL without the Software Framebuffer: one a frame with
+  rollback, and ones kept as rewind keeps them, whose VRAM is asked for at
+  the end of the frame before. Needs a built core.
 - `sh tools/rhi_coherence/keep_lanes.sh` - the picture a frame presents
   is kept while VRAM is written outside the display area and made again
   when it is written inside, by each way of writing it, on Vulkan. Needs

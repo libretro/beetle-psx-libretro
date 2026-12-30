@@ -4339,6 +4339,8 @@ static void context_deinit(Context *self) { (void)self; }
 #define rhi_vulkan_push_quad rhi_d3d12_push_quad
 #define rhi_vulkan_push_triangle rhi_d3d12_push_triangle
 #define rhi_vulkan_read_vram_rects rhi_d3d12_read_vram_rects
+#define rhi_vulkan_read_ahead rhi_d3d12_read_ahead
+#define rhi_vulkan_read_ahead_end rhi_d3d12_read_ahead_end
 #define rhi_vulkan_refresh_variables rhi_d3d12_refresh_variables
 #define rhi_vulkan_set_blend_mode rhi_d3d12_set_blend_mode
 #define rhi_vulkan_set_display_mode rhi_d3d12_set_display_mode

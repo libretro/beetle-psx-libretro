@@ -6264,6 +6264,15 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
     * GPU memory: the frontend keeps up to 16 managed states. */
    enum { RENDERER_SNAPSHOTS = 16 };
 #define RENDERER_SNAPSHOT_BUDGET ((VkDeviceSize)1 << 30)
+#define RENDERER_READBACK_TILES 32
+   /* The parts of VRAM one readback brings, in the order they are packed */
+   struct renderer_readback_tiles
+   {
+      uint32_t     x[RENDERER_READBACK_TILES], y[RENDERER_READBACK_TILES];
+      uint32_t     w[RENDERER_READBACK_TILES], h[RENDERER_READBACK_TILES];
+      unsigned     count;
+      VkDeviceSize bytes;
+   };
    struct Renderer
    {
          /* batch-7 out-of-line methods -> free functions. */
@@ -6538,6 +6547,12 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
           * next can reuse it, and creating one per FBRead allocated device
           * memory on the hot path. */
          BufferHandle readback;
+         /* The same for a readback a frame ends with, for the state the
+          * frontend is about to save (rhi_vulkan_read_ahead): its fence,
+          * until the state has it or the next one starts, and its parts */
+         BufferHandle readback_ahead;
+         Fence        ahead_fence;
+         struct renderer_readback_tiles ahead;
          /* CPU->VRAM upload staging: one persistent texel buffer and view
           * per frame context, sub-allocated linearly. A frame context is
           * reused only after device_next_frame_context waited on its
@@ -7443,7 +7458,7 @@ static const Renderer *renderer_request_programs(Device *device, unsigned scale,
 }
 
 static void renderer_snapshot_copy(Renderer *self, const Image *dst, const Image *src);
-static bool renderer_readback_make(Renderer *self);
+static bool renderer_readback_make(Renderer *self, BufferHandle *buffer);
 static bool renderer_upload_ring_make(Renderer *self, struct UploadRing *r);
 
 static void renderer_init(Renderer *self,
@@ -7494,6 +7509,9 @@ static void renderer_init(Renderer *self,
    self->framebuffer.data             = NULL;
    self->palette_cache.data           = NULL;
    self->palette_readback.data        = NULL;
+   self->readback_ahead.data          = NULL;
+   self->ahead_fence.data             = NULL;
+   self->ahead.count                  = 0;
    self->framebuffer_ssaa.data        = NULL;
    /* self->render_state's default member initializers were moved out when
     * RenderState seed them here (was implicit at construction). */
@@ -7695,7 +7713,7 @@ static void renderer_init(Renderer *self,
 
    /* What uploads and readbacks go through, here rather than at the first
     * of each, in play. (One that fails is tried again there.) */
-   renderer_readback_make(self);
+   renderer_readback_make(self, &self->readback);
    { unsigned i; for (i = 0; i < device_frame_context_count(self->device) && i < RENDERER_UPLOAD_RINGS; i++)
       renderer_upload_ring_make(self, &self->upload_ring[i]); }
 
@@ -8404,22 +8422,21 @@ static TTRect renderer_compute_window_rect(Renderer *self,
  * region is transferred rather than widening the read to the whole
  * framebuffer. The rects must not overlap: their tiles share the staging
  * buffer, which holds one whole framebuffer. */
-#define RENDERER_READBACK_TILES 32
 /* The packed words of every tile: two pixels to a uint over at most the
  * whole framebuffer, plus an odd row's last half for each row of each tile. */
 #define RENDERER_READBACK_BYTES \
    ((VkDeviceSize)FB_WIDTH * FB_HEIGHT * 2 + RENDERER_READBACK_TILES * FB_HEIGHT * 4)
-static bool renderer_readback_make(Renderer *self)
+static bool renderer_readback_make(Renderer *self, BufferHandle *buffer)
 {
-   if (!bh_get(&self->readback))
+   if (!bh_get(buffer))
    {
       BufferCreateInfo info = {0};
       info.domain = BufferDomain_CachedHost;
       info.size   = RENDERER_READBACK_BYTES;
       info.usage  = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-      bh_move(&self->readback, device_create_buffer(self->device, &info, NULL));
+      bh_move(buffer, device_create_buffer(self->device, &info, NULL));
    }
-   return bh_get(&self->readback) != NULL;
+   return bh_get(buffer) != NULL;
 }
 
 /* The entries of the retained CLUT, as VRAM words. */
@@ -8472,14 +8489,13 @@ static bool renderer_read_palette(Renderer *self, unsigned count, uint16_t *clut
    return true;
 }
 
-static bool renderer_copy_vram_to_cpu_rects(Renderer *self,
-      const TTRect *rects, unsigned count, uint16_t *vram)
+/* Has the rects packed into the buffer, and leaves what to wait for in
+ * fence and where they are in out. */
+static bool renderer_readback_start(Renderer *self,
+      const TTRect *rects, unsigned count, BufferHandle *buffer,
+      struct renderer_readback_tiles *out, Fence *fence)
 {
-   BufferHandle *buffer = &self->readback;
-   Fence         fence;
-   const uint32_t *mapped;
-   uint32_t      tx[RENDERER_READBACK_TILES], ty[RENDERER_READBACK_TILES];
-   uint32_t      tw[RENDERER_READBACK_TILES], th[RENDERER_READBACK_TILES];
+   uint32_t     *tx = out->x, *ty = out->y, *tw = out->w, *th = out->h;
    unsigned      tiles = 0, r, t;
    VkDeviceSize  bytes = 0;
 
@@ -8541,12 +8557,14 @@ static bool renderer_copy_vram_to_cpu_rects(Renderer *self,
             tiles++;
          }
    }
+   out->count = tiles;
+   out->bytes = bytes;
    if (self->device->submission_failed)
       return false;
    if (!tiles)
       return true;
 
-   if (!renderer_readback_make(self))
+   if (!renderer_readback_make(self, buffer))
       return false;
 
    /* Sync each tile's source region from the scaled domain - only over
@@ -8593,17 +8611,33 @@ static bool renderer_copy_vram_to_cpu_rects(Renderer *self,
    commandbuffer_barrier_simple(cbh_get(&self->cmd), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
                 VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_HOST_READ_BIT);
 
-   fence = renderer_flush_and_signal(self);
-   if (!renderer_wait_readback(&fence))
+   *fence = renderer_flush_and_signal(self);
+   return true;
+}
+
+/* Waits for them and puts them into vram. */
+static bool renderer_readback_finish(Renderer *self,
+      const struct renderer_readback_tiles *in, BufferHandle *buffer,
+      Fence *fence, uint16_t *vram)
+{
+   const uint32_t *tx = in->x, *ty = in->y, *tw = in->w, *th = in->h;
+   const uint32_t *mapped;
+   const unsigned  tiles = in->count;
+   unsigned        t;
+   bool            ready;
+
+   if (!tiles)
+      return true;
+   ready = renderer_wait_readback(fence);
+   fence_reset(fence);
+   if (!ready)
    {
-      fence_reset(&fence);
       bh_reset(buffer);
       return false;
    }
-   fence_reset(&fence);
 
    mapped = (const uint32_t *)device_map_host_buffer(self->device, bh_get(buffer), 0);
-   if (!mapped || !device_invalidate_host_buffer(self->device, bh_get(buffer), 0, bytes))
+   if (!mapped || !device_invalidate_host_buffer(self->device, bh_get(buffer), 0, in->bytes))
       return false;
 
    {
@@ -8630,12 +8664,27 @@ static bool renderer_copy_vram_to_cpu_rects(Renderer *self,
       }
 
       if (self->texture_tracking_enabled)
-         for (r = 0; r < count; r++)
-            texture_tracker_notifyReadback(self->tracker, rects[r], vram);
+         for (t = 0; t < tiles; t++)
+         {
+            TTRect tr;
+            tr.x     = tx[t]; tr.y      = ty[t];
+            tr.width = tw[t]; tr.height = th[t];
+            texture_tracker_notifyReadback(self->tracker, tr, vram);
+         }
 
       device_unmap_host_buffer(self->device, bh_get(buffer), MEMORY_ACCESS_READ_BIT);
    }
    return true;
+}
+
+static bool renderer_copy_vram_to_cpu_rects(Renderer *self,
+      const TTRect *rects, unsigned count, uint16_t *vram)
+{
+   struct renderer_readback_tiles tiles;
+   Fence                          fence;
+   fence.data = NULL;
+   return renderer_readback_start(self, rects, count, &self->readback, &tiles, &fence)
+      && renderer_readback_finish(self, &tiles, &self->readback, &fence, vram);
 }
 
 /* Halving the scale does not end at native: the levels take wider
@@ -14781,6 +14830,8 @@ static void renderer_fini(Renderer *self)
    ih_reset(&self->dt_film_desat);
    ih_reset(&self->dt_dummy);
    bh_reset(&self->readback);
+   fence_reset(&self->ahead_fence);
+   bh_reset(&self->readback_ahead);
    { unsigned i;
    for (i = 0; i < RENDERER_IMAGE_CACHE; i++)
       ih_reset(&self->image_cache[i]);
@@ -28744,6 +28795,38 @@ bool rhi_vulkan_read_vram_rects(const uint16_t (*rects)[4], unsigned count,
       r[i].height = rects[i][3];
    }
    return renderer_copy_vram_to_cpu_rects(renderer, r, count, vram);
+}
+
+/* Starts reading the rects back without waiting for them: they are for
+ * rhi_vulkan_read_ahead_end, if VRAM is not written meanwhile. */
+bool rhi_vulkan_read_ahead(const uint16_t (*rects)[4], unsigned count)
+{
+   TTRect   r[8];
+   unsigned i;
+   if (!rhi_vulkan_context_ready() || !count || count > 8)
+      return false;
+   for (i = 0; i < count; i++)
+   {
+      r[i].x      = rects[i][0];
+      r[i].y      = rects[i][1];
+      r[i].width  = rects[i][2];
+      r[i].height = rects[i][3];
+   }
+   /* (the last one, which nothing took: a frame old, and done) */
+   if (fence_is_valid(&renderer->ahead_fence))
+   {
+      fence_wait(&renderer->ahead_fence);
+      fence_reset(&renderer->ahead_fence);
+   }
+   return renderer_readback_start(renderer, r, count,
+         &renderer->readback_ahead, &renderer->ahead, &renderer->ahead_fence);
+}
+
+bool rhi_vulkan_read_ahead_end(uint16_t *vram)
+{
+   return rhi_vulkan_context_ready() && fence_is_valid(&renderer->ahead_fence)
+      && renderer_readback_finish(renderer, &renderer->ahead,
+            &renderer->readback_ahead, &renderer->ahead_fence, vram);
 }
 
 void rhi_vulkan_fill_rect(uint32_t color,

@@ -4,6 +4,7 @@
 #include "rhi_tt.h" /* texture_tracker_session_reset */
 #endif
 
+#include <limits.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -100,6 +101,16 @@ static int rhi_height_mode = HEIGHT_MODE_240;
 static uint32_t rhi_hrange = 0x200u | (0xC00u << 16);
 
 #include "rhi_coherence.h"
+
+/* A state's read of VRAM begun at a frame's end: how many frames there were
+ * between the last two states, how many since the last, and the writes to
+ * VRAM there had been when it began (any since, and it is not used). */
+static unsigned rhi_state_period;
+static unsigned rhi_state_frames;
+static bool     rhi_ahead_on;
+static uint32_t rhi_ahead_epoch;
+
+static void rhi_intf_read_ahead(void);
 
 static bool rhi_soft_open(bool is_pal)
 {
@@ -410,6 +421,8 @@ bool rhi_intf_open(bool is_pal, enum force_renderer_type force_type)
 #endif
 
    tt_coh_reset();
+   rhi_state_period = rhi_state_frames = 0;
+   rhi_ahead_on     = false;
    rhi_read_sprite_options();
 
    if (force_type != FORCE_SOFTWARE)
@@ -694,6 +707,7 @@ void rhi_intf_finalize_frame(const void *fb, unsigned width,
          (unsigned)width, (unsigned)height);
 #endif
 
+   rhi_intf_read_ahead();
    switch (rhi_type)
    {
       case RHI_SOFTWARE:
@@ -1414,6 +1428,78 @@ bool rhi_intf_read_vram(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t
    return ret;
 }
 
+static void rhi_intf_read_ahead(void)
+{
+#if defined(HAVE_VULKAN) || defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
+   tt_coh_rect r[TT_COH_MAX_RECTS];
+   uint16_t    q[TT_COH_MAX_RECTS][4];
+   unsigned    i, n;
+
+   rhi_ahead_on = false;
+   if (rhi_state_frames < UINT_MAX)
+      rhi_state_frames++;
+   /* (the part so far of an upload the frame ends in goes to the GPU with
+    * the state, which is a write) */
+   if (     rhi_type == RHI_SOFTWARE || rhi_state_frames != rhi_state_period
+         || GPU_UploadOpen()
+         || rhi_intf_has_software_renderer() || !rhi_intf_context_ready())
+      return;
+   n = tt_coh_read_rects(0, 0, TT_COH_VRAM_W, TT_COH_VRAM_H, r);
+   for (i = 0; i < n; i++)
+   {
+      q[i][0] = (uint16_t)r[i].x;
+      q[i][1] = (uint16_t)r[i].y;
+      q[i][2] = (uint16_t)r[i].w;
+      q[i][3] = (uint16_t)r[i].h;
+   }
+   if (!n)
+      return;
+#if defined(HAVE_VULKAN)
+   if (rhi_type == RHI_VULKAN)
+      rhi_ahead_on = rhi_vulkan_read_ahead((const uint16_t (*)[4])q, n);
+#endif
+#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
+   if (rhi_type == RHI_OPENGL)
+      rhi_ahead_on = rhi_gl_read_ahead((const uint16_t (*)[4])q, n);
+#endif
+   rhi_ahead_epoch   = tt_coh_epoch;
+   /* the next drawing is a write, in the drawing area it was in or not */
+   tt_coh_da_pending = true;
+#endif
+}
+
+bool rhi_intf_read_vram_state(uint16_t *vram)
+{
+   const bool ahead = rhi_ahead_on && rhi_ahead_epoch == tt_coh_epoch;
+   bool       done  = false;
+
+   rhi_ahead_on     = false;
+   if (rhi_state_frames)
+      rhi_state_period = rhi_state_frames;
+   rhi_state_frames = 0;
+   if (ahead)
+   {
+#if defined(HAVE_VULKAN)
+      if (rhi_type == RHI_VULKAN)
+         done = rhi_vulkan_read_ahead_end(vram);
+#endif
+#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
+      if (rhi_type == RHI_OPENGL)
+         done = rhi_gl_read_ahead_end(vram);
+#endif
+   }
+   if (!done)
+      return rhi_intf_read_vram(0, 0, TT_COH_VRAM_W, TT_COH_VRAM_H, vram);
+   if (rhi_coh_check > 0)
+   {
+      log_cb(RETRO_LOG_DEBUG, "[rhi_coherence] state read ahead\n");
+      rhi_intf_check_read(0, 0, TT_COH_VRAM_W, TT_COH_VRAM_H, vram, 0);
+   }
+   tt_coh_clean_rect(0, 0, TT_COH_VRAM_W, TT_COH_VRAM_H);
+   tt_coh_da_pending = true;
+   return true;
+}
+
 /* Fetch the rects from the active backend. */
 static bool rhi_intf_read_rects(const tt_coh_rect *r, unsigned n, uint16_t *vram)
 {
@@ -1466,6 +1552,7 @@ void rhi_intf_load_image(uint16_t x, uint16_t y,
          (int)mask_test, (int)set_mask);
 #endif
 
+   tt_coh_epoch++;
    /* Unmasked FBWrite makes g->vram and GPU coherent for the rect. A masked
     * upload writes every pixel to g->vram but the GPU skips mask-blocked
     * ones, so the region may diverge - treat it as dirty. */

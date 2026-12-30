@@ -3590,6 +3590,8 @@ static void context_deinit(Context *self) { (void)self; }
 #define rhi_vulkan_push_quad rhi_metal_push_quad
 #define rhi_vulkan_push_triangle rhi_metal_push_triangle
 #define rhi_vulkan_read_vram_rects rhi_metal_read_vram_rects
+#define rhi_vulkan_read_ahead rhi_metal_read_ahead
+#define rhi_vulkan_read_ahead_end rhi_metal_read_ahead_end
 #define rhi_vulkan_refresh_variables rhi_metal_refresh_variables
 #define rhi_vulkan_set_blend_mode rhi_metal_set_blend_mode
 #define rhi_vulkan_set_display_mode rhi_metal_set_display_mode

@@ -478,6 +478,8 @@ void GPU_KeepUploads(uint16_t *words);
 unsigned GPU_UploadMissing(void);
 bool GPU_vram_upload_pending(void);
 void     GPU_RestoreStateP1(bool load, bool sizing);
+/* An upload to VRAM has begun and not had all its words. */
+bool     GPU_UploadOpen(void);
 void     GPU_RestoreStateP2(bool load);
 void     GPU_RestoreStateP3(bool restore_vram);
 void     GPU_SetStateSnapshot(bool on, uint32_t slot, uint32_t gen);

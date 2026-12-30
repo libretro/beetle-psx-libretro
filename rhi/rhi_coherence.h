@@ -46,12 +46,14 @@
 static bool     tt_coh_skip_enabled = true;
 static bool     tt_coh_da_pending   = true;  /* re-mark draw area on next primitive */
 static uint8_t  tt_coh_clean[TT_COH_BH * TT_COH_BW]; /* 0=dirty (default), 1=clean */
+static uint32_t tt_coh_epoch;                /* a new one with every write to VRAM */
 static uint16_t tt_coh_dax, tt_coh_day, tt_coh_daw, tt_coh_dah; /* draw area x,y,w,h */
 
 static void tt_coh_invalidate(void)
 {
    memset(tt_coh_clean, 0, sizeof(tt_coh_clean));
    tt_coh_da_pending = true;
+   tt_coh_epoch++;
 }
 
 static void tt_coh_reset(void)
@@ -83,6 +85,7 @@ static void tt_coh_mark_large_rect(uint32_t col, uint32_t row,
 static void tt_coh_dirty(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
 {
    uint32_t bx0, by0, nbx, nby, kx, ky;
+   tt_coh_epoch++;
    if (!w || !h)
       return;
    bx0 = (x & (TT_COH_VRAM_W - 1)) >> TT_COH_SH;

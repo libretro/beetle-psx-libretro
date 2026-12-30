@@ -186,6 +186,12 @@ void rhi_intf_load_image(uint16_t x, uint16_t y,
 
 /* RHI_SRC_ROW and its neighbours (rhi_tt.h) read such a source. */
 
+/* All of VRAM, for a state being saved. A frontend that saves one every so
+ * many frames (rewind) does it after it has shown the picture: at the end of
+ * the frame before, what is not in vram yet is asked for already, so that
+ * the save need not wait for the GPU. */
+bool rhi_intf_read_vram_state(uint16_t *vram);
+
 bool rhi_intf_read_vram(uint16_t x, uint16_t y,
                         uint16_t w, uint16_t h,
                         uint16_t *vram);

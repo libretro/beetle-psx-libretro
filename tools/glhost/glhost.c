@@ -20,6 +20,8 @@
  *   GLHOST_RESET_AT=n: before frame n the context goes and comes back, as
  *   it does when a frontend makes its video anew (fullscreen).
  *   HOST_VARIABLE_SIZE=1: accept variable savestate sizes, as RetroArch.
+ *   HOST_REWIND, HOST_REWIND_BACK: states kept as rewind does; see
+ *   tools/rhi_coherence/host_rewind.h.
  *   HOST_HDR_*: the display presented through GET_HDR_METADATA and
  *   GET_DISPLAY_METADATA; see tools/hdr_display/host_metadata.h.
  */
@@ -35,6 +37,7 @@
 #include <GL/gl.h>
 #include "libretro.h"
 #include "../hdr_display/host_metadata.h"
+#include "../rhi_coherence/host_rewind.h"
 
 /* ---- core option overrides / harvested defaults ---- */
 static char *var_keys[512]; static char *var_vals[512]; static int n_vars;
@@ -1028,6 +1031,8 @@ int main(int argc, char **argv)
         }
         in_frame = 1;
         option_frame = 0;
+        host_rewind(i - 1, frames, (bool (*)(void *, size_t))ser,
+              (bool (*)(const void *, size_t))unser, (size_t (*)(void))ssz);
         run();
         in_frame = 0;
         check_left_bound("retro_run");

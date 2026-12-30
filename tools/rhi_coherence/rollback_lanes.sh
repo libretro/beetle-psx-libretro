@@ -15,6 +15,12 @@
 # core: each savestate is then sized by a counting pass first, which must
 # not read VRAM back - both runs make exactly as many whole-VRAM reads.
 #
+# The rewind lanes keep a state every one or three frames at the start of a
+# frame and play on (host_rewind.h), going back now and then in the last:
+# what such a state needs is asked for at the end of the frame before it, and
+# may only be used if VRAM was not written since. The same check applies, and
+# most states must have come that way.
+#
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/rhi_coherence/rollback_lanes.sh [core.so]
 set -e
@@ -80,6 +86,33 @@ for r in vk gl; do
    if [ "$var" != "$fixed" ] || [ "$stale" != 0 ]; then
       fail=1
    fi
+done
+for lane in "1x 1 0" "2x 3 0" "2x 1 7"; do
+   set -- $lane
+   V="${P}_renderer_software_fb=disabled;${P}_internal_resolution=$1"
+   n="$1_$2_$3"
+   HOST_REWIND=$2 HOST_REWIND_BACK=$3 VKHOST_VARS="${P}_renderer=hardware_vk;$V" \
+      tools/vkhost/vkhost "$CORE" "$OUT/frame.exe" - "$FRAMES" "$OUT/vk_rw_$n" \
+      > "$OUT/vk_rw_$n.log" 2>&1 || { cat "$OUT/vk_rw_$n.log"; exit 1; }
+   HOST_REWIND=$2 HOST_REWIND_BACK=$3 GLHOST_VARS="${P}_renderer=hardware_gl;$V" \
+      tools/glhost/glhost "$CORE" "$OUT/frame.exe" - "$FRAMES" "$OUT/gl_rw_$n" \
+      > "$OUT/gl_rw_$n.log" 2>&1 || { cat "$OUT/gl_rw_$n.log"; exit 1; }
+   for r in vk gl; do
+      log="$OUT/${r}_rw_$n.log"
+      states=$(sed -n 's/^\[host\] rewind: \([0-9]*\) states.*/\1/p' "$log")
+      ahead=$(grep -c "\[rhi_coherence\] state read ahead" "$log" || true)
+      stale=$(grep -c "\[rhi_coherence\] stale" "$log" || true)
+      printf '%s rewind %s, every %s, back every %s: %s states, %s read ahead, %s stale\n' \
+         "$r" "$1" "$2" "$3" "$states" "$ahead" "$stale"
+      if [ "$stale" != 0 ] || [ "$((ahead * 3))" -lt "$((states * 2))" ] \
+            || grep -q "rewind FAILED" "$log"; then
+         fail=1
+      fi
+      if [ "$r" = vk ] && ! grep -q " 0 validation errors" "$log"; then
+         echo "vk rewind: Vulkan validation errors" >&2
+         fail=1
+      fi
+   done
 done
 [ "$fail" = 0 ] || exit 1
 echo "rhi_coherence: rollback lanes passed"

@@ -106,6 +106,7 @@
 #include <stdint.h>
 #include <stdarg.h>
 #include <time.h>
+#include "../rhi_coherence/host_rewind.h"
 #include <dlfcn.h>
 #include <pthread.h>
 #include <vulkan/vulkan.h>
@@ -1796,6 +1797,8 @@ run_frames_sw:
                retro_run_fn();
             ra_hidden = 0;   /* the frame run below is shown */
          }
+         if (ser && unser && ssz)
+            host_rewind(i, frames, ser, unser, ssz);
          if (reload && ser && unser && ssz)
          {
             int ok;

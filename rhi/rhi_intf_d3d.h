@@ -67,6 +67,10 @@ extern bool rhi_on_d3d11;
    RHI_INTF_D3D(rhi_d3d12_load_image(x, y, w, h, src, stride, mask_test, set_mask), rhi_d3d11_load_image(x, y, w, h, src, stride, mask_test, set_mask), rhi_vulkan_load_image(x, y, w, h, src, stride, mask_test, set_mask))
 #define rhi_vulkan_read_vram_rects(rects, count, vram) \
    RHI_INTF_D3D(rhi_d3d12_read_vram_rects(rects, count, vram), rhi_d3d11_read_vram_rects(rects, count, vram), rhi_vulkan_read_vram_rects(rects, count, vram))
+#define rhi_vulkan_read_ahead(rects, count) \
+   RHI_INTF_D3D(rhi_d3d12_read_ahead(rects, count), rhi_d3d11_read_ahead(rects, count), rhi_vulkan_read_ahead(rects, count))
+#define rhi_vulkan_read_ahead_end(vram) \
+   RHI_INTF_D3D(rhi_d3d12_read_ahead_end(vram), rhi_d3d11_read_ahead_end(vram), rhi_vulkan_read_ahead_end(vram))
 #define rhi_vulkan_fill_rect(color, x, y, w, h) \
    RHI_INTF_D3D(rhi_d3d12_fill_rect(color, x, y, w, h), rhi_d3d11_fill_rect(color, x, y, w, h), rhi_vulkan_fill_rect(color, x, y, w, h))
 #define rhi_vulkan_copy_rect(src_x, src_y, dst_x, dst_y, w, h, mask_test, set_mask) \

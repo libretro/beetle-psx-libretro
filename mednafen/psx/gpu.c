@@ -4747,6 +4747,11 @@ static uint32_t gpu_snapshot_slot, gpu_snapshot_gen;
 /* The CLUT going into a state (gpu_save_clut) */
 static uint16_t gpu_state_clut[256];
 
+bool GPU_UploadOpen(void)
+{
+   return GPU.InCmd == INCMD_FBWRITE;
+}
+
 void GPU_RestoreStateP1(bool load, bool sizing)
 {
    unsigned i;
@@ -4782,7 +4787,7 @@ void GPU_RestoreStateP1(bool load, bool sizing)
        * again, which writes the same values. */
       if (GPU.InCmd == INCMD_FBWRITE)
          gpu_upload_so_far();
-      rhi_intf_read_vram(0, 0, 1024, 512, GPU.vram);
+      rhi_intf_read_vram_state(GPU.vram);
    }
 
    if (GPU.upscale_factor == 1)

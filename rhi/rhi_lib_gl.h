@@ -107,6 +107,12 @@ bool rhi_gl_read_vram(uint16_t x, uint16_t y,
                       uint16_t w, uint16_t h,
                       uint16_t *vram);
 
+/* The rects begun to be read at a frame's end, without waiting for them,
+ * and put into vram when a state is saved, with nothing written to VRAM in
+ * between. False if there are none, or the context cannot. */
+bool rhi_gl_read_ahead(const uint16_t (*rects)[4], unsigned count);
+bool rhi_gl_read_ahead_end(uint16_t *vram);
+
 void rhi_gl_fill_rect(uint32_t color,
                       uint16_t x, uint16_t y,
                       uint16_t w, uint16_t h);
