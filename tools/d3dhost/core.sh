@@ -668,8 +668,10 @@ rm -f "$W/mednafen_psx_hw_libretro.dll"
 # larger; the textures are noise, so that a texel off is another colour.
 # Shading and slanted textures the rasterizer steps in fixed point and the
 # device does not: a number of pixels may be another step of a colour, or
-# another texel. A texture written after it is drawn from, and one drawn
-# from the area it is drawn on, are left to the rasterizer.
+# another texel. A texture written after it is drawn from, with what was
+# copied of what it is drawn in, one drawn from the area it is drawn on,
+# and one with a CLUT that VRAM does not have any more, are left to the
+# rasterizer.
 # Blending, in the GPU's four ways, over noise, with the mask bit set and
 # tested, comes out as the rasterizer's to the last bit, and so does what
 # is blended on something the rasterizer made in the same frame. So do
@@ -786,6 +788,7 @@ two lane9 d3d9-slanted slanted 1 5 "expand 9 600"
 two lane9 d3d9-slanted-dithered slanted-dithered 1 5 "expand 9 600"
 two lane9 d3d9-retexture retexture 1 5 expand
 two lane9 d3d9-retexture-2x retexture 2 5 expand
+two lane9 d3d9-retexture-runahead retexture 1 5 expand D3D9HOST_RUNAHEAD=40
 two lane9 d3d9-blended blended 1 10 expand
 two lane9 d3d9-blended-2x blended 2 10 expand
 two lane9 d3d9-blended-4x-reset blended 4 10 expand D3D9HOST_RESET_AT=20

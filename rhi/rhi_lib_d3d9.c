@@ -162,6 +162,9 @@ static uint16_t                    rhi_d3d9_upload_words[RHI_D3D9_VRAM_W * RHI_D
  * With more of them than this the last one takes in the rest. */
 struct rhi_d3d9_reuse { struct rhi_d3d9_area reuse_of, reuse_made; };
 #define RHI_D3D9_MAX_REUSES   64
+/* Places in the picture made from what was drawn from a texture. With more
+ * of them than this the last one takes in the rest. */
+#define RHI_D3D9_MAX_DERIVED  64
 /* The pictures put aside for states (rhi_d3d9_snapshot_save): at most
  * this many, and one more only while they take up no more than this */
 #define RHI_D3D9_KEPT         8
@@ -250,6 +253,15 @@ static struct
    uint32_t d3d9_sampled[RHI_D3D9_BLOCK_ROWS];
    bool     d3d9_any_sampled;
    struct rhi_d3d9_area d3d9_textured;
+   /* What was copied or drawn from those primitives since, in the picture:
+    * it has their texels, and is brought over when they are */
+   struct rhi_d3d9_area d3d9_derived[RHI_D3D9_MAX_DERIVED];
+   unsigned d3d9_derived_count;
+   /* The CLUTs the GPU has fetched, the one its first 16 entries are of and
+    * the one the rest are of (CLUT_Cache_VB), and whether VRAM has been
+    * written there since: it draws with what it fetched. */
+   uint32_t d3d9_palette[2];
+   bool     d3d9_palette_written[2];
    /* The same of uploads in the picture that were copied or drawn from:
     * another upload there has them made with its own words */
    struct rhi_d3d9_reuse d3d9_reuses[RHI_D3D9_MAX_REUSES];
@@ -452,7 +464,8 @@ void rhi_d3d9_toggle_display(bool status)
 static void rhi_d3d9_forget_sampled(void)
 {
    memset(rhi_d3d9.d3d9_sampled, 0, sizeof(rhi_d3d9.d3d9_sampled));
-   rhi_d3d9.d3d9_any_sampled = false;
+   rhi_d3d9.d3d9_any_sampled   = false;
+   rhi_d3d9.d3d9_derived_count = 0;
 }
 
 static void rhi_d3d9_forget_uploads(void)
@@ -638,14 +651,66 @@ static void rhi_d3d9_filled(const struct rhi_d3d9_area *a)
    rhi_d3d9_clear_blocks(rhi_d3d9.d3d9_drawn, a);
 }
 
+/* The area is written: whether what the GPU has fetched of a CLUT may not
+ * be what is there any more. (It goes on past VRAM's last column.) */
+static void rhi_d3d9_palette_written(const struct rhi_d3d9_area *a)
+{
+   unsigned i;
+   for (i = 0; i < 2; i++)
+   {
+      const uint32_t clut = rhi_d3d9.d3d9_palette[i];
+      const int x0 = (int)((clut & 0x3f) << 4) + (i ? 16 : 0), x1 = (int)((clut & 0x3f) << 4) + (i ? 256 : 16);
+      const int y  = (int)((clut >> 6) & 0x1ff);
+      if (     clut != 0xffff && y >= a->area_y0 && y < a->area_y1
+            && ((a->area_x0 < x1 && a->area_x1 > x0) || a->area_x0 < x1 - RHI_D3D9_VRAM_W))
+         rhi_d3d9.d3d9_palette_written[i] = true;
+   }
+}
+
+/* A command that draws from a texture is to run: the GPU fetches the CLUT
+ * if it is not the one it has (Update_CLUT_Cache, gpu_common.h). */
+static void rhi_d3d9_palette_fetch(const PS_GPU *g, uint32_t clut, uint32_t mode)
+{
+   const uint32_t held = g->CLUT_Cache_VB;
+   clut &= 0x7fff;
+   if (mode > 1 || (mode ? held == clut * 0x10001u : (held & 0xffff) == clut))
+      return;
+   rhi_d3d9.d3d9_palette[0]         = clut;
+   rhi_d3d9.d3d9_palette_written[0] = false;
+   if (mode && (held >> 16) != clut)
+   {
+      rhi_d3d9.d3d9_palette[1]         = clut;
+      rhi_d3d9.d3d9_palette_written[1] = false;
+   }
+}
+
+/* The CLUTs are a loaded state's: whether VRAM still has them there */
+static void rhi_d3d9_palette_loaded(const PS_GPU *g)
+{
+   unsigned i, k;
+   for (i = 0; i < 2; i++)
+   {
+      const uint32_t clut = i ? g->CLUT_Cache_VB >> 16 : g->CLUT_Cache_VB & 0xffff;
+      bool written = false;
+      if (clut != 0xffff)
+         for (k = i ? 16 : 0; k < (i ? 256u : 16u) && !written; k++)
+            written = g->CLUT_Cache[k] != g->vram[((clut >> 6) & 0x1ff) * g->native_row_stride
+                  + ((((clut & 0x3f) << 4) + k) & 0x3ff) * g->upscale_factor];
+      rhi_d3d9.d3d9_palette[i]         = clut;
+      rhi_d3d9.d3d9_palette_written[i] = written;
+   }
+}
+
 /* A command is to write in the area, inside VRAM. The device samples a
  * texture as it is at the frame's end; if one drawn from already is about
- * to be written, what was drawn with it is brought over instead. */
+ * to be written, what was drawn with it is brought over instead, and what
+ * was made of that. */
 static void rhi_d3d9_before_write(const struct rhi_d3d9_area *a)
 {
    const uint32_t columns = rhi_d3d9_block_columns(a->area_x0, a->area_x1);
    int            row;
    rhi_d3d9_snapshot_written(a);
+   rhi_d3d9_palette_written(a);
    if (rhi_d3d9.d3d9_any_uploaded && !rhi_d3d9.d3d9_upload_overdrawn)
       for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
          if (rhi_d3d9.d3d9_uploaded[row] & columns)
@@ -656,8 +721,13 @@ static void rhi_d3d9_before_write(const struct rhi_d3d9_area *a)
       if (rhi_d3d9.d3d9_sampled[row] & columns)
       {
          const struct rhi_d3d9_area textured = rhi_d3d9.d3d9_textured;
+         const unsigned derived = rhi_d3d9.d3d9_derived_count;
+         unsigned i;
          rhi_d3d9_forget_sampled();
          rhi_d3d9_list_area(&textured);
+         /* (which writes none of the entries) */
+         for (i = 0; i < derived; i++)
+            rhi_d3d9_list_area(&rhi_d3d9.d3d9_derived[i]);
          return;
       }
 }
@@ -856,12 +926,39 @@ static void rhi_d3d9_list_reuse(const struct rhi_d3d9_area *from, const struct r
    rhi_d3d9_take_in(&reuse->reuse_made, to, first);
 }
 
+/* @to was made from @from, which has something of what was drawn from the
+ * textures noted as sampled, or was made of that. */
+static void rhi_d3d9_list_derived(const struct rhi_d3d9_area *from, const struct rhi_d3d9_area *to)
+{
+   unsigned i;
+   bool     of_it, first;
+   if (!rhi_d3d9.d3d9_any_sampled)
+      return;
+   of_it = rhi_d3d9_overlap(&rhi_d3d9.d3d9_textured, from);
+   for (i = 0; i < rhi_d3d9.d3d9_derived_count && !of_it; i++)
+      of_it = rhi_d3d9_overlap(&rhi_d3d9.d3d9_derived[i], from);
+   if (!of_it)
+      return;
+   for (i = 0; i < rhi_d3d9.d3d9_derived_count; i++)
+   {
+      const struct rhi_d3d9_area *d = &rhi_d3d9.d3d9_derived[i];
+      if (     d->area_x0 <= to->area_x0 && d->area_x1 >= to->area_x1
+            && d->area_y0 <= to->area_y0 && d->area_y1 >= to->area_y1)
+         return;
+   }
+   first = rhi_d3d9.d3d9_derived_count < RHI_D3D9_MAX_DERIVED;
+   if (first)
+      rhi_d3d9.d3d9_derived_count++;
+   rhi_d3d9_take_in(&rhi_d3d9.d3d9_derived[rhi_d3d9.d3d9_derived_count - 1], to, first);
+}
+
 /* @to was made from @from, in the picture: from an upload, maybe, or from
  * what was made from one. */
 static void rhi_d3d9_made_from_picture(const struct rhi_d3d9_area *from, const struct rhi_d3d9_area *to)
 {
    const unsigned count = rhi_d3d9.d3d9_reuse_count;
    unsigned i;
+   rhi_d3d9_list_derived(from, to);
    if (!rhi_d3d9.d3d9_any_uploaded)
       return;
    for (i = 0; i < count; i++)
@@ -1078,6 +1175,10 @@ static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices,
    unsigned group;
    if (draw == RHI_D3D9_DRAW_15BPP && rhi_d3d9_from_picture(vertices, count, bounds, &texels))
       draw = RHI_D3D9_DRAW_PICTURE;
+   /* (the CLUT is not in VRAM as the GPU has it) */
+   else if ((draw == RHI_D3D9_DRAW_4BPP && rhi_d3d9.d3d9_palette_written[0])
+         || (draw == RHI_D3D9_DRAW_8BPP && (rhi_d3d9.d3d9_palette_written[0] || rhi_d3d9.d3d9_palette_written[1])))
+      return false;
    /* (it draws on its own texture) */
    else if (draw != RHI_D3D9_DRAW_PLAIN && rhi_d3d9_texture_in(vertices, draw, bounds, false))
       return false;
@@ -1896,6 +1997,7 @@ static void rhi_d3d9_loaded(const PS_GPU *g)
    int      y, y0 = 0, first = 32, last = -1;
    bool     coming = rhi_d3d9.d3d9_transfer_coming;
 
+   rhi_d3d9_palette_loaded(g);
    /* (of an upload it is half way through the first words are not kept) */
    rhi_d3d9.d3d9_upload_known = false;
    rhi_d3d9.d3d9_upload_open  = false;
@@ -1968,6 +2070,8 @@ static void rhi_d3d9_command(const PS_GPU *g, uint32_t cc, bool cont, const uint
       switch (cc & 0xe0)
       {
          case 0x20:
+            if ((cc & 0x04) && !cont)
+               rhi_d3d9_palette_fetch(g, cb[2] >> 16, (cb[(cc & 0x10) ? 5 : 4] >> 23) & 3);
             /* (with PGXP its vertices are still to come) */
             if (!PGXP_enabled())
                rhi_d3d9_polygon(g, cc, cont, cb, NULL, true);
@@ -1975,7 +2079,11 @@ static void rhi_d3d9_command(const PS_GPU *g, uint32_t cc, bool cont, const uint
             rhi_d3d9.d3d9_command_cont = cont;
             rhi_d3d9.d3d9_command_words = cb;
             break;
-         case 0x60: rhi_d3d9_sprite(g, cc, cb);        break;
+         case 0x60:
+            if (cc & 0x04)
+               rhi_d3d9_palette_fetch(g, cb[2] >> 16, g->TexMode);
+            rhi_d3d9_sprite(g, cc, cb);
+            break;
          default:   rhi_d3d9_line(g, cc, cont, cb);    break;
       }
    }

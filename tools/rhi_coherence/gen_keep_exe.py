@@ -52,6 +52,11 @@ the output path:
           filled with another colour, then a sprite of them again, then
           they are filled as they were; and a quad textured from the
           part of the display area it is drawn over
+          Of a sprite of the 16 words after them at 4 bits there are a
+          copy, a copy of that and a quad drawn from it, before they are
+          filled with the pass's colour; and
+          sprites at 4 and 8 bits are drawn with a CLUT, and again after
+          it was written: the GPU has not fetched it again
   redrawn  slanting shapes, and the same by way of a 15 bit texture they
           were drawn in: as sprites and a polygon, of a page elsewhere and
           of the picture that is shown, flipped, of a copy, onto
@@ -335,6 +340,12 @@ if 'retexture' in MODES:
     GREY()
     # (from 4 bits to 15 the GPU's texture cache is emptied)
     drawmode(0); drawmode(2); sprite(20, 20, 0, 0, 16, 16, 0, 'raw')
+    # (below all that is drawn from other words written later)
+    drawmode(0); sprite(100, 210, 64, 0, 16, 16, CLUT4, 'raw')
+    copy(100, 210, 130, 210); copy(130, 210, 160, 210)
+    textured(2, 0, *square(190, 210, 100, 210, 16, 16), raw=True, page=0)
+    wait_bit(26)
+    colored(0x02000000); gp0(xy(656, 0)); gp0(xy(16, 16))
     wait_bit(26)
     colored(0x02000000); gp0(xy(640, 0)); gp0(xy(16, 16))
     drawmode(0); drawmode(2); sprite(60, 20, 0, 0, 16, 16, 0, 'raw')
@@ -343,6 +354,16 @@ if 'retexture' in MODES:
     drawmode(0)
     textured(2, 0, *square(30, 28, 20, 20, 48, 48), raw=True, page=0)
     drawmode(0); drawmode(2); sprite(200, 20, 50, 90, 64, 64, 0, 'raw')
+    HELD4, HELD8 = (482 << 6) | (512 >> 4), (483 << 6) | (512 >> 4)
+    copy(512, 480, 512, 482, 16, 1); copy(512, 481, 512, 483, 256, 1)
+    drawmode(1); sprite(20, 150, 30, 40, 40, 40, HELD8, 'raw')
+    drawmode(0); sprite(70, 150, 30, 40, 40, 40, HELD4, 'raw')
+    copy(700, 40, 512, 482, 16, 1); copy(650, 40, 512, 483, 200, 1)
+    sprite(120, 150, 30, 40, 40, 40, HELD4, 'raw')
+    # (the first 16 colours are fetched for this, and not the rest)
+    drawmode(1); sprite(170, 150, 30, 40, 40, 40, HELD8, 'raw')
+    # (and all 16 for this)
+    drawmode(0); sprite(220, 150, 30, 40, 40, 40, HELD4, 'raw')
 def block(x, y, w, h, color, blend=True):
     """A flat rectangle, blended the way of the last drawmode."""
     wait_bit(26)
