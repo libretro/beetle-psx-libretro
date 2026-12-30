@@ -42,6 +42,7 @@
 
 /* PGXP */
 #include "../pgxp/pgxp_cpu.h"
+#include "../pgxp/pgxp_plain.h"
 #include "../pgxp/pgxp_gte.h"
 #include "../pgxp/pgxp_main.h"
 #include "../../pgxp/pgxp_mem.h"

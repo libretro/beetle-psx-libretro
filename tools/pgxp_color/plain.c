@@ -3,7 +3,11 @@
  * every width run with and without that mode, over the same words, with
  * projected corners among them. The GPU gets the same vertex of every word
  * either way, or without the mode a precise one that is the word's own where
- * the mode has lost it, and a word stored plain has no entry. */
+ * the mode has lost it, and a word stored plain has no entry.
+ *
+ * Then again, without the mode, by what the interpreter calls (pgxp_plain.h
+ * and the value on its way to the register), through every segment: every
+ * vertex is the first run's. */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +16,7 @@
 #include "../../pgxp/pgxp_gte.h"
 #include "../../pgxp/pgxp_main.h"
 #include "../../pgxp/pgxp_mem.h"
+#include "../../pgxp/pgxp_plain.h"
 #include "../../pgxp/pgxp_value.h"
 #include "../../mednafen/psx/psx_mem.h"
 
@@ -24,7 +29,7 @@
 static uint8_t  bytes[0x200000];
 static MultiAccessSizeMem ram;
 static uint32_t reg[REGS + 1], sxy[3], seed;
-static OGLVertex got[2][STEPS / 4];
+static OGLVertex got[3][STEPS / 4];
 static uint32_t words[STEPS / 4];
 static unsigned long precise, plain;
 
@@ -72,11 +77,18 @@ static int is_words(const OGLVertex *v, uint32_t word)
    return x > -1.f && x < 1.f && y > -1.f && y < 1.f;
 }
 
+/* The load's delay ends, with the register or without */
+static void commit(uint32_t t)
+{
+   PGXP_CPU_CommitLoad(t, reg[t], 0);
+}
+
 static void run(unsigned way)
 {
+   static const uint32_t segment[3] = { 0x80000000u, 0xA0000000u, 0 };
    uint32_t step;
    PGXP_Init();
-   PGXP_SetModes(way ? MODES | PGXP_MODE_CPU : MODES);
+   PGXP_SetModes(way == 1 ? MODES | PGXP_MODE_CPU : MODES);
    memset(bytes, 0, sizeof(bytes));
    ram.data8 = bytes;
    ram.size  = sizeof(bytes);
@@ -87,37 +99,73 @@ static void run(unsigned way)
    for (step = 0; step < STEPS; step++)
    {
       const uint32_t w = rnd() % WORDS, t = 1 + rnd() % REGS;
-      const uint32_t hi = rnd() & 1, at = BASE + 4 * w, rt = t << 16;
+      const uint32_t hi = rnd() & 1, rt = t << 16;
+      const uint32_t at = (way == 2 ? (BASE & 0x1FFFFFFFu) | segment[step % 3]
+            : BASE) + 4 * w;
       const uint32_t sh = 16 * hi;
       switch (rnd() % 13)
       {
       case 0: case 1: /* LW */
          reg[t] = get(w);
-         PGXP_CPU_LW(0x8C000000u | rt, get(w), at);
+         if (way == 2)
+         {
+            PGXP_LoadWord(0x8C000000u | rt, get(w), at);
+            commit(t);
+         }
+         else
+            PGXP_CPU_LW(0x8C000000u | rt, get(w), at);
          break;
       case 2: case 3: /* SW */
          put(w, reg[t]);
-         PGXP_CPU_SW(0xAC000000u | rt, reg[t], at);
+         if (way == 2)
+            PGXP_StoreWord(0xAC000000u | rt, reg[t], at);
+         else
+            PGXP_CPU_SW(0xAC000000u | rt, reg[t], at);
          break;
       case 4: /* LH */
          reg[t] = (uint32_t)(int32_t)(int16_t)(get(w) >> sh);
-         PGXP_CPU_LH(0x84000000u | rt, (uint16_t)reg[t], at + 2 * hi);
+         if (way == 2)
+         {
+            PGXP_LoadHalf(0x84000000u | rt, reg[t], at + 2 * hi,
+                  (reg[t] & 0x8000u) ? -1.f : 0.f);
+            commit(t);
+         }
+         else
+            PGXP_CPU_LH(0x84000000u | rt, (uint16_t)reg[t], at + 2 * hi);
          break;
       case 5: /* LHU */
          reg[t] = (get(w) >> sh) & 0xFFFFu;
-         PGXP_CPU_LHU(0x94000000u | rt, (uint16_t)reg[t], at + 2 * hi);
+         if (way == 2)
+         {
+            PGXP_LoadHalf(0x94000000u | rt, reg[t], at + 2 * hi, 0.f);
+            commit(t);
+         }
+         else
+            PGXP_CPU_LHU(0x94000000u | rt, (uint16_t)reg[t], at + 2 * hi);
          break;
       case 6: case 7: /* SH */
          put(w, (get(w) & ~(0xFFFFu << sh)) | ((reg[t] & 0xFFFFu) << sh));
-         PGXP_CPU_SH(0xA4000000u | rt, (uint16_t)reg[t], at + 2 * hi);
+         if (way == 2)
+            PGXP_StoreHalf(0xA4000000u | rt, reg[t], at + 2 * hi);
+         else
+            PGXP_CPU_SH(0xA4000000u | rt, (uint16_t)reg[t], at + 2 * hi);
          break;
       case 8: /* LBU */
          reg[t] = (get(w) >> sh) & 0xFFu;
-         PGXP_CPU_LBU(0x90000000u | rt, (uint8_t)reg[t], at + 2 * hi);
+         if (way == 2)
+         {
+            PGXP_LoadByte(0x90000000u | rt, reg[t], at + 2 * hi);
+            commit(t);
+         }
+         else
+            PGXP_CPU_LBU(0x90000000u | rt, (uint8_t)reg[t], at + 2 * hi);
          break;
       case 9: /* SB */
          put(w, (get(w) & ~(0xFFu << sh)) | ((reg[t] & 0xFFu) << sh));
-         PGXP_CPU_SB(0xA0000000u | rt, (uint8_t)reg[t], at + 2 * hi);
+         if (way == 2)
+            PGXP_StoreByte(0xA0000000u | rt, reg[t], at + 2 * hi);
+         else
+            PGXP_CPU_SB(0xA0000000u | rt, (uint8_t)reg[t], at + 2 * hi);
          break;
       case 10: /* a corner is projected, and stored or read */
       {
@@ -169,12 +217,15 @@ static void run(unsigned way)
 int main(void)
 {
    uint32_t i;
-   unsigned long worse = 0, better = 0;
+   unsigned long worse = 0, better = 0, other = 0;
    run(0);
    run(1);
+   run(2);
    for (i = 0; i < STEPS / 4; i++)
    {
-      const OGLVertex *a = &got[0][i], *b = &got[1][i];
+      const OGLVertex *a = &got[0][i], *b = &got[1][i], *c = &got[2][i];
+      other += a->x != c->x || a->y != c->y || a->w != c->w
+            || a->valid_w != c->valid_w;
       if (a->x == b->x && a->y == b->y && a->w == b->w
             && a->valid_w == b->valid_w)
          continue;
@@ -191,9 +242,9 @@ int main(void)
          worse++;
    }
    printf("plain: %lu vertices, %lu precise, %lu words without an entry, "
-         "%lu gained, %lu lost\n", (unsigned long)(STEPS / 4), precise / 2,
-         plain, better, worse);
-   if (worse || precise < STEPS / 40 || plain < STEPS / 40)
+         "%lu gained, %lu lost, %lu another from the interpreter\n",
+         (unsigned long)(STEPS / 4), precise / 3, plain, better, worse, other);
+   if (worse || other || precise < STEPS / 40 || plain < STEPS / 40)
    {
       printf("FAIL\n");
       return 1;

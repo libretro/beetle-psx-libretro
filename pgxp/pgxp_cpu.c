@@ -6,6 +6,7 @@
 #include "pgxp_value.h"
 #include "pgxp_mem.h"
 #include "pgxp_state.h"
+#include "pgxp_plain.h"
 
 
 #include "limits.h"
@@ -19,8 +20,9 @@ PGXP_value CP0_reg_mem[32];
 PGXP_value* CPU_reg = CPU_reg_mem;
 PGXP_value* CP0_reg = CP0_reg_mem;
 
-static PGXP_value pending_load;
-static uint32_t pending_load_reg;
+/* (the interpreter's plain loads and stores: pgxp_plain.h) */
+PGXP_value pgxp_pending_load;
+uint32_t pgxp_pending_load_reg;
 /* Lightrec may execute the first instruction of a branch target before
  * publishing a load. Keep its saved and deferred shadows with that owner. */
 static PGXP_value saved_load[32], deferred_load[32];
@@ -40,7 +42,7 @@ void PGXP_InitCPU()
 	memset(CPU_reg_mem, 0, sizeof(CPU_reg_mem));
 	memset(CP0_reg_mem, 0, sizeof(CP0_reg_mem));
 	CPU_reg[0] = PGXP_value_zero;
-	pending_load_reg = 0;
+	pgxp_pending_load_reg = 0;
 	deferred_load_mask = 0;
 }
 
@@ -83,8 +85,8 @@ void PGXP_CPU_FinishLoad(uint32_t reg, uint32_t value, int commit)
 
 PGXP_value *PGXP_CPU_PendingLoad(uint32_t instr)
 {
-	pending_load_reg = rt(instr);
-	return &pending_load;
+	pgxp_pending_load_reg = rt(instr);
+	return &pgxp_pending_load;
 }
 
 static void LoadPartialWord(PGXP_value *dest, uint32_t value,
@@ -127,19 +129,34 @@ void PGXP_CPU_LoadDelayed(uint32_t instr, uint32_t value, uint32_t addr)
 
 void PGXP_CPU_CommitLoad(uint32_t reg, uint32_t value, uint32_t written)
 {
+	const uint32_t flags   = pgxp_pending_load.flags;
+	const uint32_t pending = pgxp_pending_load_reg;
+
+	pgxp_pending_load_reg = 0;
 	/* The caller supplies the register actually written by this instruction;
 	 * a faulting arithmetic instruction has no destination. */
-	if (reg != 0 && reg < 32 && reg != written)
+	if (reg == 0 || reg >= 32 || reg == written)
+		return;
+	if (pending != reg)
+		SetValue(&CPU_reg[reg], value);
+	else if (!(flags & ~(uint32_t)VALID_1) && !(PGXP_GetModes() & PGXP_MODE_CPU)
+			&& (!flags || pgxp_pending_load.value == value))
 	{
-		if (pending_load_reg == reg)
+		/* What pgxp_plain.h's loads give: the other fields say nothing */
+		PGXP_value *dest = &CPU_reg[reg];
+		dest->flags = flags;
+		dest->count = pgxp_pending_load.count;
+		if (flags)
 		{
-			Validate(&pending_load, value);
-			CPU_reg[reg] = pending_load;
+			dest->y     = pgxp_pending_load.y;
+			dest->value = value;
 		}
-		else
-			SetValue(&CPU_reg[reg], value);
 	}
-	pending_load_reg = 0;
+	else
+	{
+		Validate(&pgxp_pending_load, value);
+		CPU_reg[reg] = pgxp_pending_load;
+	}
 }
 
 /* invalidate register (invalid 8 bit read) */
@@ -1368,7 +1385,7 @@ void PGXP_CP0_RFE(uint32_t instr)
 size_t PGXP_CPUStateSize(void)
 {
 	return sizeof(CPU_reg_mem) +
-		sizeof(CP0_reg_mem) + sizeof(pending_load) + sizeof(pending_load_reg) +
+		sizeof(CP0_reg_mem) + sizeof(pgxp_pending_load) + sizeof(pgxp_pending_load_reg) +
 		sizeof(saved_load) + sizeof(deferred_load) + sizeof(deferred_load_mask);
 }
 
@@ -1376,8 +1393,8 @@ void PGXP_CPUState(uint8_t *data, bool load)
 {
 	pgxp_state_copy(&data, &CPU_reg_mem, sizeof(CPU_reg_mem), load);
 	pgxp_state_copy(&data, &CP0_reg_mem, sizeof(CP0_reg_mem), load);
-	pgxp_state_copy(&data, &pending_load, sizeof(pending_load), load);
-	pgxp_state_copy(&data, &pending_load_reg, sizeof(pending_load_reg), load);
+	pgxp_state_copy(&data, &pgxp_pending_load, sizeof(pgxp_pending_load), load);
+	pgxp_state_copy(&data, &pgxp_pending_load_reg, sizeof(pgxp_pending_load_reg), load);
 	pgxp_state_copy(&data, &saved_load, sizeof(saved_load), load);
 	pgxp_state_copy(&data, &deferred_load, sizeof(deferred_load), load);
 	pgxp_state_copy(&data, &deferred_load_mask, sizeof(deferred_load_mask), load);

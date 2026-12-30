@@ -35,7 +35,7 @@ precision: precision.c $(PGXP_SRC)
 isolation: isolation.c $(PGXP_SRC)
 	$(CC) $(CFLAGS) $(CPPFLAGS) -DHAVE_LIGHTREC=1 -o $@ isolation.c $(PGXP_SRC) stub_log.c stub_patch.c -lm
 
-plain: plain.c $(PGXP_SRC)
+plain: plain.c $(PGXP_SRC) $(ROOT)/pgxp/pgxp_plain.h
 	$(CC) $(CFLAGS) $(CPPFLAGS) -o $@ plain.c $(PGXP_SRC) stub_log.c stub_patch.c -lm
 
 check: oracle transport range precision isolation gte_projection state plain

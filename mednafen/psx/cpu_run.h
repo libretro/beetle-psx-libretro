@@ -141,7 +141,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
     timestamp++;
 
    #define DO_LDS_GPR(written) { \
-      if (LDWhich < 32 && (PGXP_GetModes() & (PGXP_MODE_MEMORY | PGXP_MODE_GTE))) \
+      if (LDWhich < 32 && MDFN_UNLIKELY(PGXP_GetModes() & (PGXP_MODE_MEMORY | PGXP_MODE_GTE))) \
          PGXP_CPU_CommitLoad(LDWhich, LDValue, written); \
       s_cpu.GPR_full[LDWhich] = LDValue; ReadAbsorb[LDWhich] = LDAbsorb; ReadFudge = LDWhich; ReadAbsorbWhich |= LDWhich & 0x1F; LDWhich = 0x22; }
    #define DO_LDS() DO_LDS_GPR(0)
@@ -1733,8 +1733,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
 	LDWhich = rt;
 	LDValue = (int32_t)(int8_t)CPU_READ_u8(address);
 
-	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-		PGXP_CPU_LoadDelayed(instr, LDValue, address);
+	if (MDFN_UNLIKELY(PGXP_GetModes() & PGXP_MODE_MEMORY))
+		PGXP_LoadByte(instr, LDValue, address);
     END_OPF;
 
     //
@@ -1758,8 +1758,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
         LDWhich = rt;
 	LDValue = CPU_READ_u8(address);
 
-	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-		PGXP_CPU_LoadDelayed(instr, LDValue, address);
+	if (MDFN_UNLIKELY(PGXP_GetModes() & PGXP_MODE_MEMORY))
+		PGXP_LoadByte(instr, LDValue, address);
     END_OPF;
 
     //
@@ -1792,8 +1792,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
 	 LDWhich = rt;
          LDValue = (int32_t)(int16_t)CPU_READ_u16(address);
 	}
-	if (!(address & 1) && (PGXP_GetModes() & PGXP_MODE_MEMORY))
-		PGXP_CPU_LoadDelayed(instr, LDValue, address);
+	if (MDFN_UNLIKELY(!(address & 1) && (PGXP_GetModes() & PGXP_MODE_MEMORY)))
+		PGXP_LoadHalf(instr, LDValue, address, (LDValue & 0x8000) ? -1.f : 0.f);
     END_OPF;
 
     //
@@ -1827,8 +1827,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
          LDValue = CPU_READ_u16(address);
 	}
 
-	if (!(address & 1) && (PGXP_GetModes() & PGXP_MODE_MEMORY))
-		PGXP_CPU_LoadDelayed(instr, LDValue, address);
+	if (MDFN_UNLIKELY(!(address & 1) && (PGXP_GetModes() & PGXP_MODE_MEMORY)))
+		PGXP_LoadHalf(instr, LDValue, address, 0.f);
     END_OPF;
 
 
@@ -1863,8 +1863,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
          LDValue = CPU_READ_u32(address, false, false);
 	}
 
-	if (!(address & 3) && (PGXP_GetModes() & PGXP_MODE_MEMORY))
-		PGXP_CPU_LoadDelayed(instr, LDValue, address);
+	if (MDFN_UNLIKELY(!(address & 3) && (PGXP_GetModes() & PGXP_MODE_MEMORY)))
+		PGXP_LoadWord(instr, LDValue, address);
     END_OPF;
 
     //
@@ -1881,8 +1881,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
 
 	address = GPR[rs] + immediate;
 
-	if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-		PGXP_CPU_SB(instr, GPR[rt], PGXP_StoreAddress(address));
+	if (MDFN_UNLIKELY(PGXP_GetModes() & PGXP_MODE_MEMORY))
+		PGXP_StoreByte(instr, GPR[rt], PGXP_StoreAddress(address));
 	CPU_WRITE_u8(&timestamp, address, GPR[rt]);
 
 	DO_LDS();
@@ -1909,8 +1909,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
 	}
 	else
 	{
-	 if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-		PGXP_CPU_SH(instr, GPR[rt], PGXP_StoreAddress(address));
+	 if (MDFN_UNLIKELY(PGXP_GetModes() & PGXP_MODE_MEMORY))
+		PGXP_StoreHalf(instr, GPR[rt], PGXP_StoreAddress(address));
 	 CPU_WRITE_u16(&timestamp, address, GPR[rt]);
 	}
 
@@ -1940,8 +1940,8 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
 	{
 	 /* PGXP's value goes with the word: the GPU reads it from the
 	  * port as the word is written */
-	 if (PGXP_GetModes() & PGXP_MODE_MEMORY)
-		PGXP_CPU_SW(instr, GPR[rt], PGXP_StoreAddress(address));
+	 if (MDFN_UNLIKELY(PGXP_GetModes() & PGXP_MODE_MEMORY))
+		PGXP_StoreWord(instr, GPR[rt], PGXP_StoreAddress(address));
 
 	 CPU_WRITE_u32(&timestamp, address, GPR[rt], false);
 	}
