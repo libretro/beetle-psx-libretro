@@ -130,6 +130,7 @@ def one(i):
         if 'selfclut' in opts and R(4) == 0: clut = (R(256) << 6)
         cx, cy = R(256), R(256); r = random.choice((6, 20, 60))
         tex = R(3) > 0 if 'tex' in opts else 0
+        if a == 'quad' and 'flat2d' in opts: tex = 1       # (it always is one)
         lo, um = 0, 256
         if page == 0 and tex:
             # drawn beside what it samples: x from lo on
