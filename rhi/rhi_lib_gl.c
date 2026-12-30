@@ -588,6 +588,12 @@ static GLuint beetle_gl_get_current_framebuffer(void)
  * indexes are stored on 16bits we need to make sure that the length
  * multiplied by 3 (for triple buffering) doesn't overflow 0xffff. */
 #define VERTEX_BUFFER_LEN 0x4000
+/* For the picture's four a frame: what is written has not been drawn from
+ * for over a hundred frames */
+#define OUTPUT_BUFFER_LEN 256
+/* Uploads on their way to textures (gl_upload_ring_put): four of all of
+ * VRAM, and a multiple of GL_RING_PARTS */
+#define UPLOAD_RING_BYTES (12 * 360448)
 
 /* Maximum number of indices for a vertex buffer. Since quads have
  * two duplicated vertices it can be up to 3/2 the vertex buffer
@@ -718,6 +724,9 @@ struct gl_program
    /* Hash map of all the active uniforms in this program */
    gl_uniform_map uniforms;
    char *info_log;
+   /* Its Display Transform block, if it has one, has been given its binding:
+    * asking which it is makes a threaded driver catch up */
+   bool dt_bound;
 };
 typedef struct gl_program gl_program;
 
@@ -829,10 +838,9 @@ static void gl_dt_bind_unit(unsigned unit, GLuint tex)
 /* Call with the program in use, after its other HDR uniforms. A program
  * that declares the block always gets one bound; outside HDR it is the
  * zero block, which selects no curve and builds no tables. */
-static void gl_bind_display_transform(const struct gl_program *p)
+static void gl_bind_display_transform(struct gl_program *p)
 {
    struct hdr_dt_block b;
-   GLuint   block;
    unsigned gen;
 
    if (psx_hdr_active)
@@ -901,9 +909,13 @@ static void gl_bind_display_transform(const struct gl_program *p)
       gl_dt_ubo_block = b;
    }
    glBindBufferBase(GL_UNIFORM_BUFFER, GL_DT_UBO_BINDING, gl_dt_ubo);
-   block = glGetUniformBlockIndex(p->id, "DisplayTransform");
-   if (block != GL_INVALID_INDEX)
-      glUniformBlockBinding(p->id, block, GL_DT_UBO_BINDING);
+   if (!p->dt_bound)
+   {
+      GLuint block = glGetUniformBlockIndex(p->id, "DisplayTransform");
+      if (block != GL_INVALID_INDEX)
+         glUniformBlockBinding(p->id, block, GL_DT_UBO_BINDING);
+      p->dt_bound = true;
+   }
 
    gl_dt_bind_unit(GL_DT_UNIT_ACES2, gl_dt_tex[0]);
    gl_dt_bind_unit(GL_DT_UNIT_FILM,  gl_dt_tex[1]);
@@ -1413,6 +1425,11 @@ struct gl_renderer {
     * index_ring_pos where the next flush's go. */
    GLuint index_buffer;
    gl_ring index_ring;
+   /* What the CPU sends to VRAM, on its way there, if index_ring is held:
+    * where the next goes in it is upload_ring_pos */
+   GLuint upload_buffer;
+   gl_ring upload_ring;
+   size_t upload_ring_pos;
    unsigned index_base;
    unsigned index_ring_pos;
    unsigned vertex_index_pos;
@@ -2501,6 +2518,37 @@ static void gl_upload_scratch_free(void)
 }
 #endif
 
+/* An upload through the ring: glTexSubImage2D from the program's own memory
+ * has to be done with it when it returns, and a driver that runs GL on a
+ * thread of its own is waited for then. The texture is bound. False if there
+ * is no such ring or it is too much for it. */
+static bool gl_upload_ring_put(const uint16_t top_left[2],
+      const uint16_t resolution[2], size_t row_len, GLenum format, GLenum ty,
+      const uint16_t *src)
+{
+   gl_renderer *renderer = static_renderer.state_data;
+   const size_t row      = (size_t)resolution[0] * sizeof(uint16_t);
+   const size_t bytes    = row * resolution[1];
+   size_t       at, end, y;
+
+   if (!renderer || !renderer->upload_ring.held || !bytes
+         || bytes > UPLOAD_RING_BYTES)
+      return false;
+   at = gl_ring_window(&renderer->upload_ring, renderer->upload_ring_pos, bytes);
+   for (y = 0; y < resolution[1]; y++)
+      memcpy(renderer->upload_ring.held + at + y * row, src + y * row_len, row);
+   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, renderer->upload_buffer);
+   glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+   glTexSubImage2D(GL_TEXTURE_2D, 0, top_left[0], top_left[1],
+         resolution[0], resolution[1], format, ty, (const void *)at);
+   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+   end = (at + bytes + 63) & ~(size_t)63;
+   gl_ring_passed(&renderer->upload_ring, at, end);
+   renderer->upload_ring_pos = end;
+   return true;
+}
+
 /* sub_data is the rectangle's first pixel, its rows row_len apart. */
 static bool gl_texture_set_sub_image_window(
       struct gl_texture *tex,
@@ -2518,9 +2566,11 @@ static bool gl_texture_set_sub_image_window(
     * so this function always receives a contiguous source and a
     * destination rectangle contained within the texture. */
 
+   glBindTexture(GL_TEXTURE_2D, tex->id);
+   if (gl_upload_ring_put(top_left, resolution, row_len, format, ty, sub_data))
+      return true;
    glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint) row_len);
    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-   glBindTexture(GL_TEXTURE_2D, tex->id);
 
 #ifdef HAVE_OPENGLES3
    /*
@@ -4381,6 +4431,11 @@ static void gl_renderer_draw(gl_renderer *renderer)
    if (renderer->command_buffer->program)
    {
       program = renderer->command_buffer->program;
+      /* The unit of the replacement textures: what showed the last frame
+       * left fb_out on it, which is drawn to below. GL calls that a
+       * feedback loop whether or not the shader gets to read it. */
+      glActiveTexture(GL_TEXTURE1);
+      glBindTexture(GL_TEXTURE_2D, 0);
       glActiveTexture(GL_TEXTURE2);
       glBindTexture(GL_TEXTURE_2D, renderer->palette_texture.id);
       if (renderer->msaa.blend_program)
@@ -6047,7 +6102,7 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
             gl_draw_buffer_build(
                   output_vertex,
                   out_src ? out_src : output_fragment,
-                  4,
+                  OUTPUT_BUFFER_LEN,
                   sizeof(gl_output_vertex), out_attrs, out_n_attrs);
          free(out_src);
       }
@@ -6199,6 +6254,15 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    }
    renderer->index_base     = 0;
    renderer->index_ring_pos = 0;
+   renderer->upload_ring_pos = 0;
+   if (renderer->index_ring.held)
+   {
+      glGenBuffers(1, &renderer->upload_buffer);
+      glBindBuffer(GL_PIXEL_UNPACK_BUFFER, renderer->upload_buffer);
+      gl_ring_make(&renderer->upload_ring, gl_caps.fp_glBufferStorage,
+            GL_PIXEL_UNPACK_BUFFER, UPLOAD_RING_BYTES);
+      glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+   }
    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
    /* output_buffer and image_load_program were assigned to
     * renderer above inside the gl_draw_buffer_build block. */
@@ -7378,7 +7442,7 @@ static unsigned gl_post_dim(unsigned v, unsigned shift)
 }
 
 static void bind_libretro_framebuffer(gl_renderer *renderer);
-static void gl_bind_display_transform(const struct gl_program *p);
+static void gl_bind_display_transform(struct gl_program *p);
 
 /* Bloom from pp->scene, then the composite into the frontend's framebuffer.
  * Mirrors renderer_hdr_post_apply pass for pass. */
@@ -7649,6 +7713,14 @@ static void gl_renderer_free(gl_renderer *renderer)
       glDeleteBuffers(1, &renderer->index_buffer);
    }
    renderer->index_buffer = 0;
+   if (renderer->upload_buffer)
+   {
+      glBindBuffer(GL_PIXEL_UNPACK_BUFFER, renderer->upload_buffer);
+      gl_ring_free(&renderer->upload_ring, GL_PIXEL_UNPACK_BUFFER);
+      glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+      glDeleteBuffers(1, &renderer->upload_buffer);
+   }
+   renderer->upload_buffer = 0;
 
    glDeleteTextures(1, &renderer->fb_texture.id);
    renderer->fb_texture.id     = 0;
@@ -10195,10 +10267,14 @@ void rhi_gl_finalize_frame(const void *fb, unsigned width,
                      smooth == GL_SMOOTH_SUPERSAMPLE ? size[1] / (float)VRAM_HEIGHT : 1.0f);
                glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_levels"),
                      smooth == GL_SMOOTH_ADAPTIVE ? (GLint)renderer->smooth.levels : 0);
+               /* (off, on the picture's unit: on 0, where they start, there
+                * can be a target just made) */
+               glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_halves"),
+                     smooth == GL_SMOOTH_ADAPTIVE ? 2 : 1);
+               glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_bias"),
+                     smooth == GL_SMOOTH_ADAPTIVE ? 3 : 1);
                if (smooth == GL_SMOOTH_ADAPTIVE)
                {
-                  glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_halves"), 2);
-                  glUniform1i(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_bias"), 3);
                   glUniform2f(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_size"),
                         size[0], size[1]);
                   glUniform4f(gl_uniform_map_get(&renderer->output_buffer->program->uniforms, "smooth_rect"),

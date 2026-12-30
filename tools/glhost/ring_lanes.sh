@@ -1,17 +1,19 @@
 #!/bin/sh
-# OpenGL's vertices and indices, in buffers mapped once (rhi/rhi_gl_ring.h).
+# OpenGL's vertices, indices and uploads, in buffers mapped once
+# (rhi/rhi_gl_ring.h).
 #
 #   sh tools/glhost/ring_lanes.sh [core.so]
 #
 # First the header alone against a GPU that finishes nothing it is not waited
 # for (tools/gl_ring/gl_ring_test.c). Then the core, which must draw the same
-# pictures with those buffers as with a map for each draw (BEETLE_GL_MAP_EACH),
-# on the default driver and, where Mesa has it, on zink with GL on a thread of
-# its own, where draws read their vertices long after they were issued. No GL
-# errors either way. (Zink's pictures are held to the default driver's: Mesa
-# 25.2's own are wrong with a map for each draw, on selfread, also when the GPU
-# is made to finish before the buffer comes round.) core.so: built with
-# HAVE_HW=1.
+# pictures with those buffers as with a map for each draw and uploads from its
+# own memory (BEETLE_GL_MAP_EACH), on the default driver and, where Mesa has
+# it, on zink with GL on a thread of its own, where the GPU reads the buffers
+# long after the call. No GL errors, and no draw with its target bound to a
+# unit that its program samples (GLHOST_LOOP_CHECK). Zink runs without its
+# render pass optimization (norp): with it Mesa 25.2 draws selfread wrong when
+# frames queue up, from the same calls that llvmpipe draws right. core.so:
+# built with HAVE_HW=1.
 set -e
 cd "$(dirname "$0")/../.."
 CORE="${1:-./mednafen_psx_hw_libretro.so}"
@@ -30,6 +32,7 @@ mkdir -p "$T/sys" "$T/save"
 python3 tools/rhi_coherence/gen_frame_exe.py "$T/frame.exe" drawarea feedback
 python3 tools/vkhost/gen_semi_exe.py "$T/semi.exe"
 python3 tools/rhi_coherence/gen_frame_exe.py "$T/selfread.exe" drawarea static selfread
+python3 tools/rhi_coherence/gen_keep_exe.py "$T/upload.exe" draw tri fill copy upload
 P=beetle_psx_hw
 run() {
    GLHOST_SYSTEM_DIR="$T/sys" GLHOST_SAVE_DIR="$T/save" GLHOST_DUMP_INTERVAL=5 \
@@ -39,8 +42,8 @@ run() {
 for driver in default zink; do
    E="A=1"
    [ "$driver" = zink ] &&
-      E="LIBGL_ALWAYS_SOFTWARE=1 MESA_LOADER_DRIVER_OVERRIDE=zink mesa_glthread=true"
-   for content in frame semi selfread; do
+      E="LIBGL_ALWAYS_SOFTWARE=1 MESA_LOADER_DRIVER_OVERRIDE=zink ZINK_DEBUG=norp mesa_glthread=true"
+   for content in frame semi selfread upload; do
       n="${driver}_$content"
       if ! run "$n" "$E" "$content"; then
          [ "$driver" = zink ] && { echo "zink: not here"; break; }
@@ -51,12 +54,15 @@ for driver in default zink; do
          break
       fi
       ref="default_${content}_each"
-      [ "$driver" = zink ] || run "$ref" "$E BEETLE_GL_MAP_EACH=1" "$content"
+      [ "$driver" = zink ] ||
+         run "$ref" "$E BEETLE_GL_MAP_EACH=1 GLHOST_LOOP_CHECK=1" "$content"
       if ! grep -q "index buffers: mapped once" "$T/$n.log"; then
          echo "$n: this driver has no buffers to map once"
          fail=1
       elif ! grep -q "index buffers: mapped for each draw" "$T/$ref.log"; then
          echo "$n: BEETLE_GL_MAP_EACH had no effect"
+         fail=1
+      elif grep "feedback loop" "$T/$ref.log"; then
          fail=1
       elif grep -qi "GL error\|GL_INVALID" "$T/$n.log"; then
          grep -i "GL error\|GL_INVALID" "$T/$n.log" | head -3
@@ -70,5 +76,22 @@ for driver in default zink; do
       fi
    done
 done
+# The same check with what else is drawn on the way to the screen
+while IFS='|' read -r name vars; do
+   GLHOST_LOOP_CHECK=1 GLHOST_SYSTEM_DIR="$T/sys" GLHOST_SAVE_DIR="$T/save" \
+      GLHOST_VARS="${P}_renderer=hardware_gl;${P}_renderer_software_fb=disabled;${P}_internal_resolution=2x;$vars" \
+      tools/glhost/glhost "$CORE" "$T/selfread.exe" - 20 "$T/loop_$name" > "$T/loop_$name.log" 2>&1 ||
+      { tail -5 "$T/loop_$name.log"; echo "$name: glhost failed"; exit 1; }
+   if grep "feedback loop" "$T/loop_$name.log"; then
+      fail=1
+   else
+      echo "$name: no target sampled"
+   fi
+done <<LANES
+msaa|${P}_msaa=4x
+smooth|${P}_adaptive_smoothing=enabled
+hdr|${P}_color_format=30bit_hdr;${P}_hdr_bloom=intense
+cable|${P}_video_cable=composite
+LANES
 [ "$fail" = 0 ] || exit 1
 echo "ring_lanes: PASS"

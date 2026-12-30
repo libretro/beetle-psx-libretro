@@ -459,9 +459,10 @@ options only while a disc that has patches is loaded.
   frame, and the interpreter ends it. Needs a built core.
 - `sh tools/pgxp_color/run.sh` - PGXP colour transport, GTE projection
   and FIFO order, managed savestates, and the game database checks.
-- `sh tools/glhost/ring_lanes.sh` - OpenGL's vertex and index buffers,
-  mapped once: nothing a draw may still read is written over, and the
-  pictures are those of a map for each draw. Needs a built core.
+- `sh tools/glhost/ring_lanes.sh` - OpenGL's vertices, indices and
+  uploads, in buffers mapped once: nothing the GPU may still read is
+  written over, and the pictures are those of a map for each draw. No
+  draw has its target bound to a unit its program samples. Needs a built core.
 - `sh tools/glhost/lifetime_lanes.sh` and
   `sh tools/glhost/pgxp_rollback_lanes.sh` - managed rollback on OpenGL,
   Software and (with PGXP) Vulkan against uninterrupted play. Need a built

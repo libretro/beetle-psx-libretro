@@ -32,6 +32,7 @@
 #include <stdint.h>
 #include <stdarg.h>
 #include <dlfcn.h>
+#define GL_GLEXT_PROTOTYPES
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GL/gl.h>
@@ -219,10 +220,52 @@ static void count_uniform4f(GLint loc, GLfloat a, GLfloat b, GLfloat c, GLfloat 
          && c == (GLfloat)(int)c && d == (GLfloat)(int)d;
    real_uniform4f(loc, a, b, c, d);
 }
+/* GLHOST_LOOP_CHECK=1: draws with the colour target also bound to a unit
+ * that a sampler of the program in use reads, which GL leaves undefined even
+ * if the shader never gets to the read. */
+static unsigned long gl_loops;
+static void loop_check(void)
+{
+   static int on = -1;
+   GLint fb = 0, target = 0, type = 0, program = 0, active = 0, n = 0, i;
+   if (on < 0)
+      on = getenv("GLHOST_LOOP_CHECK") != NULL;
+   if (!on)
+      return;
+   glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fb);
+   glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+   if (!fb || !program)
+      return;
+   glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+         GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+   if (type != GL_TEXTURE)
+      return;
+   glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+         GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME, &target);
+   glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+   glGetProgramiv(program, GL_ACTIVE_UNIFORMS, &n);
+   for (i = 0; i < n; i++)
+   {
+      char   name[64];
+      GLint  size = 0, unit = 0, bound = 0;
+      GLenum kind = 0;
+      glGetActiveUniform(program, i, sizeof(name), NULL, &size, &kind, name);
+      if (kind != GL_SAMPLER_2D)
+         continue;
+      glGetUniformiv(program, glGetUniformLocation(program, name), &unit);
+      glActiveTexture(GL_TEXTURE0 + unit);
+      glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+      if (bound == target && ++gl_loops <= 4)
+         fprintf(stderr, "[glhost] feedback loop: %s on unit %d is the target, texture %d\n",
+               name, unit, target);
+   }
+   glActiveTexture(active);
+}
 typedef void (*drawarrays_t)(GLenum, GLint, GLsizei);
 static drawarrays_t real_draw_arrays;
 static void count_draw_arrays(GLenum mode, GLint first, GLsizei count)
 {
+   loop_check();
    if (mode == GL_TRIANGLE_STRIP && first == 0 && count == 4 && last_rect_valid)
       gl_rect_pixels += (unsigned long long)((last_rect[2] - last_rect[0])
             * (last_rect[3] - last_rect[1]));
@@ -233,6 +276,15 @@ void glDrawArrays(GLenum mode, GLint first, GLsizei count)
    if (!real_draw_arrays)
       real_draw_arrays = (drawarrays_t)dlsym(RTLD_NEXT, "glDrawArrays");
    count_draw_arrays(mode, first, count);
+}
+void glDrawElements(GLenum mode, GLsizei count, GLenum type, const void *at)
+{
+   typedef void (*drawelements_t)(GLenum, GLsizei, GLenum, const void *);
+   static drawelements_t real;
+   if (!real)
+      real = (drawelements_t)dlsym(RTLD_NEXT, "glDrawElements");
+   loop_check();
+   real(mode, count, type, at);
 }
 void glGenTextures(GLsizei n, GLuint *o)
 {

@@ -2,8 +2,8 @@
 #define RHI_GL_RING_H__
 
 /* A buffer object that is mapped once, for good, and written front to back,
- * round and round: the CPU writes straight into it and draws read it, with
- * no map and unmap around each. On a driver that runs GL on a thread of its
+ * round and round: the CPU writes straight into it, and draws and uploads
+ * read it, with no map and unmap around each. On a driver that runs GL on a thread of its
  * own those two make the caller wait for that thread to catch up.
  *
  * Nothing renames the storage at the wrap, so what draws may still read is
