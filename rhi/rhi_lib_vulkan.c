@@ -4546,6 +4546,8 @@ static void command_pool_signal_submitted(CommandPool *self,
          const VkViewport *viewport)
    {
       VK_ASSERT(self->framebuffer);
+      if (!memcmp(&self->viewport, viewport, sizeof(*viewport)))
+         return;
       self->viewport = *viewport;
       commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_VIEWPORT_BIT);
    }
@@ -19676,11 +19678,9 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
             commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_PIPELINE_BIT);
             return false;
          }
+         /* (viewport and scissor are dynamic in every pipeline, and stay) */
          if (old_pipe != self->current_pipeline)
-         {
             vkCmdBindPipeline(self->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, self->current_pipeline);
-            commandbuffer_set_dirty(self, COMMAND_BUFFER_DYNAMIC_BITS);
-         }
       }
       else if (self->current_pipeline == VK_NULL_HANDLE)
          return false;
@@ -19769,6 +19769,8 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       VK_ASSERT(self->framebuffer);
       VK_ASSERT(rect->offset.x >= 0);
       VK_ASSERT(rect->offset.y >= 0);
+      if (!memcmp(&self->scissor, rect, sizeof(*rect)))
+         return;
       self->scissor = *rect;
       commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_SCISSOR_BIT);
    }
@@ -19779,6 +19781,8 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
          VkDeviceSize range)
    {
       VK_ASSERT(offset + range <= VULKAN_PUSH_CONSTANT_SIZE);
+      if (!memcmp(self->bindings.push_constant_data + offset, data, range))
+         return;
       memcpy(self->bindings.push_constant_data + offset, data, range);
       commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_PUSH_CONSTANTS_BIT);
    }
@@ -19796,7 +19800,7 @@ static void fixup_src_stage(VkPipelineStageFlags *src_stages, bool fixup)
       VK_ASSERT((self->framebuffer && program_get_shader(self->current_program, ShaderStage_Vertex)) ||
             (!self->framebuffer && program_get_shader(self->current_program, ShaderStage_Compute)));
 
-      commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_PIPELINE_BIT | COMMAND_BUFFER_DYNAMIC_BITS);
+      commandbuffer_set_dirty(self, COMMAND_BUFFER_DIRTY_PIPELINE_BIT);
 
       if (!self->current_layout)
       {
