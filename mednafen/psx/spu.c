@@ -1380,12 +1380,11 @@ static void SPU_RunReverb(const int32_t* in, int32_t* out)
 
 
 /* n samples of it, as SPU_RunReverb() runs them one by one, where no address
- * of its work area goes over the area's end on the way and the SPU's
- * interrupt is off (SPU_RowApart) */
+ * of its work area goes over the area's end on the way, the SPU's interrupt
+ * is off and the reverb's writes are on (SPU_RowApart) */
 static void SPU_RunReverbRow(const int16_t *const in[2], int32_t *const out[2],
       const uint32_t n)
 {
-   const bool wr = (SPUControl & 0x80) != 0;
    uint32_t pos  = RvbResPos;
    uint32_t at   = 0;                  /* ReverbCur's steps so far */
    uint32_t s;
@@ -1441,19 +1440,13 @@ static void SPU_RunReverbRow(const int16_t *const in[2], int32_t *const out[2],
       SPU_ReverbIIR(lr, downsampled, (int16_t)ch[lr].src_a[at],
             (int16_t)ch[lr].src_b[at], (int16_t)ch[lr].last_a[at],
             (int16_t)ch[lr].last_b[at], &a, &b);
-      if(wr)
-      {
-         ch[lr].dest_a[at] = a;
-         ch[lr].dest_b[at] = b;
-      }
+      ch[lr].dest_a[at] = a;
+      ch[lr].dest_b[at] = b;
       wet = SPU_ReverbMix((int16_t)ch[lr].acc_a[at], (int16_t)ch[lr].acc_b[at],
             (int16_t)ch[lr].acc_c[at], (int16_t)ch[lr].acc_d[at],
             (int16_t)ch[lr].fb_a[at], (int16_t)ch[lr].fb_b[at], &a, &b);
-      if(wr)
-      {
-         ch[lr].mix_a[at] = a;
-         ch[lr].mix_b[at] = b;
-      }
+      ch[lr].mix_a[at] = a;
+      ch[lr].mix_b[at] = b;
       SPU_ReverbOut(lr, pos, wet);
       at += lr;
 
@@ -1464,6 +1457,76 @@ static void SPU_RunReverbRow(const int16_t *const in[2], int32_t *const out[2],
    }
    RvbResPos  = pos;
    ReverbCur += at;
+}
+
+/* Where a channel that writes nothing reads: its accumulators' four and what
+ * is fed back, from ReverbCur */
+static void SPU_ReverbReads(const unsigned lr, uint32_t at[6])
+{
+   at[0] = (uint32_t)regs.s.reverb.s.ACC_SRC_A[lr] << 2;
+   at[1] = (uint32_t)regs.s.reverb.s.ACC_SRC_B[lr] << 2;
+   at[2] = (uint32_t)regs.s.reverb.s.ACC_SRC_C[lr] << 2;
+   at[3] = (uint32_t)regs.s.reverb.s.ACC_SRC_D[lr] << 2;
+   at[4] = (uint32_t)(uint16_t)(regs.s.reverb.s.MIX_DEST_A[lr]
+         - regs.s.reverb.s.FB_SRC_A) << 2;
+   at[5] = (uint32_t)(uint16_t)(regs.s.reverb.s.MIX_DEST_B[lr]
+         - regs.s.reverb.s.FB_SRC_B) << 2;
+}
+
+/* The same with the reverb's writes off: what its input comes to is written
+ * nowhere, so it is only kept, and each address is found for itself, as a
+ * game that has no reverb leaves the work area a few words long. heard:
+ * whether out is wanted */
+static void SPU_RunReverbDryRow(const int16_t *const in[2],
+      int32_t *const out[2], const uint32_t n, const bool heard)
+{
+   const uint32_t wa = ReverbWA;
+   uint32_t pos      = RvbResPos;
+   uint32_t cur      = ReverbCur;
+   uint32_t at[2][6];
+   uint32_t s;
+   unsigned lr;
+
+   SPU_ReverbReads(0, at[0]);
+   SPU_ReverbReads(1, at[1]);
+
+   for(s = 0; s < n; s++)
+   {
+      const uint32_t half = ((pos >> 1) - 19) & 0x1F;
+      int16_t a, b;
+
+      for(lr = 0; lr < 2; lr++)
+      {
+         const int16_t sample = in[lr][s];
+         RDSB[lr][pos]        = sample;
+         RDSB[lr][pos | 0x40] = sample;
+         RDSB_Zero[lr] = sample ? 0
+            : (RDSB_Zero[lr] < 64 ? RDSB_Zero[lr] + 1 : 64);
+      }
+
+      lr = (pos & 1) ^ 1;
+#define SPU_RVB_IN(i) ((int16_t)SPURAM[SPU_Get_Reverb_Offset(at[lr][i], cur, wa)])
+      SPU_ReverbOut(lr, pos, SPU_ReverbMix(SPU_RVB_IN(0), SPU_RVB_IN(1),
+               SPU_RVB_IN(2), SPU_RVB_IN(3), SPU_RVB_IN(4), SPU_RVB_IN(5),
+               &a, &b));
+#undef SPU_RVB_IN
+      if(lr)
+      {
+         cur = (cur + 1) & 0x3FFFF;
+         if(!cur)
+            cur = wa;
+      }
+
+      if(heard)
+      {
+         out[lr][s]     = RUSB_Zero[lr] == 32 ? 0
+            : Reverb2244(&RUSB[lr][half]);
+         out[lr ^ 1][s] = RUSB[lr ^ 1][half + 9];
+      }
+      pos = (pos + 1) & 0x3F;
+   }
+   RvbResPos = pos;
+   ReverbCur = cur;
 }
 
 static INLINE void SPU_RunNoise(void)
@@ -1908,39 +1971,57 @@ static bool SPU_RowApart(const uint32_t n, const uint32_t silent)
    for(i = 0; i < 4; i++)
       written[writes++] = i * 0x200 + CWA;
 
-   if(cur + steps > 0x3FFFF)
-      return false;
+   if(!(SPUControl & 0x80))
+   {
+      /* The reverb only reads (SPU_RunReverbDryRow), from anywhere but the
+       * capture buffers */
+      uint32_t from[2][6], at = cur;
+      SPU_ReverbReads(0, from[0]);
+      SPU_ReverbReads(1, from[1]);
+      for(k = 0; k < steps; k++)
+      {
+         for(i = 0; i < 6; i++)
+            if(SPU_Get_Reverb_Offset(from[0][i], at, wa) < 0x800
+                  || SPU_Get_Reverb_Offset(from[1][i], at, wa) < 0x800)
+               return false;
+         at = (at + 1) & 0x3FFFF;
+         if(!at)
+            at = wa;
+      }
+   }
+   else
+   {
+      if(cur + steps > 0x3FFFF)
+         return false;
 
 #define SPU_RVB_AT(list, count, offs) \
-   do { \
-      const uint32_t first_ = SPU_Get_Reverb_Offset((offs), cur, wa); \
-      if(SPU_Get_Reverb_Offset((offs), cur + steps, wa) != first_ + steps) \
-         return false; \
-      list[count++] = first_; \
-   } while(0)
+      do { \
+         const uint32_t first_ = SPU_Get_Reverb_Offset((offs), cur, wa); \
+         if(SPU_Get_Reverb_Offset((offs), cur + steps, wa) != first_ + steps) \
+            return false; \
+         list[count++] = first_; \
+      } while(0)
 
-   for(i = 0; i < 2; i++)
-   {
-      SPU_RVB_AT(read, reads, regs.s.reverb.s.IIR_SRC_A[i] << 2);
-      SPU_RVB_AT(read, reads, regs.s.reverb.s.IIR_SRC_B[i] << 2);
-      SPU_RVB_AT(read, reads, (regs.s.reverb.s.IIR_DEST_A[i] << 2) - 1);
-      SPU_RVB_AT(read, reads, (regs.s.reverb.s.IIR_DEST_B[i] << 2) - 1);
-      SPU_RVB_AT(read, reads, regs.s.reverb.s.ACC_SRC_A[i] << 2);
-      SPU_RVB_AT(read, reads, regs.s.reverb.s.ACC_SRC_B[i] << 2);
-      SPU_RVB_AT(read, reads, regs.s.reverb.s.ACC_SRC_C[i] << 2);
-      SPU_RVB_AT(read, reads, regs.s.reverb.s.ACC_SRC_D[i] << 2);
-      SPU_RVB_AT(read, reads, (uint16_t)(regs.s.reverb.s.MIX_DEST_A[i]
-               - regs.s.reverb.s.FB_SRC_A) << 2);
-      SPU_RVB_AT(read, reads, (uint16_t)(regs.s.reverb.s.MIX_DEST_B[i]
-               - regs.s.reverb.s.FB_SRC_B) << 2);
-   }
-   for(i = 0; i < reads; i++)
-      for(k = 0; k < 4; k++)
-         if(SPU_MEET(read[i], steps + 1, written[k], n))
-            return false;
+      for(i = 0; i < 2; i++)
+      {
+         SPU_RVB_AT(read, reads, regs.s.reverb.s.IIR_SRC_A[i] << 2);
+         SPU_RVB_AT(read, reads, regs.s.reverb.s.IIR_SRC_B[i] << 2);
+         SPU_RVB_AT(read, reads, (regs.s.reverb.s.IIR_DEST_A[i] << 2) - 1);
+         SPU_RVB_AT(read, reads, (regs.s.reverb.s.IIR_DEST_B[i] << 2) - 1);
+         SPU_RVB_AT(read, reads, regs.s.reverb.s.ACC_SRC_A[i] << 2);
+         SPU_RVB_AT(read, reads, regs.s.reverb.s.ACC_SRC_B[i] << 2);
+         SPU_RVB_AT(read, reads, regs.s.reverb.s.ACC_SRC_C[i] << 2);
+         SPU_RVB_AT(read, reads, regs.s.reverb.s.ACC_SRC_D[i] << 2);
+         SPU_RVB_AT(read, reads, (uint16_t)(regs.s.reverb.s.MIX_DEST_A[i]
+                  - regs.s.reverb.s.FB_SRC_A) << 2);
+         SPU_RVB_AT(read, reads, (uint16_t)(regs.s.reverb.s.MIX_DEST_B[i]
+                  - regs.s.reverb.s.FB_SRC_B) << 2);
+      }
+      for(i = 0; i < reads; i++)
+         for(k = 0; k < 4; k++)
+            if(SPU_MEET(read[i], steps + 1, written[k], n))
+               return false;
 
-   if(SPUControl & 0x80)
-   {
       for(i = 0; i < 2; i++)
       {
          SPU_RVB_AT(written, writes, regs.s.reverb.s.IIR_DEST_A[i] << 2);
@@ -1953,8 +2034,8 @@ static bool SPU_RowApart(const uint32_t n, const uint32_t silent)
          for(k = 0; k < 4; k++)
             if(SPU_MEET(written[i], steps + 1, written[k], n))
                return false;
-   }
 #undef SPU_RVB_AT
+   }
 
    for(i = 0; i < 24; i++)
    {
@@ -2245,7 +2326,15 @@ static void SPU_FinishRow(const uint32_t n)
       in[lr]  = wet_in[lr];
       out[lr] = wet[lr];
    }
-   SPU_RunReverbRow(in, out, n);
+   {
+      const bool heard = ReverbVol[0] || ReverbVol[1];
+      if(!heard)
+         memset(wet, 0, sizeof(wet));
+      if(SPUControl & 0x80)
+         SPU_RunReverbRow(in, out, n);
+      else
+         SPU_RunReverbDryRow(in, out, n, heard);
+   }
 
    room = IntermediateBufferPos < 4096 ? 4096 - IntermediateBufferPos : 0;
    if(room > n)

@@ -9,8 +9,10 @@ With "dma", blocks of memory go to the SPU by DMA too, over what is played.
 With "cd", a disc's music plays too: the program is made as a BIOS image
 (scph5501.bin), which it runs from, and <exe> as a disc's .cue whose second
 track is noise.
+With "dry", the reverb writes nothing, and its memory is mostly a few words
+at the end, as a game that has none leaves it: it goes round all the time.
 
-usage: gen_sound_exe.py <exe> <seed> [dma|cd]"""
+usage: gen_sound_exe.py <exe> <seed> [dma|cd|dry]"""
 import os
 import random
 import struct
@@ -71,6 +73,12 @@ if mode == "cd":                        # the disc's second track, from now on
     port(9, 0x194)
     rnd()
     port(9, 0x198)
+if mode == "dry":
+    code.append(i(13, 0, 9, 0xfffe))
+    port(9, 0x1a2)
+    for offset in range(0x1c0, 0x200, 2):
+        rnd()
+        port(9, offset)
 # blocks of noise all over: a transfer address, eight halves
 code.append(i(9, 0, 17, 1500))
 label("fill")
@@ -117,7 +125,8 @@ port(9, 0x18e)
 branch(4, 0, 0, "wait")
 label("do2")                            # control: on, not muted, mostly
 rnd()
-code.extend((i(12, 9, 10, 0x3f85), i(13, 10, 10, 0xc000)))
+code.extend((i(12, 9, 10, 0x3f05 if mode == "dry" else 0x3f85),
+             i(13, 10, 10, 0xc000)))
 port(10, 0x1aa)
 rnd()
 code.append(i(12, 9, 10, 0x1f))
@@ -125,7 +134,7 @@ branch(5, 10, 0, "wait")
 rnd()                                   # (the interrupt, or anything)
 port(9, 0x1a4)
 rnd()
-code.append(i(12, 9, 9, 0xffcf))
+code.append(i(12, 9, 9, 0xff4f if mode == "dry" else 0xffcf))
 port(9, 0x1aa)
 branch(4, 0, 0, "wait")
 label("do3")                            # a register of the reverb's, or where
@@ -137,7 +146,16 @@ rnd()
 code.append(i(12, 9, 10, 7))
 branch(5, 10, 0, "wait")
 rnd()
-port(9, 0x1a2)
+if mode == "dry":                       # (and heard or not)
+    code.append(i(13, 9, 9, 0xfff8))
+    port(9, 0x1a2)
+    rnd()
+    code.extend((i(12, 9, 10, 1), r(35, 0, 10, 10), r(2, 0, 9, 9, 1),
+                 r(36, 9, 10, 9)))
+    port(9, 0x184)
+    port(9, 0x186)
+else:
+    port(9, 0x1a2)
 branch(4, 0, 0, "wait")
 label("do4")                            # modulation, noise, reverb
 for offset in (0x190, 0x192, 0x194, 0x196, 0x198, 0x19a):

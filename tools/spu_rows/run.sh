@@ -26,12 +26,14 @@ fail=0
 seed="$FIRST"
 while [ "$seed" -lt $((FIRST + SEEDS)) ]; do
    python3 "$TOOLS/gen_sound_exe.py" sound.exe "$seed"
-   for run in "on exe" "off exe" "on cue" "off cue"; do
+   python3 "$TOOLS/gen_sound_exe.py" dry.exe "$seed" dry
+   for run in "on exe" "off exe" "on dry" "off dry" "on cue" "off cue"; do
       silent="${run% *}"
       with="${run#* }"
-      [ "$with" = exe ] || python3 "$TOOLS/gen_sound_exe.py" sound.cue "$seed" cd
-      each="$(./host "$CORE" $silent sound.$with 1024)"
-      rows="$(./host "$CORE" $silent sound.$with 128)"
+      case $with in dry) file=dry.exe ;; *) file=sound.$with ;; esac
+      [ "$with" != cue ] || python3 "$TOOLS/gen_sound_exe.py" sound.cue "$seed" cd
+      each="$(./host "$CORE" $silent "$file" 1024)"
+      rows="$(./host "$CORE" $silent "$file" 128)"
       if [ -n "$each" ] && [ "$each" = "$rows" ]; then
          echo "[spu_rows] seed $seed ($with), silent voices skipped $silent: OK"
       else
