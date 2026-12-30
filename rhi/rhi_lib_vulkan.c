@@ -11301,6 +11301,48 @@ static bool vram_prov_any(Renderer *self, int x, int y, int w, int h)
    return false;
 }
 
+/* A copy is what its source is: one of a texture is a texture, and not of
+ * the drawn words whose modulation is cut to RGB5 at each step. By blocks of
+ * the destination; one that keeps some of its own pixels, beside the rect or
+ * under the mask bits, keeps what they were as well. */
+static void vram_prov_copy(Renderer *self, const TTRect *dst,
+      const TTRect *src, bool mask_test)
+{
+   const int dx0 = (int)dst->x, dx1 = (int)(dst->x + dst->width);
+   const int dy0 = (int)dst->y, dy1 = (int)(dst->y + dst->height);
+   const int sx  = (int)src->x - dx0, sy = (int)src->y - dy0;
+   const bool any = vram_prov_any(self, (int)src->x, (int)src->y,
+         (int)src->width, (int)src->height);
+   int x, y;
+   /* (around the edges of VRAM, or in part onto itself) */
+   if (     dx1 > (int)FB_WIDTH || dy1 > (int)FB_HEIGHT
+         || src->x + src->width > FB_WIDTH || src->y + src->height > FB_HEIGHT
+         || (any && rect_intersects(dst, src)))
+   {
+      vram_prov_op(self, dx0, dy0, dx1 - dx0, dy1 - dy0, 1);
+      return;
+   }
+   if (!any)
+   {
+      const int bx = (dx0 + 7) & ~7, by = (dy0 + 7) & ~7;
+      if (!mask_test)
+         vram_prov_op(self, bx, by, (dx1 & ~7) - bx, (dy1 & ~7) - by, 0);
+      return;
+   }
+   for (y = dy0 & ~7; y < dy1; y += 8)
+   {
+      const int y0 = max_(y, dy0), y1 = min_(y + 8, dy1);
+      for (x = dx0 & ~7; x < dx1; x += 8)
+      {
+         const int x0 = max_(x, dx0), x1 = min_(x + 8, dx1);
+         if (vram_prov_any(self, x0 + sx, y0 + sy, x1 - x0, y1 - y0))
+            vram_prov_op(self, x0, y0, x1 - x0, y1 - y0, 1);
+         else if (!mask_test && x1 - x0 == 8 && y1 - y0 == 8)
+            vram_prov_op(self, x0, y0, 8, 8, 0);
+      }
+   }
+}
+
 static bool renderer_ensure_scaled_read_snapshot(Renderer *self)
 {
    ImageCreateInfo info;
@@ -14257,10 +14299,9 @@ static void renderer_blit_vram(Renderer *self,
    if (dst->width == 0 || dst->height == 0)
       return;
 
-   /* Real copies may carry rendered content. No-op copies above must not
+   /* Copies carry rendered content, or textures. No-op copies above must not
     * change provenance, including neighbouring CLUT rows in the same block. */
-   vram_prov_op(self, (int)dst->x, (int)dst->y,
-         (int)dst->width, (int)dst->height, 1);
+   vram_prov_copy(self, dst, src, self->render_state.mask_test);
 
 #ifndef NDEBUG
    TT_LOG_VERBOSE(RETRO_LOG_INFO,

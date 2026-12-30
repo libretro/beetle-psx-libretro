@@ -9,7 +9,9 @@ raw 16-bit textures:
 (240,16)  the same from a VRAM copy of it
 (16,144)  a 32x32 uploaded texture at twice its size, and
 (96,144)  the same from a VRAM copy of it
-(176,144) the same from a copy that took drawn pixels along beside it"""
+(176,144) the same from a copy that took drawn pixels along beside it
+(160,80)  the uploaded texture tinted, and
+(240,80)  the same from that last copy"""
 import random, struct, sys
 BASE = 0xA0010000
 DEST = 0xA0100000
@@ -48,11 +50,11 @@ def rect(x, y, w, h, color):
     wait_ready(); gp0(0x60000000 | color); gp0(xy(x, y)); gp0(xy(w, h))
 def copy(sx, sy, dx, dy, w, h):
     wait_ready(); gp0(0x80000000); gp0(xy(sx, sy)); gp0(xy(dx, dy)); gp0(xy(w, h))
-def picture(x, y, size, page, texels):
+def picture(x, y, size, page, texels, command=0x2D808080):
     """The texels of a page as a quad on the screen."""
     clut = 0
     wait_ready()
-    gp0(0x2D808080)
+    gp0(command)
     for i in range(4):
         a, b = i & 1, i >> 1
         gp0(xy(x + a * size, y + b * size))
@@ -91,6 +93,8 @@ picture(240, 16, 64, 704, 64)
 picture(16, 144, 64, 768, 32)
 picture(96, 144, 64, 832, 32)
 picture(176, 144, 64, 960, 32)
+picture(160, 80, 64, 768, 32, 0x2C5A9070)
+picture(240, 80, 64, 960, 32, 0x2C5A9070)
 loop = here()
 emit(j(loop)); emit(NOP)
 

@@ -15,7 +15,8 @@
 #
 # A picture drawn earlier and read as 16-bit colours has the internal
 # resolution already and is not filtered, nor is a VRAM copy of one; a
-# texture copied in VRAM still is.
+# texture copied in VRAM still is, and is as fine in its colours when it is
+# tinted as the texture itself. (Vulkan is asked that too.)
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/glhost/filter_lanes.sh [core.so]
@@ -29,6 +30,7 @@ P=beetle_psx_hw
 FRAMES=40
 
 make -s -C tools/glhost glhost
+make -s -C tools/vkhost vkhost
 rm -rf "$OUT"
 mkdir -p "$OUT" "$SYS"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
@@ -114,5 +116,27 @@ print('%s: drawn pictures %s, textures %s' % (sys.argv[3],
       'filtered' if changed and alike else 'NOT FILTERED ALIKE'))
 sys.exit(not (all(drawn) and alike and changed))
 EOF
+done
+for depth in "16bpp(native)" 32bpp; do
+   vars="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_dither_mode=disabled;${P}_internal_resolution=2x;${P}_filter=bilinear;${P}_depth=$depth"
+   GLHOST_VARS="$vars" tools/glhost/glhost "$CORE" "$OUT/picture.exe" - 24 \
+      "$OUT/tint_gl" 2> "$OUT/tint_gl.log" || { cat "$OUT/tint_gl.log"; exit 1; }
+   VKHOST_VARS="$vars;${P}_renderer=hardware_vk" VKHOST_DUMP_INTERVAL=24 \
+      tools/vkhost/vkhost "$CORE" "$OUT/picture.exe" - 24 "$OUT/tint_vk" \
+      > "$OUT/tint_vk.log" 2>&1 || { tail -5 "$OUT/tint_vk.log"; exit 1; }
+   for on in gl vk; do
+      python3 - "$(last "tint_$on")" "$on, $depth" <<'EOF' || fail=1
+import sys
+d = open(sys.argv[1], 'rb').read()
+d = d[len(d) - 640 * 480 * 3:]
+def at(x): return b''.join(d[(y * 640 + x * 2) * 3:(y * 640 + x * 2 + 128) * 3]
+                           for y in range(160, 288))
+a, b = at(160), at(240)
+n = sum(a[i:i + 3] != b[i:i + 3] for i in range(0, len(a), 3))
+print('tinted, %s: %d pixels of the copied texture are other colours, of %d'
+      % (sys.argv[2], n, len(set(a[i:i + 3] for i in range(0, len(a), 3)))))
+sys.exit(n != 0)
+EOF
+   done
 done
 [ "$fail" = 0 ] && echo "filter_lanes: PASS" || { echo "filter_lanes: FAIL" >&2; exit 1; }
