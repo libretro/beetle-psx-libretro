@@ -36,16 +36,27 @@ python3 tools/rhi_coherence/gen_keep_exe.py "$T/upload.exe" draw tri fill copy u
 P=beetle_psx_hw
 run() {
    GLHOST_SYSTEM_DIR="$T/sys" GLHOST_SAVE_DIR="$T/save" GLHOST_DUMP_INTERVAL=5 \
-      GLHOST_VARS="${P}_renderer=hardware_gl;${P}_renderer_software_fb=disabled;${P}_internal_resolution=2x" \
+      GLHOST_VARS="${P}_renderer=hardware_gl;${P}_renderer_software_fb=disabled;${P}_internal_resolution=2x;$VARS" \
       env $2 tools/glhost/glhost "$CORE" "$T/$3.exe" - 90 "$T/$1" > "$T/$1.log" 2>&1
 }
+# A replacement pack for the texture that hd.exe uploads: dumped, then made
+# 4x as large (tools/tt_replace/hd_upload.sh does so for Vulkan)
+HD="${P}_track_textures=enabled;${P}_hd_caching_method=lazy_sync"
+mkdir -p "$T/hd"
+python3 tools/rhi_coherence/gen_frame_exe.py "$T/hd/hd.exe" static
+VARS="$HD;${P}_dump_textures=enabled;${P}_replace_textures=disabled"
+run native "A=1" hd/hd
+python3 tools/tt_replace/make_pack.py "$T/hd/hd-texture-dump" "$T/hd/hd-texture-replacements" > /dev/null
 for driver in default zink; do
    E="A=1"
    [ "$driver" = zink ] &&
       E="LIBGL_ALWAYS_SOFTWARE=1 MESA_LOADER_DRIVER_OVERRIDE=zink ZINK_DEBUG=norp mesa_glthread=true"
-   for content in frame semi selfread upload; do
+   for content in frame semi selfread upload hd; do
+      VARS=
+      exe=$content
+      [ "$content" = hd ] && { exe=hd/hd; VARS="$HD;${P}_replace_textures=enabled"; }
       n="${driver}_$content"
-      if ! run "$n" "$E" "$content"; then
+      if ! run "$n" "$E" "$exe"; then
          [ "$driver" = zink ] && { echo "zink: not here"; break; }
          tail -5 "$T/$n.log"; echo "$n: glhost failed"; exit 1
       fi
@@ -55,12 +66,15 @@ for driver in default zink; do
       fi
       ref="default_${content}_each"
       [ "$driver" = zink ] ||
-         run "$ref" "$E BEETLE_GL_MAP_EACH=1 GLHOST_LOOP_CHECK=1" "$content"
+         run "$ref" "$E BEETLE_GL_MAP_EACH=1 GLHOST_LOOP_CHECK=1" "$exe"
       if ! grep -q "index buffers: mapped once" "$T/$n.log"; then
          echo "$n: this driver has no buffers to map once"
          fail=1
       elif ! grep -q "index buffers: mapped for each draw" "$T/$ref.log"; then
          echo "$n: BEETLE_GL_MAP_EACH had no effect"
+         fail=1
+      elif [ "$content" = hd ] && cmp -s "$T/$n/frame_0090.ppm" "$T/native/frame_0090.ppm"; then
+         echo "$n: the replacement pack was not used"
          fail=1
       elif grep "feedback loop" "$T/$ref.log"; then
          fail=1

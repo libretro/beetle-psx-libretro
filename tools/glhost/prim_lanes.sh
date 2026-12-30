@@ -101,5 +101,14 @@ lane axis+tex+raw+one+flipped "gl_pgxp=$R=1x(native)" "vk_pgxp=$R=1x(native);$SD
 PGXP=
 lane quad+axis "vk_hdr4x=$R=4x" "vk_hdrms=$R=1x(native);${P}_msaa=4x"
 
+# llvmpipe with a thread to draw on can give a read what it had drawn so far:
+# one run in four here, before the core made it finish first (reads_early)
+PGXP='memory only'
+export LP_NUM_THREADS=1
+lane quad+tex+raw+mask+semi $(for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+   echo "gl_again$i=$R=1x(native)"; done)
+unset LP_NUM_THREADS
+PGXP=
+
 [ "$fail" = 0 ] || { echo 'prim_lanes: FAIL'; exit 1; }
 echo 'prim_lanes: PASS'

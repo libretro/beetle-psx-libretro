@@ -91,8 +91,10 @@ static void gl_ring_passed(gl_ring *ring, size_t from, size_t to)
 /* Where the next `bytes` can be written: at `at`, behind what was drawn, or
  * at the start if they do not fit there. The draws of the last time round are
  * done with them then. Those are what the ring holds besides back, so this
- * waits only for a GPU that is frames behind. */
-static size_t gl_ring_window(gl_ring *ring, size_t at, size_t bytes)
+ * waits only for a GPU that is frames behind - or, without wait, gives
+ * GL_RING_BUSY then, and the caller does without the ring. */
+#define GL_RING_BUSY ((size_t)-1)
+static size_t gl_ring_window(gl_ring *ring, size_t at, size_t bytes, bool wait)
 {
 #ifdef RHI_GL_HAVE_RING
    size_t i;
@@ -110,14 +112,17 @@ static size_t gl_ring_window(gl_ring *ring, size_t at, size_t bytes)
          continue;
       do
          got = glClientWaitSync(ring->fence[i], GL_SYNC_FLUSH_COMMANDS_BIT,
-               (GLuint64)1000000000);
-      while (got == GL_TIMEOUT_EXPIRED);
+               wait ? (GLuint64)1000000000 : (GLuint64)0);
+      while (wait && got == GL_TIMEOUT_EXPIRED);
+      if (got == GL_TIMEOUT_EXPIRED)
+         return GL_RING_BUSY;
       glDeleteSync(ring->fence[i]);
       ring->fence[i] = 0;
    }
 #else
    (void)ring;
    (void)bytes;
+   (void)wait;
 #endif
    return at;
 }

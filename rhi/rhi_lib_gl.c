@@ -375,6 +375,14 @@ typedef void (BEETLE_GL_APIENTRYP PFN_BEETLE_GL_COPYIMAGESUBDATA)(
 
 #include "rhi_gl_ring.h"
 
+/* Texels on their way to textures: the next go at pos */
+typedef struct gl_upload_ring
+{
+   GLuint  id;
+   gl_ring ring;
+   size_t  pos, size;
+} gl_upload_ring;
+
 typedef struct gl_caps
 {
    /* Identity */
@@ -417,6 +425,11 @@ typedef struct gl_caps
     * tiers run the trap's own bypass path and show hanging dots
     * rather than losing the cable simulation entirely. */
    int has_compute;
+
+   /* llvmpipe (Mesa 25.2) can return from glReadPixels before it is done
+    * drawing to what is read: the same read twice in a row gives other
+    * pixels. It is made to finish first. */
+   int reads_early;
 } gl_caps_t;
 
 static gl_caps_t gl_caps;
@@ -594,6 +607,8 @@ static GLuint beetle_gl_get_current_framebuffer(void)
 /* Uploads on their way to textures (gl_upload_ring_put): four of all of
  * VRAM, and a multiple of GL_RING_PARTS */
 #define UPLOAD_RING_BYTES (12 * 360448)
+/* And replacement textures: three levels of 1024x2048 */
+#define HD_RING_BYTES     (12 * 2097152)
 
 /* Maximum number of indices for a vertex buffer. Since quads have
  * two duplicated vertices it can be up to 3/2 the vertex buffer
@@ -1425,11 +1440,12 @@ struct gl_renderer {
     * index_ring_pos where the next flush's go. */
    GLuint index_buffer;
    gl_ring index_ring;
-   /* What the CPU sends to VRAM, on its way there, if index_ring is held:
-    * where the next goes in it is upload_ring_pos */
-   GLuint upload_buffer;
-   gl_ring upload_ring;
-   size_t upload_ring_pos;
+   /* What the CPU sends to VRAM, on its way there, if index_ring is held */
+   gl_upload_ring uploads;
+   /* Replacement textures', from the first on: they are large, and would
+    * have the others wait */
+   gl_upload_ring hd_uploads;
+   bool hd_uploads_tried;
    unsigned index_base;
    unsigned index_ring_pos;
    unsigned vertex_index_pos;
@@ -2089,7 +2105,7 @@ static void gl_draw_buffer_map_no_bind(gl_draw_buffer *drawbuffer)
    if (drawbuffer->ring.held)
    {
       size_t at = gl_ring_window(&drawbuffer->ring,
-            map_start * element_size, (size_t)buffer_size);
+            map_start * element_size, (size_t)buffer_size, true);
       drawbuffer->map_start = at / element_size;
       drawbuffer->map       = drawbuffer->ring.held + at;
       return;
@@ -2518,34 +2534,61 @@ static void gl_upload_scratch_free(void)
 }
 #endif
 
-/* An upload through the ring: glTexSubImage2D from the program's own memory
- * has to be done with it when it returns, and a driver that runs GL on a
- * thread of its own is waited for then. The texture is bound. False if there
- * is no such ring or it is too much for it. */
-static bool gl_upload_ring_put(const uint16_t top_left[2],
-      const uint16_t resolution[2], size_t row_len, GLenum format, GLenum ty,
-      const uint16_t *src)
+static void gl_upload_ring_make(gl_upload_ring *up, size_t bytes)
 {
-   gl_renderer *renderer = static_renderer.state_data;
-   const size_t row      = (size_t)resolution[0] * sizeof(uint16_t);
-   const size_t bytes    = row * resolution[1];
-   size_t       at, end, y;
+   memset(up, 0, sizeof(*up));
+   if (!gl_caps.fp_glBufferStorage)
+      return;
+   glGenBuffers(1, &up->id);
+   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, up->id);
+   if (gl_ring_make(&up->ring, gl_caps.fp_glBufferStorage,
+            GL_PIXEL_UNPACK_BUFFER, bytes))
+      up->size = bytes;
+   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+}
 
-   if (!renderer || !renderer->upload_ring.held || !bytes
-         || bytes > UPLOAD_RING_BYTES)
+static void gl_upload_ring_free(gl_upload_ring *up)
+{
+   if (up->id)
+   {
+      glBindBuffer(GL_PIXEL_UNPACK_BUFFER, up->id);
+      gl_ring_free(&up->ring, GL_PIXEL_UNPACK_BUFFER);
+      glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+      glDeleteBuffers(1, &up->id);
+   }
+   memset(up, 0, sizeof(*up));
+}
+
+/* An upload to the bound texture through the ring: glTexSubImage2D from the
+ * program's own memory has to be done with it when it returns, and a driver
+ * that runs GL on a thread of its own is waited for then. row bytes a row,
+ * the rows pitch apart in src. False if there is no such ring, or no room in
+ * it before the GPU is done with more: the driver has room of its own then. */
+static bool gl_upload_ring_put(gl_upload_ring *up, GLint level,
+      GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum ty,
+      const void *src, size_t row, size_t pitch)
+{
+   const size_t bytes = row * (size_t)h;
+   size_t       at, end, i;
+
+   if (!bytes || bytes > up->size)
       return false;
-   at = gl_ring_window(&renderer->upload_ring, renderer->upload_ring_pos, bytes);
-   for (y = 0; y < resolution[1]; y++)
-      memcpy(renderer->upload_ring.held + at + y * row, src + y * row_len, row);
-   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, renderer->upload_buffer);
+   at = gl_ring_window(&up->ring, up->pos, bytes, false);
+   if (at == GL_RING_BUSY)
+      return false;
+   if (row == pitch)
+      memcpy(up->ring.held + at, src, bytes);
+   else
+      for (i = 0; i < (size_t)h; i++)
+         memcpy(up->ring.held + at + i * row, (const uint8_t *)src + i * pitch, row);
+   glBindBuffer(GL_PIXEL_UNPACK_BUFFER, up->id);
    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-   glTexSubImage2D(GL_TEXTURE_2D, 0, top_left[0], top_left[1],
-         resolution[0], resolution[1], format, ty, (const void *)at);
+   glTexSubImage2D(GL_TEXTURE_2D, level, x, y, w, h, format, ty, (const void *)at);
    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
    end = (at + bytes + 63) & ~(size_t)63;
-   gl_ring_passed(&renderer->upload_ring, at, end);
-   renderer->upload_ring_pos = end;
+   gl_ring_passed(&up->ring, at, end);
+   up->pos = end;
    return true;
 }
 
@@ -2567,7 +2610,10 @@ static bool gl_texture_set_sub_image_window(
     * destination rectangle contained within the texture. */
 
    glBindTexture(GL_TEXTURE_2D, tex->id);
-   if (gl_upload_ring_put(top_left, resolution, row_len, format, ty, sub_data))
+   if (static_renderer.state_data &&
+         gl_upload_ring_put(&static_renderer.state_data->uploads, 0,
+            top_left[0], top_left[1], resolution[0], resolution[1], format, ty,
+            sub_data, resolution[0] * sizeof(uint16_t), row_len * sizeof(uint16_t)))
       return true;
    glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint) row_len);
    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -2698,10 +2744,9 @@ static struct gl_tt_image *gl_tt_image_new(unsigned width, unsigned height, int 
 static TTGpuImage *gl_tt_upload_levels(void *ctx, const LoadedLevels *levels)
 {
    struct gl_tt_image *img;
+   gl_renderer *r = (gl_renderer *)ctx;
    GLint prev_tex = 0;
-   GLint prev_unpack = 4;
    int l;
-   (void)ctx;
    if (!levels || levels->count <= 0 || !levels->levels[0].owned_data)
       return NULL;
    img = gl_tt_image_new((unsigned)levels->levels[0].width,
@@ -2709,17 +2754,26 @@ static TTGpuImage *gl_tt_upload_levels(void *ctx, const LoadedLevels *levels)
    if (!img)
       return NULL;
    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
-   glGetIntegerv(GL_UNPACK_ALIGNMENT, &prev_unpack);
-   glPixelStorei(GL_UNPACK_ALIGNMENT, 4); /* tightly packed RGBA8 */
+   if (!r->hd_uploads_tried)
+   {
+      r->hd_uploads_tried = true;
+      if (r->index_ring.held)
+         gl_upload_ring_make(&r->hd_uploads, HD_RING_BYTES);
+   }
    glBindTexture(GL_TEXTURE_2D, img->tex);
    for (l = 0; l < levels->count; l++)
    {
       const LoadedImage *lvl = &levels->levels[l];
+      const size_t       row = (size_t)lvl->width * 4u;
+      if (gl_upload_ring_put(&r->hd_uploads, l, 0, 0,
+               (GLsizei)lvl->width, (GLsizei)lvl->height,
+               GL_RGBA, GL_UNSIGNED_BYTE, lvl->owned_data, row, row))
+         continue;
+      glPixelStorei(GL_UNPACK_ALIGNMENT, 4); /* tightly packed RGBA8 */
       glTexSubImage2D(GL_TEXTURE_2D, l, 0, 0,
             (GLsizei)lvl->width, (GLsizei)lvl->height,
             GL_RGBA, GL_UNSIGNED_BYTE, lvl->owned_data);
    }
-   glPixelStorei(GL_UNPACK_ALIGNMENT, prev_unpack);
    glBindTexture(GL_TEXTURE_2D, (GLuint)prev_tex);
    return (TTGpuImage *)img;
 }
@@ -4341,7 +4395,7 @@ static void gl_renderer_upload_indices(gl_renderer *renderer)
    if (renderer->index_ring.held)
       renderer->index_ring_pos = (unsigned)(gl_ring_window(&renderer->index_ring,
             renderer->index_ring_pos * sizeof(GLushort),
-            n * sizeof(GLushort)) / sizeof(GLushort));
+            n * sizeof(GLushort), true) / sizeof(GLushort));
    else if (renderer->index_ring_pos + n > INDEX_RING_LEN)
    {
       /* Wrapped: fresh storage while the draws in flight keep the old. */
@@ -6254,15 +6308,8 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    }
    renderer->index_base     = 0;
    renderer->index_ring_pos = 0;
-   renderer->upload_ring_pos = 0;
    if (renderer->index_ring.held)
-   {
-      glGenBuffers(1, &renderer->upload_buffer);
-      glBindBuffer(GL_PIXEL_UNPACK_BUFFER, renderer->upload_buffer);
-      gl_ring_make(&renderer->upload_ring, gl_caps.fp_glBufferStorage,
-            GL_PIXEL_UNPACK_BUFFER, UPLOAD_RING_BYTES);
-      glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-   }
+      gl_upload_ring_make(&renderer->uploads, UPLOAD_RING_BYTES);
    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
    /* output_buffer and image_load_program were assigned to
     * renderer above inside the gl_draw_buffer_build block. */
@@ -7713,14 +7760,9 @@ static void gl_renderer_free(gl_renderer *renderer)
       glDeleteBuffers(1, &renderer->index_buffer);
    }
    renderer->index_buffer = 0;
-   if (renderer->upload_buffer)
-   {
-      glBindBuffer(GL_PIXEL_UNPACK_BUFFER, renderer->upload_buffer);
-      gl_ring_free(&renderer->upload_ring, GL_PIXEL_UNPACK_BUFFER);
-      glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-      glDeleteBuffers(1, &renderer->upload_buffer);
-   }
-   renderer->upload_buffer = 0;
+   gl_upload_ring_free(&renderer->uploads);
+   gl_upload_ring_free(&renderer->hd_uploads);
+   renderer->hd_uploads_tried = false;
 
    glDeleteTextures(1, &renderer->fb_texture.id);
    renderer->fb_texture.id     = 0;
@@ -9264,6 +9306,7 @@ static void gl_caps_init(void)
     * here. Logged either way: which path the trap took is otherwise
     * invisible from a screenshot, and hanging dots look like a bug
     * rather than a documented fallback. */
+   gl_caps.reads_early = strstr(gl_caps.renderer, "llvmpipe") != NULL;
 #if defined(RHI_GL_HAVE_COMPUTE)
    if (gl_caps.api == GL_API_GLES)
       gl_caps.has_compute = (gl_caps.version_packed >= 0x0301);
@@ -11556,6 +11599,8 @@ static bool gl_read_vram_to(uint16_t x, uint16_t y,
     * we read it back. */
    if (!gl_draw_buffer_is_empty(renderer->command_buffer))
       gl_renderer_draw(renderer);
+   if (gl_caps.reads_early)
+      glFinish();
    source = gl_native_source(renderer, x, y, w, h, &upscale);
 
    /* Save state we're about to clobber. */
@@ -12204,8 +12249,10 @@ static bool gl_mirror_fb_out_to_fb_texture(gl_renderer *renderer,
 
    mirrored = gl_blit_fb_out(renderer, &renderer->fb_texture, 1, x, y, w, h);
 
-   /* Submit dependency-driven mirrors before following texture fetches. */
-   if (allow_with_software_fb)
+   /* Submit dependency-driven mirrors before following texture fetches: some
+    * Android devices show a white picture without (#986). Not on desktop,
+    * where a driver with GL on its own thread takes its time over it. */
+   if (allow_with_software_fb && gl_caps.api == GL_API_GLES)
       glFlush();
    return mirrored;
 }

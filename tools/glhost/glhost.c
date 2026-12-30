@@ -202,6 +202,10 @@ void glReadPixels(GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, vo
       bpp = 2u, comps = 1u;
    if (!host_reading)
       gl_read_bytes += (unsigned long long)w * (unsigned long long)h * bpp * comps;
+   /* (llvmpipe can return before what is read is drawn; the core has to see
+    * to its own) */
+   if (host_reading)
+      glFinish();
    real(x, y, w, h, f, t, d);
 }
 /* Pixels covered by the core's rect draws: a four-vertex strip drawn

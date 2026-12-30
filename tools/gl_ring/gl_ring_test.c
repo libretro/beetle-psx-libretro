@@ -1,8 +1,9 @@
 /* rhi/rhi_gl_ring.h against a GPU that never finishes anything before it is
  * waited for: no byte may be written that a draw issued earlier and not
  * waited for still reads. Used as rhi_lib_gl.c does: a window of a third of
- * the ring for vertices of which a flush fills some, and just what a flush
- * has for indices.
+ * the ring for vertices of which a flush fills some, just what a flush has
+ * for indices, and for uploads the same without waiting: one that finds no
+ * room does without, and the GPU gets on by itself.
  *
  *   sh tools/glhost/ring_lanes.sh */
 #include <stdio.h>
@@ -28,7 +29,7 @@ typedef struct fake_sync { unsigned long at; } *GLsync;
 #define RING_BYTES (12 * 640)
 static uint8_t       storage[RING_BYTES];
 static unsigned long read_by[RING_BYTES]; /* the last draw to read it */
-static unsigned long issued, done, waits;
+static unsigned long issued, done, waits, refused;
 static long          syncs;
 static bool          is_mapped;
 
@@ -51,7 +52,12 @@ static void glDeleteSync(GLsync s) { free(s); syncs--; }
 static GLenum glClientWaitSync(GLsync s, GLbitfield flags, GLuint64 ns)
 {
    static unsigned slow;
-   (void)ns;
+   if (!ns)
+   {
+      if (s->at > done)
+         refused++;
+      return s->at > done ? GL_TIMEOUT_EXPIRED : GL_CONDITION_SATISFIED;
+   }
    if (!(flags & GL_SYNC_FLUSH_COMMANDS_BIT) || ++slow % 3 == 0)
       return GL_TIMEOUT_EXPIRED;
    if (s->at > done)
@@ -77,7 +83,7 @@ static unsigned rnd(void)
 }
 
 /* window: what is asked for before it is known how much is written; 0: that */
-static int run(const char *name, size_t window, size_t most)
+static int run(const char *name, size_t window, size_t most, bool wait)
 {
    gl_ring       ring;
    size_t        at = 0, i, n, back = 0;
@@ -85,14 +91,21 @@ static int run(const char *name, size_t window, size_t most)
    unsigned long bad = 0;
 
    memset(read_by, 0, sizeof(read_by));
-   issued = done = waits = 0;
+   issued = done = waits = refused = 0;
    if (!gl_ring_make(&ring, fake_storage, 0, RING_BYTES))
       return 1;
    for (turn = 0; turn < 200000; turn++)
    {
       size_t was = at;
       n  = rnd() % (rnd() % 4 ? most / 8 : most + 1);
-      at = gl_ring_window(&ring, at, window ? window : n);
+      if (!wait && rnd() % 8 == 0 && done < issued)
+         done += 1 + rnd() % (issued - done);
+      at = gl_ring_window(&ring, at, window ? window : n, wait);
+      if (at == GL_RING_BUSY)
+      {
+         at = was;
+         continue;
+      }
       if (at < was)
          wraps++;
       if (at + (window ? window : n) > RING_BYTES)
@@ -110,9 +123,9 @@ static int run(const char *name, size_t window, size_t most)
       at += n;
    }
    gl_ring_free(&ring, 0);
-   printf("%s: %u times round, %lu waits, up to %lu draws in flight, %lu bytes written too early, %ld fences left\n",
-         name, wraps, waits, (unsigned long)back, bad, syncs);
-   return bad || syncs || is_mapped || !wraps || !waits;
+   printf("%s: %u times round, %lu waits, %lu refused, up to %lu in flight, %lu bytes written too early, %ld fences left\n",
+         name, wraps, waits, refused, (unsigned long)back, bad, syncs);
+   return bad || syncs || is_mapped || !wraps || (wait ? !waits : waits || !refused);
 }
 
 int main(void)
@@ -126,7 +139,8 @@ int main(void)
    }
    gl_ring_free(&none, 0);
    is_mapped = false;
-   fail |= run("vertices", RING_BYTES / 3, RING_BYTES / 3);
-   fail |= run("indices", 0, RING_BYTES / 16);
+   fail |= run("vertices", RING_BYTES / 3, RING_BYTES / 3, true);
+   fail |= run("indices", 0, RING_BYTES / 16, true);
+   fail |= run("uploads", 0, RING_BYTES, false);
    return fail;
 }
