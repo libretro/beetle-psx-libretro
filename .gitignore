@@ -93,6 +93,8 @@ tools/patch_manager/ff_between_test
 tools/patch_manager/ff_between_test.exe
 tools/patch_manager/ff_bones_test
 tools/patch_manager/ff_bones_test.exe
+tools/patch_manager/bt_way_test
+tools/patch_manager/bt_way_test.exe
 tools/patch_manager/ff_view_test
 tools/patch_manager/ff_view_test.exe
 tools/patch_manager/ff_addr_test

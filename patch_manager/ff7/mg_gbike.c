@@ -46,6 +46,7 @@ typedef unsigned char u8;
 
 extern const volatile u32 mg_regs[];   /* the registers a hook kept (mg.ld) */
 #include "ff_between.h"
+#include "ff_magic.h"
 
 /* this module's addresses on a PAL disc: its code has 5 words
  * more before them */
@@ -101,7 +102,6 @@ void mg_gte_put(const u32 *from);
 #define GB_OBJECT    MG_A(0x800a2adcu)
 #define GB_MODEL_DRAW MG_A(0x800b12b0u)
 
-#define MG_MAGIC     0x4d474232u /* "MGB2" */
 #define MG_GAP       8           /* fields between two waits that are still
                                   * neighbouring ticks */
 #define MG_MODELS    24

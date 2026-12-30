@@ -45,12 +45,15 @@
  * put j/N of the way between them. */
 #include "ff_addr.h"
 #include "ff_between.h"
+#include "ff_magic.h"
 
 typedef unsigned int u32;
 typedef int s32;
 typedef unsigned short u16;
 typedef short s16;
 typedef unsigned char u8;
+
+#include "bt_way.h"
 
 #define FREE         (*(volatile u32 *)0x1f802068)
 #define BT_RESTORE() (FREE = 3)
@@ -117,9 +120,9 @@ typedef unsigned char u8;
 #define BT_LIGHT_W   2u    /* a stage's light: its colour, then how much */
 #define BT_SHAKES_W  2u
 #define BT_RAND_W    4u    /* the game's random numbers: a stage's rain */
-#define BT_CUT_POSE  1400  /* near half a turn */
 #define BT_CUT_TURN  512   /* a part turned further, or moved further: the */
 #define BT_CUT_PASS  2048  /* new place (it went back to its start) */
+#define BT_WAYS      800u
 #define BT_EDITS     6144u
 #define BT_PAIRS     4096u
 #define BT_EMITS     256u
@@ -153,9 +156,6 @@ typedef unsigned char u8;
 #define BT_SLOTS     16u
 #define BT_FIT       8u
 #define BT_PIC_W     368u
-#define BT_MAGIC     0x42544236u   /* "BTB6" */
-#define BT_CUT_TR    1024          /* a place moved further: the new one */
-#define BT_CUT_CAM   4096          /* the camera moved further: a cut */
 #define BT_CUT_ROT   1024          /* a camera element turned further */
 #define BT_CUT_SPIN  2100          /* and one turning on (some 30 degrees) */
 #define BT_TURN      7560          /* a turn's three diagonal elements at
@@ -233,7 +233,11 @@ struct bt_state
    u32 npairs, unpaired_k, unpaired_p, sig_loose, nb_kept;
    u32 pair[BT_PAIRS][2];           /* frame k's packet, frame k-1's */
    u32 map[2][BT_PMAP];             /* chain members of each pool */
-   u32 list[2][BT_PAIRS];
+   union bt_work
+   {
+      u32 list[2][BT_PAIRS];      /* while they are paired */
+      struct bt_way way[BT_WAYS]; /* then the ways of its bones (bt_ways) */
+   } work;
    u32 nout[2], out[2][BT_OUT];      /* packets outside the pools */
    u32 ua[BT_OUT], ub[BT_OUT], ua2[BT_OUT], ub2[BT_OUT];
    u32 nnew, newk[BT_OUT];          /* frame k's new packets */
@@ -275,6 +279,9 @@ struct bt_state
    u32 turned;         /* frame k's view is a fast turn on (bt_turned) */
    u32 fast;           /* or any past BT_CUT_ROT: what is on the picture goes
                         * so many powers of two further */
+   /* bt_ways: each draw's first way, or BT_NONE: no room, found again for
+    * every picture; whether its pose is cut; rot_d's */
+   u32 nways, way_of[BT_DRAWS], way_cut[BT_DRAWS], rot_way;
 };
 
 extern struct bt_state bt;
@@ -291,11 +298,6 @@ static void bt_zero(u32 *p, u32 words)
 {
    while (words--)
       *p++ = 0;
-}
-
-static s32 bt_abs(s32 v)
-{
-   return v < 0 ? -v : v;
 }
 
 static s32 bt_lerp(s32 a, s32 b, u32 f)
@@ -362,76 +364,18 @@ static const u8 bt_kinds[7] = { 0, 1, 1, 2, 2, 3, 3 };
 extern u32 bt_regs2[34];
 extern volatile u32 bt_face_on;   /* bt_fps.S, bt_emit0 */
 
-/* An angle's step the short way round */
-static s32 bt_wrap(s32 d)
+/* frame k-1's draw that frame k's draw i matches: same kind and actor */
+static const struct bt_draw *bt_match(const struct bt_rec *rp,
+      const struct bt_rec *rk, u32 i)
 {
-   return ((d + 2048) & 4095) - 2048;
-}
-
-/* Whether a place is a new one: moved past BT_CUT_TR, and not going on as
- * it went to the frame before (one thrown back, a camera with him) */
-static u32 bt_cut_tr(s32 z, s32 a, s32 b, u32 hz)
-{
-   s32 d = b - a;
-   return bt_abs(d) > BT_CUT_TR
-      && (!hz || bt_abs(d) > BT_CUT_CAM || bt_abs(d - (a - z)) > BT_CUT_TR);
-}
-
-/* A value part f of the way from frame k-1's (a) to frame k's (b), eased
- * (FF_EASE) with frame k-2's (z) where hz: angles the short way round,
- * places not eased from a step past BT_CUT_TR */
-static s32 bt_s16one(s32 z, s32 a, s32 b, u32 f, u32 angles, u32 hz)
-{
-   s32 d1, d2;
-   if (angles)
-   {
-      d2 = bt_wrap(b - a);
-      d1 = hz ? bt_wrap(a - z) : 0;
-      /* from b back, so that at the end it is b's own number: a turn more
-       * or less is rounded otherwise */
-      return b - d2 + FF_EASE(d1, d2, f);
-   }
-   else
-   {
-      d2 = b - a;
-      d1 = hz && (bt_abs(a - z) <= BT_CUT_TR
-            || bt_abs(d2 - (a - z)) <= BT_CUT_TR) ? a - z : 0;
-   }
-   return a + FF_EASE(d1, d2, f);
-}
-
-/* Two s16s of a word so: places that are new (bt_cut_tr) jump to b's */
-static u32 bt_s16pair(u32 z, u32 a, u32 b, u32 f, u32 angles, u32 hz)
-{
-   s32 al = (s16)a, bl = (s16)b, ah = (s32)a >> 16, bh = (s32)b >> 16, l, h;
-   if (!angles && (bt_cut_tr((s16)z, al, bl, hz)
-            || bt_cut_tr((s32)z >> 16, ah, bh, hz)))
-      return b;
-   l = bt_s16one((s16)z, al, bl, f, angles, hz);
-   h = bt_s16one((s32)z >> 16, ah, bh, f, angles, hz);
-   return ((u32)h << 16) | ((u32)l & 0xffffu);
-}
-
-/* A pose's three angles have two ways to be written: RotMatrix turns by y,
- * x and z, so x, y, z is also half a turn less x, y and half a turn, z and
- * half a turn. An animation may go from one to the other between two
- * frames, and put between number by number that is a turn right round.
- * k's angles (words 1 and 2) into o the way that is nearer to near's */
-static void bt_turn(const u32 *k, const u32 *near, u32 *o)
-{
-   s32 x = (s16)k[1], y = (s32)k[1] >> 16, z = (s16)k[2];
-   s32 nx = (s16)near[1], ny = (s32)near[1] >> 16, nz = (s16)near[2];
-   s32 d = bt_abs(bt_wrap(nx - x)) + bt_abs(bt_wrap(ny - y))
-      + bt_abs(bt_wrap(nz - z));
-   if (bt_abs(bt_wrap(nx - 2048 + x)) + bt_abs(bt_wrap(ny - y - 2048))
-         + bt_abs(bt_wrap(nz - z - 2048)) < d)
-   {
-      x = (2048 - x) & 4095;
-      y = (y + 2048) & 4095;
-      z = (z + 2048) & 4095;
-   }
-   o[2] = (k[2] & 0xffff0000u) | ((u32)z & 0xffffu);
-   o[1] = ((u32)y << 16) | ((u32)x & 0xffffu);
+   const struct bt_draw *d = &rk->d[i];
+   u32 j;
+   if (i < rp->ndraws && rp->d[i].kind == d->kind && rp->d[i].arg == d->arg)
+      return &rp->d[i];
+   for (j = 0; j < rp->ndraws; j++)
+      if (rp->d[j].kind == d->kind && rp->d[j].arg == d->arg)
+         return &rp->d[j];
+   return 0;
 }
 
 /* The rotation at a frame's draw p that is number i of another's and of the
@@ -453,26 +397,29 @@ static const u32 *bt_rot_of(const struct bt_rec *r, const struct bt_draw *p,
 /* Whether an actor changes its pose for another written another way: two or
  * more of its rotations near half a turn at once (one that turns the figure
  * and one that turns it back). Which way each goes is not known then, and
- * the wrong way for one turns the figure right round */
-static u32 bt_pose_cut(const struct bt_rec *rp, const struct bt_draw *p,
-      const struct bt_rec *rk, const struct bt_draw *d)
+ * the wrong way for one turns the figure right round. And the ways of its
+ * bones, for every picture of the frame */
+static u32 bt_ways(const struct bt_rec *rpp, const struct bt_rec *rp,
+      const struct bt_rec *rk, u32 k)
 {
+   const struct bt_draw *d = &rk->d[k], *p = bt_match(rp, rk, k),
+         *q = rpp ? bt_match(rpp, rk, k) : 0;
+   const u32 keep = bt.nways + d->nrot <= BT_WAYS;
    u32 i, n = 0;
-   if (!p)
-      return 0;
+   struct bt_way *w = &bt.work.way[bt.nways], one;
+   bt.way_of[k] = keep ? bt.nways : BT_NONE;
+   if (keep)
+      bt.nways += d->nrot;
    for (i = 0; i < d->nrot; i++)
    {
       const u32 *b = &rk->snap[d->snap + 5 * i];
-      const u32 *a = bt_rot_of(rp, p, i, b[0]);
-      u32 at[3];
-      if (!a)
-         continue;
-      bt_turn(a, b, at);
-      if (bt_abs(bt_wrap((s16)b[1] - (s16)at[1])) > BT_CUT_POSE
-            || bt_abs(bt_wrap(((s32)b[1] >> 16) - ((s32)at[1] >> 16)))
-               > BT_CUT_POSE
-            || bt_abs(bt_wrap((s16)b[2] - (s16)at[2])) > BT_CUT_POSE)
-         n++;
+      const u32 *a = p ? bt_rot_of(rp, p, i, b[0]) : 0;
+      if (a)
+         n += bt_way_make(keep ? &w[i] : &one,
+               q ? bt_rot_of(rpp, q, i, b[0]) : 0, a, b);
+      else if (keep)
+         w[i].move = 0;    /* nothing before it: as the frame's own draw had
+                            * it (the marker is turned on by every draw) */
    }
    return n > 1;
 }
@@ -493,6 +440,8 @@ static void bt_rot(void)
       const struct bt_draw *d = (const struct bt_draw *)bt.rot_d;
       u32 i = bt.rot_i++;
       const u32 *a, *b;
+      const struct bt_way *w;
+      struct bt_way one;
       if (!d || i >= d->nrot)
       {
          return;
@@ -500,39 +449,19 @@ static void bt_rot(void)
       b = &rk->snap[d->snap + 5 * i];
       if (b[0] != bt_regs2[5])
          return;
-      a = p ? bt_rot_of(rp, p, i, b[0]) : 0;
-      if (!a)
-      {
-         /* nothing before it: as the frame's own draw had it (the marker
-          * is turned on by every draw) */
-         for (i = 0; i < 4; i++)
-            o[i] = b[i + 1];
-         return;
-      }
+      w = &bt.work.way[bt.rot_way + i];
+      if (bt.rot_way == BT_NONE)
       {
          const struct bt_rec  *rz = (const struct bt_rec *)bt.rot_rpp;
          const struct bt_draw *q  = (const struct bt_draw *)bt.rot_pp;
-         const u32 *z = rz && q ? bt_rot_of(rz, q, i, b[0]) : 0;
-         const u32 hz = z != 0;
-         u32 at[3], zt[3];
-         if (!hz)
-            z = a;
-         bt_turn(a, b, at);
-         bt_turn(z, at, zt);
-         if (bt.rot_cut)
-         {
-            o[0] = b[1];
-            o[1] = b[2];
-         }
-         else
-         {
-            o[0] = bt_s16pair(zt[1], at[1], b[1], bt.rot_f, 1, hz);
-            o[1] = (b[2] & 0xffff0000u)
-               | (bt_s16pair(zt[2], at[2], b[2], bt.rot_f, 1, hz) & 0xffffu);
-         }
-         o[2] = bt_s16pair(z[3], a[3], b[3], bt.rot_f, 0, hz);
-         o[3] = (b[4] & 0xffff0000u) | (bt_s16pair(z[4], a[4], b[4], bt.rot_f, 0, hz) & 0xffffu);
+         w = &one;
+         a = p ? bt_rot_of(rp, p, i, b[0]) : 0;
+         one.move = 0;
+         if (a)
+            bt_way_make(&one, rz && q ? bt_rot_of(rz, q, i, b[0]) : 0, a, b);
       }
+      bt_way_put(o, w, b, bt.rot_f,
+            bt.rot_cut ? w->move & ~BT_WAY_TURNS : w->move);
       return;
    }
    if (bt.pending && (bt.pending_kind == 1 || bt.pending_kind == 2))
@@ -1495,21 +1424,6 @@ static void bt_camera(const u32 *z, const u32 *a, const u32 *b, u32 f)
       B_CAM[i] = (u32)((s32)a[i] + FF_EASE(hz ? (s32)a[i] - (s32)z[i] : 0,
                (s32)b[i] - (s32)a[i], f));
 }
-
-/* frame k-1's draw that frame k's draw i matches: same kind and actor */
-static const struct bt_draw *bt_match(const struct bt_rec *rp,
-      const struct bt_rec *rk, u32 i)
-{
-   const struct bt_draw *d = &rk->d[i];
-   u32 j;
-   if (i < rp->ndraws && rp->d[i].kind == d->kind && rp->d[i].arg == d->arg)
-      return &rp->d[i];
-   for (j = 0; j < rp->ndraws; j++)
-      if (rp->d[j].kind == d->kind && rp->d[j].arg == d->arg)
-         return &rp->d[j];
-   return 0;
-}
-
 
 /* ---- the frame's other packets (effects, numbers, cursors): each of
  * frame k's paired with frame k-1's made at the same place in the order
@@ -2554,7 +2468,8 @@ static u32 bt_between(const struct bt_rec *rpp, const struct bt_rec *rp,
       bt.rot_d = d->kind == 1 || d->kind == 2 ? (u32)d : 0;
       bt.rot_i = 0;
       bt.rot_f = f;
-      bt.rot_cut = bt.rot_d ? bt_pose_cut(rp, p, rk, d) : 0;
+      bt.rot_way = bt.way_of[i];
+      bt.rot_cut = bt.way_cut[i];
       bt.nl[i] = B_POOLP & 0xffffffu;
       bt.gsp = d->sp;
       {
@@ -2995,10 +2910,10 @@ static void bt_build_frame(void)
       bt_ranges_add(rk, &bt.krm_n, bt.krm_lo, bt.krm_hi);
       bt_mark(b + B_HEAD, w->pool_lo, w->pool_end, bt.map[1], bt.krm_n,
             bt.krm_lo, bt.krm_hi, bt.out[1], &bt.nout[1]);
-      nb = bt_order(bt.map[1], w->pool_lo, bt.list[1]);
+      nb = bt_order(bt.map[1], w->pool_lo, bt.work.list[1]);
       w->nol = nb < BT_OL ? nb : BT_OL;
       for (i = 0; i < w->nol; i++)
-         w->ol[i] = bt.list[1][i];
+         w->ol[i] = bt.work.list[1][i];
       w->noo = bt.nout[1] < BT_OO ? bt.nout[1] : BT_OO;
       for (i = 0; i < w->noo; i++)
          w->oo[i] = bt.out[1][i];
@@ -3013,20 +2928,25 @@ static void bt_build_frame(void)
       u32 na, nb = bt.nb_kept, i;
       na = rp->nol;
       for (i = 0; i < na; i++)
-         bt.list[0][i] = rp->ol[i];
+         bt.work.list[0][i] = rp->ol[i];
       bt.nout[0] = rp->noo;
       for (i = 0; i < rp->noo; i++)
          bt.out[0][i] = rp->oo[i];
       bt.npairs = 0;
       if (rk->nemit && rp->nemit)
-         bt_pair_calls(rp, rk, &na, bt.list[0], &nb, bt.list[1]);
-      bt_pair_near(na, bt.list[0], nb, bt.list[1]);
+         bt_pair_calls(rp, rk, &na, bt.work.list[0], &nb, bt.work.list[1]);
+      bt_pair_near(na, bt.work.list[0], nb, bt.work.list[1]);
       /* and those outside the pools (effects' own buffers) */
       bt_pair_near(bt.nout[0], bt.out[0], bt.nout[1], bt.out[1]);
       /* (where the view turns fast the nearest is another's place) */
       if (!bt.fast)
          bt_pair_faces(rp);
    }
+   bt.nways = 0;
+   for (j = 0; j < rk->ndraws; j++)
+      bt.way_cut[j] = !bt.skip[j] && rk->d[j].hi != rk->d[j].lo
+            && (rk->d[j].kind == 1 || rk->d[j].kind == 2)
+         ? bt_ways(rpp, rp, rk, j) : 0;
    bt_clear(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
    for (j = first; j < ni; j++)
    {

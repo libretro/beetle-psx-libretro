@@ -32,6 +32,7 @@ typedef unsigned char u8;
 
 #include "mg_addr.h"
 #include "ff_between.h"
+#include "ff_magic.h"
 
 /* SUBMAR.BIN's code (SC) and data (SD) on each release, from the
  * American disc's address: on a PAL disc five words more before
@@ -109,7 +110,6 @@ void mg_gte_h_put(u32 h);
 #define SM_BASE_X(i) (*(volatile u16 *)(SD(0x800ad3c0u) + (u32)(i) * 2u))
 #define SM_BASE_Y(i) (*(volatile u16 *)(SD(0x800ad3c4u) + (u32)(i) * 2u))
 
-#define SM_MAGIC     0x4d475332u /* "MGS2" */
 #define SM_GAP       8
 #define SM_STEP_MAX  1024
 

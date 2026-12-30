@@ -112,6 +112,11 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/ff_bones_test tools/patch_manager/ff_bones_test.c -lm
 ${RUN:-} tools/patch_manager/ff_bones_test
 
+# and a battle model's bone's way, kept once a frame
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
+   -o tools/patch_manager/bt_way_test tools/patch_manager/bt_way_test.c
+${RUN:-} tools/patch_manager/bt_way_test
+
 # and a scene's view along a line, to parts of a pixel
 $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/ff_view_test tools/patch_manager/ff_view_test.c -lm

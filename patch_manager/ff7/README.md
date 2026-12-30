@@ -284,9 +284,10 @@ holds a patch in patch memory to that. The core's side is in 9.1.
   Anything at 0x80A00000 or above is not patch memory. Lightrec has the
   length for itself (LIGHTREC_PATCH_MEM_SIZE); cpu.c does not compile
   where the two are not the same.
-- The battle's state grows with its test builds: the default is below
-  0x808eb87c; with the probe and motion test builds it reaches 0x808f0a84.
-  A typedef check holds the state below 0x808f9000 (verified).
+- The battle's state (`struct bt_state`) ends about 0x400 bytes below
+  0x808f9000, where a typedef check holds it: the ways of the bones
+  (`bt_ways`, 6) are in the memory of the pairing's lists, which are done
+  with before the first picture.
 - A savestate keeps patch memory as the optional sections PMEM (extent, 4
   KiB rounded, from the top) and PMEMD; a state of the minigames' blocks
   carries 0xc9000..0xe4000 bytes (their blocks being high). The state sizes
@@ -498,7 +499,9 @@ Hz). The game sees 59.826 vertical blanks a second whatever the setting.
 | wm_gfx.S, wm_gfx.c, wm_gfx.ld, wm_gfx_code.h | the world map's Graphics Enhancements (code 0x80900000, 7.3); the drawing is the core's, patch_manager/patch_manager_terrain.c |
 | ff_view.h | a scene's view along a line, to parts of a pixel (tools/patch_manager/ff_view_test.c) |
 | ff_between.h | what every builder of pictures between shares: the present a flip is seen from, the presents after it, the words taken whole (tools/patch_manager/ff_between_test.c) |
+| ff_magic.h | the word each builder's state is known by: a new one with every change to that state |
 | ff_bones.h | a model's bones between two ticks': how each goes, found once a tick, and a picture's made from it (tools/patch_manager/ff_bones_test.c) |
+| bt_way.h | a battle model's bone from frame to frame: its way, found once a frame, and where it is in a picture (tools/patch_manager/bt_way_test.c) |
 | ff_blank.c | what the vertical blank's callback draws by itself: the way out of a scene and off the world map between its fields (5.6), the swirl into a fight between its steps (4.3), the menus between their fields (5.7); linked with the field's |
 | ff_windows.h | the message windows between the ticks, for the field's builder and the world map's (5.3) |
 | build.sh | builds the field and the battle: ff_fps.S + ff_build.c to ff_fps_code.h (gen.py), bt_fps.S + bt_build.c to bt_fps_code.h (gen_bt.py) |
@@ -1808,8 +1811,12 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
 - Two or more rotations of an actor near half a turn at once are a pose
   written anew (one turns the figure, another turns it back) in a way
   `bt_turn` has none for. Which way each goes is not known, so the angles are
-  frame k's from the first picture between (`bt_pose_cut`); its place is
+  frame k's from the first picture between (`bt_ways`); its place is
   still put between.
+- Each bone's way (its matches in frames k-1 and k-2, the cuts, the curve's
+  terms) is found once a frame, before the first picture between
+  (`bt_ways`, 800 bones; past those it is found again for each picture):
+  up to seven pictures only take their place on it (`bt_way_put`).
 - A place moved more than 1024 in a frame is a new one (BT_CUT_TR), but not
   where it goes on as it went to the frame before, to within as much
   (`bt_cut_tr`). One who leaps back after a blow at all of the enemies

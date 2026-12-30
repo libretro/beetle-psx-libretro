@@ -35,6 +35,7 @@ typedef unsigned char u8;
 
 extern const volatile u32 mg_regs[];   /* the registers a hook kept (mg.ld) */
 #include "ff_between.h"
+#include "ff_magic.h"
 
 #ifndef FF_FPS_STATE
 #error "FF_FPS_STATE: the field part's state, whose first word is the setting"
@@ -103,7 +104,6 @@ u32 mg_scratch_call4(u32 fn, u32 a0, u32 a1, u32 a2);
 #define SB_OT_AT(i)   (SBD(0x800f7750u, 0x800f77f0u, 0x800fa31cu) + (i) * 0x4000u)
 #define SB_PRIMS_AT(i) (SBD(0x800dd750u, 0x800dd7f0u, 0x800e031cu) + (i) * 0xd000u)
 
-#define SB_MAGIC     0x4d474e32u /* "MGN2" */
 #define SB_GAP       8
 #define SB_ENTRIES   64
 #define SB_WORDS     11

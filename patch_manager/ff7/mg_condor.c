@@ -33,6 +33,7 @@ typedef unsigned char u8;
 
 extern const volatile u32 mg_regs[];   /* the registers a hook kept (mg.ld) */
 #include "ff_between.h"
+#include "ff_magic.h"
 
 #ifndef FF_FPS_STATE
 #error "FF_FPS_STATE: the field part's state, whose first word is the setting"
@@ -77,7 +78,6 @@ u32 mg_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define CD_MODE      (*(volatile u32 *)CD(0x8012c3ecu))
 #define CD_DRAW      CD(0x800b9668u)
 
-#define CD_MAGIC     0x4d474632u /* "MGF2" */
 #define CD_GAP       8
 #define CD_STEP_MAX  1024
 

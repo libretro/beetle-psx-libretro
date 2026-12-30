@@ -37,6 +37,7 @@ typedef unsigned char u8;
 
 extern const volatile u32 mg_regs[];   /* the registers a hook kept (mg.ld) */
 #include "ff_between.h"
+#include "ff_magic.h"
 
 /* JET.BIN on a PAL disc: six words more at 0x800A7D1C, the code and
  * the data after them 24 bytes further on */
@@ -114,7 +115,6 @@ u32 mg_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define JT_CUT_M     2048
 #define JT_CUT_XY    64
 #define JT_GAP       8
-#define JT_MAGIC     0x4d474a32u  /* "MGJ2" */
 
 struct jt_draw
 {

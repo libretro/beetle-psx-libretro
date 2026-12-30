@@ -69,6 +69,7 @@
 #include <libretro.h>
 
 #include "../../patch_manager/patch_manager.h"
+#include "../../patch_manager/ff7/ff_magic.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -8081,13 +8082,13 @@ static int ff7_redraw_mode(const char *core_path, const char *cue,
       const char *release)
 {
    static const struct ff7_redraw_at games[] = {
-      {"motorcycle", 6,  0, 0x4D474232u, 26, FF7_UP},
-      {"chocobo",    7,  1, 0x4D474332u, 23, FF7_UP},
-      {"snowboard",  8,  2, 0x4D474E32u, 26, FF7_UP},
-      {"submarine",  10, 4, 0x4D475332u, 24, FF7_UP},
-      {"coaster",    11, 5, 0x4D474A32u, 26, FF7_UP},
-      {"world map",  3,  6, 0x4D574D35u, 26, 5},
-      {"field",      1,  7, 0x46464234u, 5,  FF7_UP}
+      {"motorcycle", 6,  0, MG_MAGIC, 26, FF7_UP},
+      {"chocobo",    7,  1, CH_MAGIC, 23, FF7_UP},
+      {"snowboard",  8,  2, SB_MAGIC, 26, FF7_UP},
+      {"submarine",  10, 4, SM_MAGIC, 24, FF7_UP},
+      {"coaster",    11, 5, JT_MAGIC, 26, FF7_UP},
+      {"world map",  3,  6, WM_MAGIC, 26, 5},
+      {"field",      1,  7, FB_MAGIC, 5,  FF7_UP}
    };
    core_handle_t h = CORE_OPEN(core_path);
    struct core c;
@@ -8281,7 +8282,7 @@ static void ff7_fights(struct core *c, uint8_t *ram, const uint8_t *field,
       pic_glare_most = pic_glare_seen = 0;
       ff7_run(c, 700);
       pic_glare_on   = 0;
-      if (!ff7_put_fraction(at, size, 0x42544236u, 5)
+      if (!ff7_put_fraction(at, size, BT_MAGIC, 5)
             || !c->unserialize(at, size))
       {
          check(0, "the builder's state is in the savestate");
@@ -8313,7 +8314,7 @@ static void ff7_first_turn(struct core *c, size_t size)
    opt_updated = true;
    ff7_run(c, 100);
    if (st && c->serialize(st, size)
-         && ff7_put_fraction(st, size, 0x42544236u, 5)
+         && ff7_put_fraction(st, size, BT_MAGIC, 5)
          && c->unserialize(st, size))
    {
       ff7_run(c, 16);
@@ -8394,7 +8395,7 @@ static void ff7_fights_own(struct core *c, uint8_t *ram,
       pic_edge_most = pic_way_most = 0;
       ff7_run(c, 2200);
       pic_edge_on   = 0;
-      if (!ff7_put_fraction(at, size, 0x42544236u, 5)
+      if (!ff7_put_fraction(at, size, BT_MAGIC, 5)
             || !c->unserialize(at, size))
       {
          check(0, "the builder's state is in the savestate");
@@ -9079,7 +9080,7 @@ static int ff7_scenes_mode(const char *core_path, const char *cue,
             break;
          if (k)
          {
-            if (!ff7_put_fraction(at, size, 0x46464234u, 5)
+            if (!ff7_put_fraction(at, size, FB_MAGIC, 5)
                   || !c.unserialize(at, size))
                break;
          }
@@ -9087,7 +9088,7 @@ static int ff7_scenes_mode(const char *core_path, const char *cue,
          {
             /* and as it was */
             for (b = 0; b + 24 <= size; b++)
-               if (rd32le(at + b) == 0x46464234u)
+               if (rd32le(at + b) == FB_MAGIC)
                {
                   memset(at + b + 20, 0, 4);
                   break;
@@ -9424,7 +9425,7 @@ static int ff7_world_mode(const char *core_path, const char *cue,
    {
       if (!ff7_world_enter(&c, ram, field, size, ways[g].map)
             || !c.serialize(at, size)
-            || !ff7_put_fraction(at, size, 0x4D574D35u, 26)
+            || !ff7_put_fraction(at, size, WM_MAGIC, 26)
             || !c.unserialize(at, size))
       {
          check(0, "the field's request leads to the world map");
@@ -9634,7 +9635,7 @@ static int ff7_cast_mode(const char *core_path, const char *cue,
             "there are pictures between where the count of frames begins"
             " again");
    }
-   if (at && ff7_put_fraction(at, size, 0x42544236u, 5)
+   if (at && ff7_put_fraction(at, size, BT_MAGIC, 5)
          && c.unserialize(at, size))
    {
       ff7_run(&c, 16);
@@ -9695,8 +9696,7 @@ static void ff7_faces_hidden(const uint8_t *state, size_t size,
    unsigned g, k;
    *with = *without = 0;
    for (i = mark; i + 24 <= size; i++)
-      if (state[i] == 0x36 && state[i + 1] == 0x42 && state[i + 2] == 0x54
-            && state[i + 3] == 0x42)
+      if (rd32le(state + i) == BT_MAGIC)
          break;
    if (i + 24 > size)
       return;
@@ -9762,7 +9762,7 @@ static void ff7_done_own(struct core *c, uint8_t *ram, const uint8_t *at,
    if (!st)
       return;
    memcpy(st, at, size);
-   if (!ff7_put_fraction(st, size, 0x42544236u, 5)
+   if (!ff7_put_fraction(st, size, BT_MAGIC, 5)
          || !c->unserialize(st, size))
    {
       check(0, "the builder's state is in the savestate");

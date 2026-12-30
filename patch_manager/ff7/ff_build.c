@@ -41,6 +41,7 @@
 #include <stddef.h>
 #include "ff_addr.h"
 #include "ff_between.h"
+#include "ff_magic.h"
 
 typedef unsigned int u32;
 typedef int s32;
@@ -129,7 +130,6 @@ static u32 fb_game(u32 fn, u32 a0, u32 a1, u32 a2, u32 a3);
 #define FB_ACTORS     32
 #define FB_MODELS     16
 #define FB_POOL       (0x2a00 / 4) /* words of bone matrices a set */
-#define FB_MAGIC      0x46464235u  /* "FFB5" */
 #define FB_GAP        8            /* fields between two logic ends that
                                     * are still neighbouring ticks */
 

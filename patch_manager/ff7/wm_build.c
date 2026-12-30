@@ -27,6 +27,7 @@
 
 #include "ff_addr.h"
 #include "ff_between.h"
+#include "ff_magic.h"
 
 typedef unsigned int u32;
 typedef int s32;
@@ -149,7 +150,6 @@ u32 wm_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define W_CUT_ANGLE  0x200
 #define W_CUT_BONE   2048
 
-#define WM_MAGIC     0x4d574d35u /* "MWM5" */
 #define WM_GAP       8           /* fields between two waits that are still
                                   * neighbouring ticks */
 #define WM_MODELS    24
