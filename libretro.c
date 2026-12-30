@@ -217,7 +217,7 @@ uint8_t spu_samples = 1;
 /* CPU overclock factor (or 0 if disabled) */
 int32_t psx_overclock_factor = 0;
 /* What the devices' last spans left over: see overclock_cpu_span_to_device */
-int32_t psx_overclock_rem[OVERCLOCK_REMS];
+MDFN_ALIGN(MDFN_CACHE_LINE) int32_t psx_overclock_rem[OVERCLOCK_REM_ROOM];
 /* GPU rasterizer overclock shift */
 unsigned psx_gpu_overclock_shift = 0;
 

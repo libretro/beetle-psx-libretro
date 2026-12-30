@@ -107,8 +107,15 @@ static MDFN_ALIGN(64) PS_GPU GPU_L[GPU_LANES_MAX];
 #define GPU_R GPU_L[0]
 
 static uint32_t           *gpu_ring;
-static retro_atomic_size_t gpu_ring_write;   /* published by the producer */
-static retro_atomic_size_t gpu_ring_read;    /* published by the consumer */
+/* The ring's positions, each in a cache line of its own: the side that does
+ * not write one reads it seldom, and nothing else of its goes with it */
+typedef struct
+{
+   retro_atomic_size_t at;
+   uint8_t             room[MDFN_CACHE_LINE - sizeof(retro_atomic_size_t)];
+} gpu_ring_pos_t;
+static MDFN_ALIGN(MDFN_CACHE_LINE) gpu_ring_pos_t gpu_ring_write; /* published by the producer */
+static MDFN_ALIGN(MDFN_CACHE_LINE) gpu_ring_pos_t gpu_ring_read;  /* published by the consumer */
 static retro_eventcount_t  gpu_ec_work;      /* the consumer sleeps here  */
 static retro_eventcount_t  gpu_ec_idle;      /* the producer sleeps here  */
 static retro_atomic_int_t  gpu_thread_quit;
@@ -129,8 +136,13 @@ static retro_atomic_int_t  gpu_batch_gen;
 static retro_atomic_int_t  gpu_batch_left;
 static retro_eventcount_t  gpu_ec_batch;     /* workers sleep here        */
 static retro_eventcount_t  gpu_ec_done;      /* lane 0 sleeps here        */
-/* GPU thread only: lane 0 draws alone until the cache is invalidated */
-static bool                gpu_serial;
+/* GPU thread only: lane 0 draws alone until the cache is invalidated. Apart
+ * from the producer's, which it writes with every command */
+static MDFN_ALIGN(MDFN_CACHE_LINE) struct
+{
+   bool    on;
+   uint8_t room[MDFN_CACHE_LINE - sizeof(bool)];
+} gpu_serial;
 
 /* Producer only. */
 static size_t   gpu_w_pos;        /* next word to write          */
@@ -425,7 +437,7 @@ static void gpu_worker_main(void *arg)
 /* Lane 0 runs [r, e) with the workers and waits for them. */
 static void gpu_lanes_batch(size_t r, size_t e, bool alone)
 {
-   alone = alone || gpu_serial;
+   alone = alone || gpu_serial.on;
    gpu_batch_start = r;
    gpu_batch_end   = e;
    gpu_batch_whole = alone;
@@ -517,10 +529,10 @@ static void gpu_lanes_run(size_t r, size_t w)
       uint32_t  f   = gpu_rec_flags(rec);
       size_t    e   = r + 1 + (rec[0] >> 8);
 
-      if ((f & GPU_CMD_SERIAL) && !gpu_serial)
+      if ((f & GPU_CMD_SERIAL) && !gpu_serial.on)
       {
          gpu_lanes_merge();
-         gpu_serial = true;
+         gpu_serial.on = true;
       }
       if (!(f & (GPU_CMD_WHOLE | GPU_CMD_BANDED)))
          while (e != w)
@@ -548,12 +560,12 @@ static void gpu_lanes_run(size_t r, size_t w)
                   sizeof(GPU_R.CLUT_Cache));
             GPU_L[k].CLUT_Cache_VB = GPU_R.CLUT_Cache_VB;
          }
-         gpu_serial = false;
+         gpu_serial.on = false;
       }
       r = e;
       if (r - retired >= GPU_RING_RETIRE)
       {
-         retro_atomic_store_release_size(&gpu_ring_read, r);
+         retro_atomic_store_release_size(&gpu_ring_read.at, r);
          retro_eventcount_notify(&gpu_ec_idle);
          retired = r;
       }
@@ -562,25 +574,25 @@ static void gpu_lanes_run(size_t r, size_t w)
 
 static void gpu_thread_main(void *unused)
 {
-   size_t r = retro_atomic_load_acquire_size(&gpu_ring_read);
+   size_t r = retro_atomic_load_acquire_size(&gpu_ring_read.at);
    (void)unused;
 
    sthread_setname("beetle-gpu");
 
    for (;;)
    {
-      size_t w = retro_atomic_load_acquire_size(&gpu_ring_write);
+      size_t w = retro_atomic_load_acquire_size(&gpu_ring_write.at);
       size_t retired;
 
       if (r == w)
       {
          int key = retro_eventcount_prepare_wait(&gpu_ec_work);
-         if (     retro_atomic_load_acquire_size(&gpu_ring_write) != r
+         if (     retro_atomic_load_acquire_size(&gpu_ring_write.at) != r
                || retro_atomic_load_acquire_int(&gpu_thread_quit))
          {
             retro_eventcount_cancel_wait(&gpu_ec_work);
             if (     retro_atomic_load_acquire_int(&gpu_thread_quit)
-                  && retro_atomic_load_acquire_size(&gpu_ring_write) == r)
+                  && retro_atomic_load_acquire_size(&gpu_ring_write.at) == r)
                return;
             continue;
          }
@@ -600,14 +612,14 @@ static void gpu_thread_main(void *unused)
             r += 1 + (rec[0] >> 8);
             if (r - retired >= GPU_RING_RETIRE)
             {
-               retro_atomic_store_release_size(&gpu_ring_read, r);
+               retro_atomic_store_release_size(&gpu_ring_read.at, r);
                retro_eventcount_notify(&gpu_ec_idle);
                retired = r;
             }
          }
       }
       r = w;
-      retro_atomic_store_release_size(&gpu_ring_read, r);
+      retro_atomic_store_release_size(&gpu_ring_read.at, r);
       retro_eventcount_notify(&gpu_ec_idle);
    }
 }
@@ -622,7 +634,7 @@ static INLINE void gpu_ring_publish_wake(bool wake)
 {
    if (gpu_w_pub != gpu_w_pos)
    {
-      retro_atomic_store_release_size(&gpu_ring_write, gpu_w_pos);
+      retro_atomic_store_release_size(&gpu_ring_write.at, gpu_w_pos);
       gpu_w_pub = gpu_w_pos;
    }
    if (gpu_w_woke != gpu_w_pos && (wake || gpu_w_pos - gpu_w_woke >= GPU_RING_WAKE))
@@ -645,12 +657,12 @@ static void gpu_ring_wait(size_t need)
    for (;;)
    {
       int key;
-      gpu_r_seen = retro_atomic_load_acquire_size(&gpu_ring_read);
+      gpu_r_seen = retro_atomic_load_acquire_size(&gpu_ring_read.at);
       if (need ? (gpu_w_pos + need - gpu_r_seen <= GPU_RING_WORDS)
                : (gpu_r_seen == gpu_w_pos))
          return;
       key = retro_eventcount_prepare_wait(&gpu_ec_idle);
-      gpu_r_seen = retro_atomic_load_acquire_size(&gpu_ring_read);
+      gpu_r_seen = retro_atomic_load_acquire_size(&gpu_ring_read.at);
       if (need ? (gpu_w_pos + need - gpu_r_seen <= GPU_RING_WORDS)
                : (gpu_r_seen == gpu_w_pos))
       {
@@ -1100,7 +1112,7 @@ static void gpu_back_push(void)
    /* The cache the lanes start from may hold lines VRAM no longer
     * matches: lane 0 draws alone until it is next invalidated, as after
     * a draw under it */
-   gpu_serial          = gpu_lanes > 1;
+   gpu_serial.on       = gpu_lanes > 1;
    /* The emulation thread works out the lanes' boundaries when they draw
     * bands (GPU_FP) */
    GPU.tc_track        = gpu_lanes > 1;
@@ -1111,7 +1123,7 @@ static void gpu_back_push(void)
    if ((GPU.InCmd & INCMD_FBWRITE) && gpu_lanes > 1)
       gpu_tiles_mark(gpu_tiles, GPU.FBRW_X | (GPU.FBRW_Y << 16),
             GPU.FBRW_W | (GPU.FBRW_H << 16));
-   gpu_f_serial        = gpu_serial;
+   gpu_f_serial        = gpu_serial.on;
    gpu_f_nonempty      = true;
    gpu_disp_sent[0]    = GPU.DisplayMode;
    gpu_disp_sent[1]    = GPU.DisplayFB_YStart;
@@ -1131,7 +1143,7 @@ static void gpu_thread_settle(void)
    gpu_thread_drain();
    if (gpu_back_stale)
       return;
-   if (gpu_lanes > 1 && !gpu_serial)
+   if (gpu_lanes > 1 && !gpu_serial.on)
       gpu_lanes_merge();
    memcpy(GPU.TexCache, GPU_R.TexCache, sizeof(GPU.TexCache));
    memcpy(GPU.CLUT_Cache, GPU_R.CLUT_Cache, sizeof(GPU.CLUT_Cache));
@@ -1163,8 +1175,8 @@ static void gpu_thread_start(unsigned lanes)
    gpu_ring = (uint32_t*)malloc(GPU_RING_WORDS * sizeof(uint32_t));
    if (!gpu_ring)
       return;
-   retro_atomic_size_init(&gpu_ring_write, 0);
-   retro_atomic_size_init(&gpu_ring_read, 0);
+   retro_atomic_size_init(&gpu_ring_write.at, 0);
+   retro_atomic_size_init(&gpu_ring_read.at, 0);
    retro_atomic_int_init(&gpu_thread_quit, 0);
    retro_atomic_int_init(&gpu_ring_drop, 0);
    retro_atomic_int_init(&gpu_batch_gen, 0);

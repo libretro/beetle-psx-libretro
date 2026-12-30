@@ -169,4 +169,10 @@
 #define MDFN_ALIGN(n)        __attribute__ ((aligned (n)))
 #endif
 
+/* What two processors' caches hand to one another at a time, at most (64
+ * bytes for most; 128 for Apple's, and what Intel's fetch in pairs). A word
+ * that one thread writes all the time has one to itself: whatever else is in
+ * it costs any other thread that reads it a wait, and the writer too. */
+#define MDFN_CACHE_LINE      128
+
 #endif

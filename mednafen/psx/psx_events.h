@@ -107,9 +107,12 @@ enum
    OVERCLOCK_REM_CDC,
    OVERCLOCK_REM_DMA,
    OVERCLOCK_REM_FIO,
-   OVERCLOCK_REMS
+   OVERCLOCK_REMS,
+   /* (they change with every look at a device: nothing the GPU's threads
+    * read is in their cache line) */
+   OVERCLOCK_REM_ROOM = 128 / 4
 };
-extern int32_t psx_overclock_rem[OVERCLOCK_REMS];
+extern int32_t psx_overclock_rem[OVERCLOCK_REM_ROOM];
 
 /* n over the factor, and what is left. Less than 2^24 of the CPU's clocks at
  * a time, half a second, is all there ever is but where a program has a

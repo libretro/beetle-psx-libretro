@@ -20,7 +20,7 @@
 #include "../../mednafen/psx/psx_events.h"
 
 int32_t psx_overclock_factor;
-int32_t psx_overclock_rem[OVERCLOCK_REMS];
+int32_t psx_overclock_rem[OVERCLOCK_REM_ROOM];
 
 static const int32_t spans[] = {
    0, 1, 7, 128, 2150, 0xFFFF, 0xFFFFFF, 0x1000000, 0x1000001, 0x10000000,

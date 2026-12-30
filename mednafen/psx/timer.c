@@ -531,7 +531,11 @@ uint16_t MDFN_FASTCALL TIMER_Read(const int32_t timestamp, uint32_t A)
       return(ret >> ((A & 3) * 8));
    }
 
-   RunTimers(timestamp);
+   /* (one that the display counts is as its last line or dot left it,
+    * however far the CPU's clock is: a game that waits for a picture looks
+    * at the lines each turn) */
+   if(which == 2 || !(Timers[which].Mode & 0x100))
+      RunTimers(timestamp);
 
    switch(A & 0xC)
    {

@@ -26,7 +26,7 @@ void PSX_SetEventNT(const int type, const int32_t next_timestamp)
    (void)next_timestamp;
 }
 int32_t psx_overclock_factor;
-int32_t psx_overclock_rem[OVERCLOCK_REMS];
+int32_t psx_overclock_rem[OVERCLOCK_REM_ROOM];
 int MDFNSS_StateAction(void *st, int load, int data_only, SFORMAT *sf,
       const char *name)
 {
