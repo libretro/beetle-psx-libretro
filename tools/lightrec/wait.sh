@@ -31,4 +31,20 @@ for pinned in disabled:1408283271 run_interpreter:212053138 execute:212053138; d
       fail=1
    fi
 done
+
+# On the controllers' port, whose own time a CPU clock scales
+python3 tools/lightrec/gen_wait_exe.py "$WORK/port.exe" port
+for pinned in 100%:3829143029 130%:1893631086 750%:2179413625; do
+   for cpu in run_interpreter execute; do
+      if LRHOST_VARS="beetle_psx_cpu_freq_scale=${pinned%%:*}" \
+         timeout 120 "$WORK/host" "$CORE" "$WORK/port.exe" 600 "$cpu" "" \
+         "sum=${pinned##*:}" > "$WORK/log" 2>&1; then
+         echo "[wait] port, CPU clock ${pinned%%:*}, cpu $cpu: OK"
+      else
+         grep "FAIL" "$WORK/log" >&2 || tail -3 "$WORK/log" >&2
+         echo "[wait] port, CPU clock ${pinned%%:*}, cpu $cpu: FAIL" >&2
+         fail=1
+      fi
+   done
+done
 exit $fail

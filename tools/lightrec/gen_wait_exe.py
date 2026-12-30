@@ -9,12 +9,19 @@ processor's cycles goes into a sum: a turn more or less changes it. Among
 them are loops that must not be passed: one that counts its turns, one that
 waits on a timer's counter, one that follows a pointer.
 
+With "port" the waits are on the controllers' port instead, as the kernel's
+are: for a byte to have come, one to be gone, a device's answer, at a baud
+rate at random and with words and halves read.
+
+usage: gen_wait_exe.py <exe> [port]
+
 Result words follow lightrec_host's convention."""
 import struct
 import sys
 
 BASE = 0x80010000
-PASSES = 400
+PORT = sys.argv[2:] == ["port"]
+PASSES = 150 if PORT else 400
 FLAG = 0x800e0000                       # written by the handler
 code = []
 labels = {}
@@ -86,6 +93,51 @@ for n in range(17):                     # rectangles for the DMA
     code.extend((i(43, 10, 11, 12 * n), i(43, 10, 0, 12 * n + 4),
                  i(43, 10, 12, 12 * n + 8)))
 labels["loop"] = len(code)
+
+if PORT:
+    # the mode, select a device, a baud rate at random
+    code.extend((i(9, 0, 9, 0x000d), i(41, 20, 9, 0x48)))
+    next_random()
+    code.extend((i(12, 9, 9, 0x7f), i(9, 9, 9, 0x21), i(41, 20, 9, 0x4e),
+                 i(9, 0, 9, 0x1003), i(41, 20, 9, 0x4a)))
+    for n, byte in enumerate((0x01, 0x42, 0x00, 0x00, 0x00)):
+        load = (37, 35, 37, 33, 37)[n]  # LHU, LW, LH
+        arm()
+        # (a byte is taken in once the one before has been read)
+        code.extend((i(36, 20, 9, 0x40), i(9, 0, 9, byte), i(40, 20, 9, 0x40)))
+        if n & 1:                       # the byte on its way, first
+            wait = label()
+            code.extend((i(load, 20, 9, 0x44), 0, i(12, 9, 9, 1)))
+            branch(4, 9, 0, wait)
+            clock()
+        if n == 2:                      # the address made each time
+            wait = label()
+            code.extend((i(15, 0, 10, 0x1f80), i(37, 10, 10, 0x1044), 0,
+                         i(12, 10, 10, 2)))
+            branch(4, 10, 0, wait)
+        else:
+            wait = label()
+            code.extend((i(load, 20, 9, 0x44), 0, i(12, 9, 9, 2)))
+            branch(4, 9, 0, wait)
+        clock()
+        code.extend((i(36, 20, 9, 0x40), 0))
+        add(9)
+        # its answer, or the timer's interrupt where there is none
+        arm()
+        wait = label()
+        code.extend((i(37, 20, 9, 0x44), i(35, 20, 10, 0x70), i(12, 9, 9, 0x80),
+                     i(12, 10, 10, 0x40), r(37, 9, 10, 9)))
+        branch(4, 9, 0, wait)
+        clock()
+        code.extend((i(37, 20, 9, 0x44), 0))
+        add(9)
+        arm()                           # and until it is over
+        wait = label()
+        code.extend((i(37, 20, 9, 0x44), 0, i(12, 9, 9, 0x80)))
+        branch(5, 9, 0, wait)
+        clock()
+    code.append(i(41, 20, 0, 0x4a))
+    branch(4, 0, 0, "next")
 
 arm()                                   # the interrupt register, a word
 wait = label()
@@ -209,6 +261,7 @@ labels["into"] = len(code)
 branch(4, 9, 0, wait)
 clock()
 
+labels["next"] = len(code)
 code.extend((i(43, 24, 18, 0), i(9, 17, 17, -1), i(35, 24, 9, 4), 0,
              i(9, 9, 9, 1), i(43, 24, 9, 4)))
 branch(5, 17, 0, "loop")

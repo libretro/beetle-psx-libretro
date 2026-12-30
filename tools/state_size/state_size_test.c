@@ -83,23 +83,27 @@ static void RETRO_CALLCONV log_cb(enum retro_log_level level, const char *fmt, .
 
 static const char *get_var(const char *key)
 {
-   if (!strcmp(key, "beetle_psx_skip_bios"))
+   /* (a core with the hardware renderers has hw_ before each) */
+   if (strncmp(key, "beetle_psx_", 11))
+      return NULL;
+   key += strncmp(key + 11, "hw_", 3) ? 11 : 14;
+   if (!strcmp(key, "skip_bios"))
       return "enabled";
-   if (!strcmp(key, "beetle_psx_renderer"))
+   if (!strcmp(key, "renderer"))
       return "software";
-   if (!strcmp(key, "beetle_psx_enable_8mb_ram"))
+   if (!strcmp(key, "enable_8mb_ram"))
       return ram8 ? "enabled" : "disabled";
    if (!changed)
       return NULL;
-   if (!strcmp(key, "beetle_psx_cpu_freq_scale"))
+   if (!strcmp(key, "cpu_freq_scale"))
       return "170%";
-   if (     !strcmp(key, "beetle_psx_enable_multitap_port1")
-         || !strcmp(key, "beetle_psx_enable_multitap_port2")
-         || !strcmp(key, "beetle_psx_enable_memcard1"))
+   if (     !strcmp(key, "enable_multitap_port1")
+         || !strcmp(key, "enable_multitap_port2")
+         || !strcmp(key, "enable_memcard1"))
       return "enabled";
-   if (!strcmp(key, "beetle_psx_pgxp_mode"))
+   if (!strcmp(key, "pgxp_mode"))
       return "memory only";
-   if (!strcmp(key, "beetle_psx_internal_resolution"))
+   if (!strcmp(key, "internal_resolution"))
       return "2x";
    return NULL;
 }

@@ -892,28 +892,32 @@ static int thread_on(void)
 
 static const char *get_var(const char *key)
 {
-   if (!strcmp(key, "beetle_psx_skip_bios"))
+   /* (a core with the hardware renderers has hw_ before each) */
+   if (strncmp(key, "beetle_psx_", 11))
+      return NULL;
+   key += strncmp(key + 11, "hw_", 3) ? 11 : 14;
+   if (!strcmp(key, "skip_bios"))
       return "enabled";
-   if (!strcmp(key, "beetle_psx_renderer"))
+   if (!strcmp(key, "renderer"))
       return "software";
-   if (!strcmp(key, "beetle_psx_cpu_dynarec"))
+   if (!strcmp(key, "cpu_dynarec"))
       return "disabled";
-   if (!strcmp(key, "beetle_psx_internal_resolution"))
+   if (!strcmp(key, "internal_resolution"))
       return resolution;
-   if (!strcmp(key, "beetle_psx_gpu_thread"))
+   if (!strcmp(key, "gpu_thread"))
    {
       /* a lane count: the lanes draw bands at every resolution */
       if (thread_mode[0] >= '1' && thread_mode[0] <= '8')
          return thread_mode;
       return thread_on() ? "enabled" : "disabled";
    }
-   if (!strcmp(key, "beetle_psx_pgxp_mode"))
+   if (!strcmp(key, "pgxp_mode"))
       return pgxp_mode;
-   if (!strcmp(key, "beetle_psx_pgxp_texture"))
+   if (!strcmp(key, "pgxp_texture"))
       return "enabled";
-   if (!strcmp(key, "beetle_psx_deinterlacer"))
+   if (!strcmp(key, "deinterlacer"))
       return deint_mode;
-   if (!strcmp(key, "beetle_psx_line_render"))
+   if (!strcmp(key, "line_render"))
       return line_mode;
    return NULL;
 }

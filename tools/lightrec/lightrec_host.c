@@ -40,13 +40,22 @@
 #define RESULT_OFFSET 0xF0000
 
 static char *var_keys[512]; static char *var_vals[512]; static int n_vars;
+/* An option's name without the core's: beetle_psx_, or beetle_psx_hw_ with
+ * the hardware renderers */
+static const char *var_name(const char *k)
+{
+   if (strncmp(k, "beetle_psx_", 11))
+      return k;
+   return k + (strncmp(k + 11, "hw_", 3) ? 11 : 14);
+}
 static void add_var(const char *k, const char *v)
-{ if (n_vars < 512) { var_keys[n_vars] = strdup(k); var_vals[n_vars] = strdup(v); n_vars++; } }
+{ if (n_vars < 512) { var_keys[n_vars] = strdup(var_name(k)); var_vals[n_vars] = strdup(v); n_vars++; } }
 static const char *find_var(const char *k)
-{ int i; for (i = 0; i < n_vars; i++) if (!strcmp(var_keys[i], k)) return var_vals[i]; return NULL; }
+{ int i; k = var_name(k); for (i = 0; i < n_vars; i++) if (!strcmp(var_keys[i], k)) return var_vals[i]; return NULL; }
 static void set_var(const char *k, const char *v)
 {
    int i;
+   k = var_name(k);
    for (i = 0; i < n_vars; i++)
       if (!strcmp(var_keys[i], k)) { free(var_vals[i]); var_vals[i] = strdup(v); return; }
    add_var(k, v);

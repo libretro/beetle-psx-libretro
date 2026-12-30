@@ -216,15 +216,19 @@ static void log_cb(enum retro_log_level level, const char *fmt, ...)
 
 static const char *get_var(const char *key)
 {
-   if (!strcmp(key, "beetle_psx_crop_overscan"))
+   /* (a core with the hardware renderers has hw_ before each) */
+   if (strncmp(key, "beetle_psx_", 11))
+      return NULL;
+   key += strncmp(key + 11, "hw_", 3) ? 11 : 14;
+   if (!strcmp(key, "crop_overscan"))
       return pc->crop;
-   if (!strcmp(key, "beetle_psx_aspect_ratio"))
+   if (!strcmp(key, "aspect_ratio"))
       return "corrected";
-   if (!strcmp(key, "beetle_psx_skip_bios"))
+   if (!strcmp(key, "skip_bios"))
       return "enabled";
-   if (!strcmp(key, "beetle_psx_frame_duping"))
+   if (!strcmp(key, "frame_duping"))
       return pc->dupe;
-   if (!strcmp(key, "beetle_psx_renderer"))
+   if (!strcmp(key, "renderer"))
       return "software";
    return NULL;
 }

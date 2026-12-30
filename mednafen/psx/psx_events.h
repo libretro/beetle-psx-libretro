@@ -111,13 +111,27 @@ enum
 };
 extern int32_t psx_overclock_rem[OVERCLOCK_REMS];
 
-static INLINE void overclock_cpu_span_to_device(int32_t *clock, unsigned which) {
-   if (psx_overclock_factor) {
-      int64_t n = ((int64_t)*clock << OVERCLOCK_SHIFT) + psx_overclock_rem[which];
+/* n over the factor, and what is left. Less than 2^24 of the CPU's clocks at
+ * a time, half a second, is all there ever is but where a program has a
+ * device wait for longer: 32 bits, which divide in a fraction of the time,
+ * and without a call on a 32-bit processor. */
+static INLINE int32_t overclock_divide(int64_t n, int32_t *left)
+{
+   if (!((uint64_t)n >> 32))
+   {
+      const uint32_t whole = (uint32_t)n / (uint32_t)psx_overclock_factor;
 
-      *clock                   = (int32_t)(n / psx_overclock_factor);
-      psx_overclock_rem[which] = (int32_t)(n % psx_overclock_factor);
+      *left = (int32_t)((uint32_t)n - whole * (uint32_t)psx_overclock_factor);
+      return (int32_t)whole;
    }
+   *left = (int32_t)(n % psx_overclock_factor);
+   return (int32_t)(n / psx_overclock_factor);
+}
+
+static INLINE void overclock_cpu_span_to_device(int32_t *clock, unsigned which) {
+   if (psx_overclock_factor)
+      *clock = overclock_divide(((int64_t)*clock << OVERCLOCK_SHIFT)
+            + psx_overclock_rem[which], &psx_overclock_rem[which]);
 }
 
 /* The CPU's clocks from a device's last span until it is the given clocks
@@ -135,13 +149,10 @@ static INLINE int32_t overclock_device_span_to_cpu(int32_t clock,
 
 static INLINE void overclock_cpu_to_device(int32_t *clock) {
    if (psx_overclock_factor) {
-      int64_t n = *clock;
+      int32_t left;
 
-      n = (n << OVERCLOCK_SHIFT) + (psx_overclock_factor - 1);
-
-      n /= psx_overclock_factor;
-
-      *clock = n;
+      *clock = overclock_divide(((int64_t)*clock << OVERCLOCK_SHIFT)
+            + (psx_overclock_factor - 1), &left);
    }
 }
 

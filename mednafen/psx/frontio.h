@@ -107,6 +107,7 @@ void     FrontIO_Power(FrontIO *fio);
 void     FrontIO_Write(FrontIO *fio, int32_t timestamp,
                        uint32_t A, uint32_t V);
 uint32_t FrontIO_Read (FrontIO *fio, int32_t timestamp, uint32_t A);
+int32_t  FrontIO_StatusChangeTS(const FrontIO *fio);
 int32_t  FrontIO_CalcNextEventTS(FrontIO *fio, int32_t timestamp,
                                  int32_t next_event);
 int32_t  FrontIO_Update(FrontIO *fio, int32_t timestamp);

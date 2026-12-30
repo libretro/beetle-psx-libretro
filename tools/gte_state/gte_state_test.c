@@ -245,11 +245,15 @@ static void log_cb(enum retro_log_level level, const char *fmt, ...)
 
 static const char *get_var(const char *key)
 {
-   if (!strcmp(key, "beetle_psx_skip_bios"))
+   /* (a core with the hardware renderers has hw_ before each) */
+   if (strncmp(key, "beetle_psx_", 11))
+      return NULL;
+   key += strncmp(key + 11, "hw_", 3) ? 11 : 14;
+   if (!strcmp(key, "skip_bios"))
       return "enabled";
-   if (!strcmp(key, "beetle_psx_renderer"))
+   if (!strcmp(key, "renderer"))
       return "software";
-   if (!strcmp(key, "beetle_psx_cpu_dynarec"))
+   if (!strcmp(key, "cpu_dynarec"))
       return cpu_mode;
    return NULL;
 }

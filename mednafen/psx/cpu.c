@@ -31,6 +31,7 @@
 #include "psx.h"
 #include "cpu.h"
 #include "psx_mem.h"
+#include "frontio.h"
 #include "../../patch_manager/patch_manager.h"
 
 #include "../state_helpers.h"
@@ -3382,9 +3383,8 @@ static int32_t wait_load(struct lightrec_state *state, uint32_t kaddr,
 	int32_t extra = 1 + PSX_GetDMACycleSteal();
 
 	(void)state;
-	/* a disc with patches: free code, memory that is kept, the scan's
-	 * time apart from the console's */
-	if (cpu_free_watch || cpu_keep || GPU_StockTime())
+	/* a disc with patches: free code, memory that is kept */
+	if (cpu_free_section || cpu_free_on || cpu_keep)
 		return -1;
 
 	if (kaddr < PSX_RAM_WINDOW_SIZE)
@@ -3399,6 +3399,18 @@ static int32_t wait_load(struct lightrec_state *state, uint32_t kaddr,
 	}
 	if ((kaddr & ~7U) == 0x1F801070)
 		*value = IRQ_Read(kaddr & ~3U);
+	else if ((kaddr & ~3U) == 0x1F801044)
+	{
+		/* (the controllers' port, on which the kernel waits for each
+		 * byte: as the GPU's, a load finds what is due by then) */
+		ts     = FrontIO_StatusChangeTS(PSX_FIO);
+		*value = 0;
+		extra |= LIGHTREC_WAIT_NO_VALUE;
+	}
+	else if (GPU_StockTime())
+		/* (the scan's time is apart from the console's, and what the
+		 * GPU and the DMA to it do is by both) */
+		return -1;
 	else if (kaddr >= 0x1F801080 && kaddr <= 0x1F8010FF)
 		/* (the processor stops where a channel that is started moves) */
 		*value = DMA_Read(0, kaddr & ~3U);

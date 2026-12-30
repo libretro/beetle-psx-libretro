@@ -242,15 +242,19 @@ static void log_cb(enum retro_log_level level, const char *fmt, ...)
 
 static const char *get_var(const char *key)
 {
-   if (!strcmp(key, "beetle_psx_deinterlacer"))
+   /* (a core with the hardware renderers has hw_ before each) */
+   if (strncmp(key, "beetle_psx_", 11))
+      return NULL;
+   key += strncmp(key + 11, "hw_", 3) ? 11 : 14;
+   if (!strcmp(key, "deinterlacer"))
       return deint_mode;
-   if (!strcmp(key, "beetle_psx_internal_resolution"))
+   if (!strcmp(key, "internal_resolution"))
       return resolution;
-   if (!strcmp(key, "beetle_psx_crop_overscan"))
+   if (!strcmp(key, "crop_overscan"))
       return crop;
-   if (!strcmp(key, "beetle_psx_skip_bios"))
+   if (!strcmp(key, "skip_bios"))
       return "enabled";
-   if (!strcmp(key, "beetle_psx_renderer"))
+   if (!strcmp(key, "renderer"))
       return "software";
    return NULL;
 }

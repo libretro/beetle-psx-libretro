@@ -933,6 +933,35 @@ void FrontIO_Write(FrontIO *self_, int32_t timestamp, uint32_t A, uint32_t V)
 }
 
 
+/* Up to when the status register reads what it did as the port was last looked
+ * at: the end of a bit's time or of a device's wait, or of its answer. Spans
+ * between two looks add up, so a look before then changes nothing. */
+int32_t FrontIO_StatusChangeTS(const FrontIO *self)
+{
+   int32_t next = 0x10000000, end;
+   int i;
+
+   if(self->ClockDivider > 0)
+      next = self->ClockDivider;
+   for(i = 0; i < 4; i++)
+      if(self->dsr_pulse_delay[i] > 0 && self->dsr_pulse_delay[i] < next)
+         next = self->dsr_pulse_delay[i];
+
+   end = PSX_EVENT_MAXTS;
+   if(next < 0x10000000)
+      end = self->lastts + overclock_device_span_to_cpu(next,
+            OVERCLOCK_REM_FIO);
+   for(i = 0; i < 4; i++)
+      if(self->dsr_active_until_ts[i] > self->lastts
+            && self->dsr_active_until_ts[i] < end)
+         end = self->dsr_active_until_ts[i];
+   for(i = 0; i < 2; i++)
+      if(self->irq10_pulse_ts[i] < end)
+         end = self->irq10_pulse_ts[i];
+
+   return end;
+}
+
 uint32_t FrontIO_Read(FrontIO *self_, int32_t timestamp, uint32_t A)
 {
    FrontIO *self = self_;

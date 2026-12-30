@@ -9,6 +9,10 @@
  * Scaled to 32 bits first, the idle wait goes negative past 750% and
  * FrontIO's event lands in the past.
  *
+ * And a span of the CPU's clocks is a device's to the clock, what is left
+ * kept for the next one: spans of every length, those too long for 32 bits
+ * with their fraction among them.
+ *
  * Usage: overclock_test
  */
 #include <stdio.h>
@@ -16,6 +20,12 @@
 #include "../../mednafen/psx/psx_events.h"
 
 int32_t psx_overclock_factor;
+int32_t psx_overclock_rem[OVERCLOCK_REMS];
+
+static const int32_t spans[] = {
+   0, 1, 7, 128, 2150, 0xFFFF, 0xFFFFFF, 0x1000000, 0x1000001, 0x10000000,
+   0x7FFFFFFF
+};
 
 static const int32_t waits[] = {
    1, 2, 32, 255, 256, 2048, 0x10000, 0x7FFFFF, 0x1000000, 0x10000000
@@ -25,7 +35,7 @@ int main(void)
 {
    unsigned long checked = 0;
    int pct, fails = 0;
-   unsigned w;
+   unsigned w, r;
 
    for (pct = 50; pct <= 2000; pct += 10)
    {
@@ -41,6 +51,31 @@ int main(void)
                (long)psx_overclock_factor);
          fails++;
       }
+
+      for (w = 0; psx_overclock_factor
+            && w < sizeof(spans) / sizeof(spans[0]); w++)
+         for (r = 0; r < 3; r++)
+         {
+            const int32_t left = r * (psx_overclock_factor - 1) / 2;
+            const int64_t n    = (int64_t)spans[w] * 256 + left;
+            int32_t whole = spans[w], up = spans[w];
+
+            psx_overclock_rem[OVERCLOCK_REM_FIO] = left;
+            overclock_cpu_span_to_device(&whole, OVERCLOCK_REM_FIO);
+            overclock_cpu_to_device(&up);
+            checked++;
+            if (     whole != (int32_t)(n / psx_overclock_factor)
+                  || psx_overclock_rem[OVERCLOCK_REM_FIO]
+                     != (int32_t)(n % psx_overclock_factor)
+                  || up != (int32_t)(((int64_t)spans[w] * 256
+                        + psx_overclock_factor - 1) / psx_overclock_factor))
+            {
+               if (fails < 10)
+                  printf("FAIL: %d%% span %ld, %ld left over\n", pct,
+                        (long)spans[w], (long)left);
+               fails++;
+            }
+         }
 
       /* A frame of the console's at this clock, twice over */
       ts_end  = (int32_t)(565000L * 2 * pct / 100);
@@ -78,9 +113,9 @@ int main(void)
 
    if (fails)
    {
-      printf("overclock_test: %d of %lu deadlines wrong\n", fails, checked);
+      printf("overclock_test: %d of %lu times wrong\n", fails, checked);
       return 1;
    }
-   printf("overclock_test: OK (%lu deadlines)\n", checked);
+   printf("overclock_test: OK (%lu times)\n", checked);
    return 0;
 }
