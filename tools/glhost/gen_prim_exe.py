@@ -4,7 +4,8 @@ the kinds asked for, joined by +:
   line, quad (else triangles); axis (quads square to the screen, or half of one); gouraud;
   tex (4, 8 and 15 bits a texel), with raw, grey (neutral modulation), one
   (a texel a pixel), flipped, window; semi (a random blend each); mask (set
-  and test the mask bit); dither.
+  and test the mask bit); dither; folded (quads whose halves lie on each
+  other); apart (small ones, most of them on a grid where none touch).
 The top left 256x256 of VRAM is then read into RAM at 100000h over and over.
 usage: gen_prim_exe.py out.exe <kinds> [seed]"""
 import random, struct, sys
@@ -86,6 +87,8 @@ for i in range(200):
     semi = R(2) if 'semi' in opts else 0
     clut = (480 << 6) | 0
     cx, cy = R(256), R(256); r = random.choice((6, 20, 60))
+    if 'apart' in opts and i % 8:
+        cx, cy, r = 9 + 18 * (i % 14), 9 + 18 * (i // 14), 8
     if 'line' in opts:
         g = R(2) if 'gouraud' in opts else 0
         gp0((0x40 | (g << 4) | (semi << 1)) << 24 | (col8() if 'dither' in opts else col()))
@@ -110,6 +113,7 @@ for i in range(200):
         if not quad: k = R(4); del P[k], T[k]
     else:
         P = [pt(cx, cy, r) for _ in range(n)]
+        if 'folded' in opts: P[3] = pt(*P[0], 3)
         T = [(R(256), R(256)) for _ in range(n)]
     c0 = 0x808080 if tex and 'grey' in opts else col8() if 'dither' in opts else col()
     gp0((0x20 | (g << 4) | (quad << 3) | (tex << 2) | (semi << 1) | raw) << 24 | c0)

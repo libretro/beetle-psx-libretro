@@ -101,6 +101,13 @@ lane axis+tex+raw+one+flipped "gl_pgxp=$R=1x(native)" "vk_pgxp=$R=1x(native);$SD
 PGXP=
 lane quad+axis "vk_hdr4x=$R=4x" "vk_hdrms=$R=1x(native);${P}_msaa=4x"
 
+# With a texture filter OpenGL blends in the shader, from a copy of what is
+# drawn on: one copy for all that do not lie on each other, also not the
+# halves of a quad that is folded
+for kinds in quad+semi quad+semi+folded quad+semi+apart line+semi; do
+   lane "$kinds" "gl_blend=$R=1x(native);${P}_filter=bilinear"
+done
+
 # llvmpipe with a thread to draw on can give a read what it had drawn so far:
 # one run in four here, before the core made it finish first (reads_early)
 PGXP='memory only'

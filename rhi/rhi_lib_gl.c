@@ -1197,8 +1197,11 @@ struct gl_primitive_batch {
    GLint area[4];
    /* Count of indices */
    unsigned count;
-   /* Destination snapshot rect of a color-blend batch, in upscaled pixels. */
-   int blend_rect[4];
+   /* Of a color-blend batch, whose shader reads what it draws on from a copy.
+    * Its primitives do not lie on each other, so that one copy before them
+    * does for all: where they are, first and last of renderer->blend_prims,
+    * + 1 (0: not there, area is the only one's), and how many. */
+   unsigned first_prim, last_prim, prims;
    /* HD texture replacement bound for this batch (none = SD only).
     * Batches split whenever the handle changes so the flush loop can
     * bind one replacement texture + uniform set per batch. */
@@ -1224,6 +1227,16 @@ struct gl_primitive_batch {
    bool pgxp_depth;
 };
 typedef struct gl_primitive_batch gl_primitive_batch;
+
+/* Where a primitive of a color-blend batch is, and the next one's, + 1 */
+struct gl_blend_prim
+{
+   GLshort  area[4];
+   unsigned next;
+};
+#define GL_BLEND_PRIMS      4096
+/* (each is looked at for every primitive that could be added) */
+#define GL_BLEND_PRIMS_EACH 64
 
 /* Indices after each other that are of one batch, and the next ones, + 1 */
 struct gl_index_stretch
@@ -1435,6 +1448,8 @@ struct gl_renderer {
    /* (one for each pass of a primitive, of two vertices or more) */
    struct gl_index_stretch index_stretches[VERTEX_BUFFER_LEN];
    unsigned index_stretch_count;
+   struct gl_blend_prim blend_prims[GL_BLEND_PRIMS];
+   unsigned blend_prim_count;
    /* GPU buffer for vertex_indices (required for core profile), a ring
     * of INDEX_RING_LEN: index_base is where this flush's indices start,
     * index_ring_pos where the next flush's go. */
@@ -4451,9 +4466,62 @@ static INLINE void gl_batch_uniform(GLint location, unsigned *held, unsigned val
    glUniform1ui(location, value);
 }
 
+/* What the shader of a color-blend batch reads: x0, y0, x1, y1 in VRAM */
+static void gl_blend_copy(gl_renderer *renderer, int x0, int y0, int x1, int y1)
+{
+   const int s = (int)renderer->internal_upscaling;
+   if (x0 < 0)
+      x0 = 0;
+   if (y0 < 0)
+      y0 = 0;
+   if (x1 > VRAM_WIDTH_PIXELS)
+      x1 = VRAM_WIDTH_PIXELS;
+   if (y1 > VRAM_HEIGHT)
+      y1 = VRAM_HEIGHT;
+   if (x1 <= x0 || y1 <= y0)
+      return;
+   if (renderer->blend_texture.samples)
+      gl_caps.fp_glCopyImageSubData(renderer->msaa.color.id,
+            gl_texture_target(&renderer->msaa.color), 0, x0 * s, y0 * s, 0,
+            renderer->blend_texture.id,
+            gl_texture_target(&renderer->blend_texture), 0, x0 * s, y0 * s, 0,
+            (x1 - x0) * s, (y1 - y0) * s, 1);
+   else
+      glCopyTexSubImage2D(GL_TEXTURE_2D, 0, x0 * s, y0 * s, x0 * s, y0 * s,
+            (x1 - x0) * s, (y1 - y0) * s);
+}
+
+/* What all of the batch reads: around all of it if that is not much more
+ * than its primitives, or around each */
+static void gl_blend_copy_batch(gl_renderer *renderer,
+      const struct gl_primitive_batch *batch)
+{
+   const long around = (long)(batch->area[2] - batch->area[0])
+         * (batch->area[3] - batch->area[1]);
+   long       sum    = 0;
+   unsigned   at;
+   for (at = batch->first_prim; at; at = renderer->blend_prims[at - 1].next)
+   {
+      const GLshort *a = renderer->blend_prims[at - 1].area;
+      sum += (long)(a[2] - a[0]) * (a[3] - a[1]);
+   }
+   if (batch->prims <= 1 || around <= sum + sum / 2)
+      gl_blend_copy(renderer, batch->area[0], batch->area[1],
+            batch->area[2], batch->area[3]);
+   else
+      for (at = batch->first_prim; at; at = renderer->blend_prims[at - 1].next)
+      {
+         const GLshort *a = renderer->blend_prims[at - 1].area;
+         gl_blend_copy(renderer, a[0], a[1], a[2], a[3]);
+      }
+}
+
 static void gl_renderer_draw(gl_renderer *renderer)
 {
    size_t bi;
+   /* The replacement texture that is bound, kept until another is */
+   TTGpuImage *hd_owned = NULL;
+   HdTextureHandle hd_bound = hd_handle_make_none();
    struct gl_batch_state held;
    /* The program in use and its uniforms: the command buffer's, or the one
     * that blends with a multisampled target's copy itself */
@@ -4478,6 +4546,7 @@ static void gl_renderer_draw(gl_renderer *renderer)
       gl_primitive_batch_vec_clear(&renderer->batches);
       renderer->vertex_index_pos          = 0;
       renderer->index_stretch_count = 0;
+   renderer->blend_prim_count = 0;
       gl_draw_buffer_map_no_bind(renderer->command_buffer);
       return;
    }
@@ -4564,6 +4633,7 @@ static void gl_renderer_draw(gl_renderer *renderer)
                /* (the other's uniforms) */
                held.semi = held.mask = held.native = held.color = ~0u;
                held.hot  = held.hd   = ~0u;
+               hd_bound  = hd_handle_make_none();
             }
          }
 
@@ -4681,18 +4751,27 @@ static void gl_renderer_draw(gl_renderer *renderer)
       }
 
       /* HD replacement binding for this batch. get_hd_texture hands out
-       * an OWNED +1 reference; release it right after the draw is issued
-       * (GL keeps deleted-but-queued textures alive until the GPU is
+       * an OWNED +1 reference; release it when another is bound or all is
+       * drawn (GL keeps deleted-but-queued textures alive until the GPU is
        * done with them). */
       {
-         TTGpuImage *hd_owned = NULL;
          const bool um = renderer->command_buffer->program != NULL;
          bool have_hd = renderer->tracker && !hd_handle_is_none(&it->hd);
-         if (have_hd)
+         if (have_hd && !hd_handle_ne(&it->hd, &hd_bound))
+         {
+            /* (as the batch before) */
+            if (um)
+               gl_batch_uniform(loc[GL_CMD_LOC_HD_ENABLED], &held.hd,
+                     hd_owned ? 1u : 0u);
+         }
+         else if (have_hd)
          {
             HdTexture hd = texture_tracker_get_hd_texture(renderer->tracker, it->hd);
             struct gl_tt_image *img = (struct gl_tt_image *)hd.texture;
+            if (hd_owned)
+               gl_tt_image_release(renderer, hd_owned);
             hd_owned = hd.texture;
+            hd_bound = it->hd;
             glActiveTexture(GL_TEXTURE1);
             glBindTexture(GL_TEXTURE_2D, img ? img->tex : 0);
             glActiveTexture(GL_TEXTURE0);
@@ -4742,34 +4821,20 @@ static void gl_renderer_draw(gl_renderer *renderer)
 
          if (color_blend)
          {
-            unsigned first, stride = it->draw_mode == GL_LINES ? 2 : 3;
             if (read_fb < 0)
+            {
                glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fb);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, renderer->fb_out_fbo);
+               glBindFramebuffer(GL_READ_FRAMEBUFFER, renderer->fb_out_fbo);
+            }
             glActiveTexture(GL_TEXTURE4);
             glBindTexture(gl_texture_target(&renderer->blend_texture),
                   renderer->blend_texture.id);
-            for (first = it->first; first < it->first + it->count; first += stride)
-            {
-               if (it->blend_rect[2] > 0 && it->blend_rect[3] > 0
-                     && renderer->blend_texture.samples)
-                  gl_caps.fp_glCopyImageSubData(renderer->msaa.color.id,
-                        gl_texture_target(&renderer->msaa.color), 0,
-                        it->blend_rect[0], it->blend_rect[1], 0,
-                        renderer->blend_texture.id,
-                        gl_texture_target(&renderer->blend_texture), 0,
-                        it->blend_rect[0], it->blend_rect[1], 0,
-                        it->blend_rect[2], it->blend_rect[3], 1);
-               else if (it->blend_rect[2] > 0 && it->blend_rect[3] > 0)
-                  glCopyTexSubImage2D(GL_TEXTURE_2D, 0,
-                        it->blend_rect[0], it->blend_rect[1],
-                        it->blend_rect[0], it->blend_rect[1],
-                        it->blend_rect[2], it->blend_rect[3]);
-               glDrawElements(it->draw_mode, stride, GL_UNSIGNED_SHORT,
-                     RHI_GL_INDEX_OFFSET(renderer, first));
-            }
+            /* (a quad whose halves lie on each other comes as two triangles,
+             * rhi_intf_push_quad) */
+            gl_blend_copy_batch(renderer, it);
+            glDrawElements(it->draw_mode, it->count, GL_UNSIGNED_SHORT,
+                  RHI_GL_INDEX_OFFSET(renderer, it->first));
             glActiveTexture(GL_TEXTURE0);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read_fb);
          }
          else
             glDrawElements(it->draw_mode, it->count, GL_UNSIGNED_SHORT,
@@ -4826,10 +4891,12 @@ static void gl_renderer_draw(gl_renderer *renderer)
 #endif
       }
 
-         if (hd_owned)
-            gl_tt_image_release(renderer, hd_owned);
       }
       }
+      if (hd_owned)
+         gl_tt_image_release(renderer, hd_owned);
+      if (read_fb >= 0)
+         glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read_fb);
    }
 
    glDisable(GL_STENCIL_TEST);
@@ -4844,6 +4911,7 @@ static void gl_renderer_draw(gl_renderer *renderer)
    gl_primitive_batch_vec_clear(&renderer->batches);
    renderer->vertex_index_pos = 0;
    renderer->index_stretch_count = 0;
+   renderer->blend_prim_count = 0;
 
    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 }
@@ -6289,6 +6357,7 @@ static bool gl_renderer_new(gl_renderer *renderer, gl_draw_config config)
    renderer->filter_type = filter;
    renderer->vertex_index_pos = 0;
    renderer->index_stretch_count = 0;
+   renderer->blend_prim_count = 0;
 
    /* Create index buffer object for core profile compatibility */
    glGenBuffers(1, &renderer->index_buffer);
@@ -8583,12 +8652,6 @@ static void vertex_preprocessing(
    batch->hd                = hd;
    batch->color_blend       = color_blend;
    gl_primitive_draw_rect(renderer, v, count, batch->area);
-   if (color_blend)
-   {
-      unsigned i;
-      for (i = 0; i < 4; i++)
-         batch->blend_rect[i] = batch->area[i] * (int)renderer->internal_upscaling;
-   }
    /* (from a size to an end; a line is as wide as a native pixel) */
    batch->area[2] += batch->area[0];
    batch->area[3] += batch->area[1];
@@ -8604,6 +8667,26 @@ static void vertex_preprocessing(
 /* How many batches back one that a primitive can be added to is looked for */
 #define GL_BATCH_JOIN_BACK 32
 
+/* Whether a primitive that is there lies on none of a color-blend batch's */
+static bool gl_blend_batch_clear_of(const gl_renderer *renderer,
+      const struct gl_primitive_batch *batch, const GLint area[4])
+{
+   unsigned at;
+   if (!batch->first_prim || batch->prims >= GL_BLEND_PRIMS_EACH
+         || renderer->blend_prim_count == GL_BLEND_PRIMS)
+      return false;
+   if (     area[0] >= batch->area[2] || area[2] <= batch->area[0]
+         || area[1] >= batch->area[3] || area[3] <= batch->area[1])
+      return true;
+   for (at = batch->first_prim; at; at = renderer->blend_prims[at - 1].next)
+   {
+      const GLshort *a = renderer->blend_prims[at - 1].area;
+      if (area[0] < a[2] && area[2] > a[0] && area[1] < a[3] && area[3] > a[1])
+         return false;
+   }
+   return true;
+}
+
 /* The batch one pass of a primitive can be added to: the last one, or one
  * before it of the same state when it makes no difference that what lies
  * between is drawn after it. It makes none where that does not lie on it;
@@ -8611,14 +8694,15 @@ static void vertex_preprocessing(
  * that the mask bit does not stop: the depth of a primitive is its place
  * in the order, so there what came before it and is drawn after it fails
  * the depth test, as it would have been covered. (A batch that reads the
- * picture back to blend with it is not drawn after what lies on it.) */
+ * picture back to blend with it is not drawn after what lies on it, and none
+ * is added to it that lies on one of its own.) */
 static struct gl_primitive_batch *gl_renderer_find_batch(gl_renderer *renderer,
       const struct gl_primitive_batch *pass)
 {
    const size_t last  = renderer->batches.count;
    const bool   whole = pass->opaque && !pass->mask_test;
    size_t       back;
-   if (pass->clear_depth || pass->color_blend)
+   if (pass->clear_depth)
       return NULL;
    for (back = 1; back <= last && back <= GL_BATCH_JOIN_BACK; back++)
    {
@@ -8631,8 +8715,10 @@ static struct gl_primitive_batch *gl_renderer_find_batch(gl_renderer *renderer,
             && batch->force_mask == pass->force_mask
             && batch->mask_test == pass->mask_test
             && batch->pgxp_depth == pass->pgxp_depth
-            && !batch->color_blend
-            && !hd_handle_ne(&batch->hd, &pass->hd))
+            && batch->color_blend == pass->color_blend
+            && !hd_handle_ne(&batch->hd, &pass->hd)
+            && (!pass->color_blend
+               || gl_blend_batch_clear_of(renderer, batch, pass->area)))
          return batch;
       if (batch->clear_depth || batch->pgxp_depth || pass->pgxp_depth)
          break;
@@ -8657,6 +8743,24 @@ static void gl_renderer_add_pass(gl_renderer *renderer,
       if (!gl_primitive_batch_vec_push(&renderer->batches, pass))
          return;
       batch = &renderer->batches.items[renderer->batches.count - 1];
+   }
+   if (pass->color_blend)
+   {
+      if (renderer->blend_prim_count < GL_BLEND_PRIMS)
+      {
+         struct gl_blend_prim *prim =
+               &renderer->blend_prims[renderer->blend_prim_count++];
+         unsigned i;
+         for (i = 0; i < 4; i++)
+            prim->area[i] = (GLshort)pass->area[i];
+         prim->next = 0;
+         if (batch->last_prim)
+            renderer->blend_prims[batch->last_prim - 1].next = renderer->blend_prim_count;
+         else
+            batch->first_prim = renderer->blend_prim_count;
+         batch->last_prim = renderer->blend_prim_count;
+      }
+      batch->prims++;
    }
    if (pass->area[0] < batch->area[0]) batch->area[0] = pass->area[0];
    if (pass->area[1] < batch->area[1]) batch->area[1] = pass->area[1];
@@ -8709,9 +8813,13 @@ static void gl_renderer_add_primitive(gl_renderer *renderer,
       bool semi_transparent)
 {
    const unsigned count = renderer->vertex_index_pos - first;
+   const bool     blend = pass->color_blend;
+   /* (an opaque pass reads nothing of the picture) */
+   pass->color_blend = blend && !pass->opaque;
    gl_renderer_add_pass(renderer, pass, first, count);
    if (!two_passes)
       return;
+   pass->color_blend = blend && semi_transparent;
    pass->clear_depth = false;
    pass->opaque      = !semi_transparent;
    pass->set_texels  = !semi_transparent;
