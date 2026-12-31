@@ -16,13 +16,14 @@
  * skipping reads, and each command's PGXP vertices as the emulation thread
  * resolved them.  Scanout lines and the rows copied into a frontend loan
  * are records as well, so the GPU thread writes the picture in order with
- * the drawing it shows.
+ * the drawing it shows.  Where it is far behind, the emulation thread scans
+ * out itself a line that nothing left in the ring may change (gpu_scan_now).
  *
  * VRAM belongs to the GPU thread while the GPU thread runs.  The emulation
- * thread reads it only after a drain, which waits for the ring to empty,
- * and drains only at what needs VRAM: a VRAM-to-CPU transfer, the end of a
- * software-rendered frame, a masked upload to a GPU renderer,
- * GPU_get_vram(),
+ * thread reads it, but for such a line, only after a drain, which waits for
+ * the ring to empty, and drains only at what needs VRAM: a VRAM-to-CPU
+ * transfer, the end of a software-rendered frame with a line of it still in
+ * the ring, a masked upload to a GPU renderer, GPU_get_vram(),
  * and anything that changes the GPU's state from outside the GP0 stream
  * (savestates, power, rescale, core options), which settle: drain, take
  * the texture and CLUT caches back from the GPU thread, and start it from
@@ -56,8 +57,13 @@
 #define GPU_RING_BATCH   256u
 /* ...and wakes a parked consumer once this much is queued unseen. */
 #define GPU_RING_WAKE    1024u
-/* The consumer hands space back this often while it runs. */
+/* The consumer hands space back this often while it runs... */
 #define GPU_RING_RETIRE  (GPU_RING_WORDS / 8)
+/* ...and says how far it is, waking no one, this often. */
+#define GPU_RING_TELL    256u
+/* With more than this queued the emulation thread scans lines out itself,
+ * those it can (gpu_scan_now). */
+#define GPU_RING_BEHIND  2048u
 /* Words a CPU-to-VRAM transfer record carries at most. */
 #define GPU_FBW_CHUNK    2048u
 
@@ -163,6 +169,23 @@ static uint32_t gpu_tiles[64];
 static uint32_t gpu_rtiles[64];
 static bool     gpu_f_serial;
 static bool     gpu_f_nonempty;
+
+/* Producer only: what the records left may still write, for a line to be
+ * scanned out ahead of them. VRAM by the tiles of gpu_tiles, in two parts:
+ * all that is queued by the first's end has gone when that is reached, and
+ * the second takes its place. The surface by the last record that writes a
+ * line of it, any line, or all of it. */
+static struct
+{
+   uint32_t tiles[2][64];
+   size_t   end;                       /* of [0]                           */
+   size_t   last;                      /* the last that writes VRAM, or may */
+   size_t   surface;
+   size_t   whole;
+   size_t   line[GPU_DEST_LINE_MAX];
+   bool     clip;                      /* the drawing area is in [1]       */
+   bool     none;                      /* nothing is in either             */
+} gpu_left;
 
 static INLINE void gpu_put_ptr(uint32_t *w, const void *p)
 {
@@ -569,6 +592,8 @@ static void gpu_lanes_run(size_t r, size_t w)
          retro_eventcount_notify(&gpu_ec_idle);
          retired = r;
       }
+      else
+         retro_atomic_store_release_size(&gpu_ring_read.at, r);
    }
 }
 
@@ -604,6 +629,7 @@ static void gpu_thread_main(void *unused)
          gpu_lanes_run(r, w);
       else
       {
+         size_t told = r;
          retired = r;
          while (r != w && !retro_atomic_load_acquire_int(&gpu_ring_drop))
          {
@@ -615,6 +641,11 @@ static void gpu_thread_main(void *unused)
                retro_atomic_store_release_size(&gpu_ring_read.at, r);
                retro_eventcount_notify(&gpu_ec_idle);
                retired = r;
+            }
+            else if (r - told >= GPU_RING_TELL)
+            {
+               retro_atomic_store_release_size(&gpu_ring_read.at, r);
+               told = r;
             }
          }
       }
@@ -681,6 +712,7 @@ static INLINE void gpu_fbw_close(void)
       return;
    *gpu_fbw_hdr  = GPU_REC(GPU_REC_FBWRITE, gpu_fbw_len);
    gpu_w_pos    += 1 + gpu_fbw_len;
+   gpu_left.last = gpu_w_pos;
    gpu_fbw_hdr   = NULL;
    gpu_fbw_whole = false;
    if (gpu_w_pos - gpu_w_pub >= GPU_RING_BATCH)
@@ -781,6 +813,114 @@ static void gpu_tiles_mark(uint32_t *t, uint32_t rect0, uint32_t rect1)
    for (r = 0; r < 64; r++)
       if (rows & ((uint64_t)1 << r))
          t[r] |= cols;
+}
+
+/* Whether the consumer has yet to reach a record's end */
+static INLINE bool gpu_ring_ahead(size_t end)
+{
+   if (end - gpu_r_seen - 1 >= GPU_RING_WORDS)
+      return false;
+   gpu_r_seen = retro_atomic_load_acquire_size(&gpu_ring_read.at);
+   return end - gpu_r_seen - 1 < GPU_RING_WORDS;
+}
+
+/* A transfer from the CPU that is not over goes on writing its rectangle */
+static void gpu_left_transfer(void)
+{
+   if (GPU.InCmd & INCMD_FBWRITE)
+      gpu_tiles_mark(gpu_left.tiles[1], GPU.FBRW_X | (GPU.FBRW_Y << 16),
+            GPU.FBRW_W | (GPU.FBRW_H << 16));
+}
+
+/* With every thread idle */
+static void gpu_left_none(void)
+{
+   memset(gpu_left.tiles, 0, sizeof(gpu_left.tiles));
+   gpu_left.end  = gpu_left.last = gpu_w_pos;
+   gpu_left.clip = false;
+   gpu_left.none = false;
+   gpu_left_transfer();
+}
+
+/* What a command writes: a drawing within the drawing area, which is
+ * looked at once while it stays */
+static GPU_REC_INLINE void gpu_left_command(uint32_t cc, const uint32_t *cb)
+{
+   uint32_t *const t = gpu_left.tiles[1];
+
+   if (cc - 0x20u < 0x60u)
+   {
+      if (MDFN_LIKELY(gpu_left.clip))
+         return;
+      gpu_left.clip = true;
+      if (GPU.ClipX1 >= GPU.ClipX0 && GPU.ClipY1 >= GPU.ClipY0)
+         gpu_tiles_mark(t, (uint32_t)GPU.ClipX0 | ((uint32_t)GPU.ClipY0 << 16),
+               (uint32_t)(GPU.ClipX1 - GPU.ClipX0 + 1)
+               | ((uint32_t)(GPU.ClipY1 - GPU.ClipY0 + 1) << 16));
+   }
+   else if (cc >= 0xE3 && cc <= 0xE4)
+      gpu_left.clip = false;
+   else if (cc == 0x02)
+      gpu_tiles_mark(t, cb[1] & 0x01FF03F0u,
+            ((cb[2] & 0x3FFu) + 16) | ((cb[2] & 0x01FF0000u) + 0x10000u));
+   else if (cc >= 0x80 && cc <= 0x9F)
+      gpu_tiles_mark(t, cb[2] & 0x01FF03FFu,
+            (((cb[3] - 1) & 0x3FFu) + 1)
+            | (((((cb[3] >> 16) - 1) & 0x1FFu) + 1) << 16));
+   else if (cc >= 0xA0 && cc <= 0xBF)
+      gpu_left_transfer();
+}
+
+/* What has gone is taken out: at every line, that little is left in which is
+ * no more */
+static INLINE void gpu_left_turn(void)
+{
+   if (gpu_left.none && gpu_left.last == gpu_left.end && !gpu_fbw_hdr)
+      return;
+   if (gpu_ring_ahead(gpu_left.end))
+      return;
+   /* (an open record's words are not counted yet) */
+   gpu_fbw_close();
+   gpu_left.none = gpu_left.last == gpu_left.end;
+   memcpy(gpu_left.tiles[0], gpu_left.tiles[1], sizeof(gpu_left.tiles[0]));
+   memset(gpu_left.tiles[1], 0, sizeof(gpu_left.tiles[1]));
+   gpu_left.end  = gpu_left.last;
+   gpu_left.clip = false;
+   gpu_left_transfer();
+}
+
+/* Whether any record left may write row y of VRAM from x on, w pixels */
+static INLINE bool gpu_left_vram(uint32_t x, uint32_t y, uint32_t w)
+{
+   const uint32_t cols = gpu_tile_cols(x, w);
+
+   return ((gpu_left.tiles[0][(y & 511) >> 3]
+            | gpu_left.tiles[1][(y & 511) >> 3]) & cols) != 0;
+}
+
+/* Whether the emulation thread is to scan a line out itself, whose pixels
+ * are there when the record that ends at source is done: the GPU thread has
+ * much to do before it would, and nothing it has left writes the line. */
+static bool gpu_scan_now(int32_t dest_line, size_t source)
+{
+   if (gpu_w_pos - gpu_r_seen <= GPU_RING_BEHIND)
+      return false;
+   gpu_r_seen = retro_atomic_load_acquire_size(&gpu_ring_read.at);
+   return gpu_w_pos - gpu_r_seen > GPU_RING_BEHIND
+      && (uint32_t)dest_line < GPU_DEST_LINE_MAX
+      && !gpu_ring_ahead(source)
+      && !gpu_ring_ahead(gpu_left.whole)
+      && !gpu_ring_ahead(gpu_left.line[dest_line]);
+}
+
+/* A line's record is queued, or with -1 one that writes more */
+static INLINE void gpu_left_surface(int32_t dest_line)
+{
+   gpu_left.surface = gpu_w_pos;
+   if ((uint32_t)dest_line < GPU_DEST_LINE_MAX)
+      gpu_left.line[dest_line] = gpu_w_pos;
+   else
+      gpu_left.whole = gpu_w_pos;
 }
 
 static bool gpu_tiles_hit(const uint32_t *t, uint32_t rect0, uint32_t rect1)
@@ -891,7 +1031,14 @@ static GPU_REC_INLINE void gpu_thread_cmd_end(uint32_t *rec, uint32_t cc, bool c
    rec[1] = cc | ((uint32_t)cont << 8) | ((uint32_t)len << 16);
    if (GPU.tc_track)
       rec[1] |= gpu_lanes_flags(cc, cont);
+   if (ov)
+   {
+      gpu_ring_commit(1 + plen);
+      return;
+   }
+   gpu_left_command(cc, rec + 2);
    gpu_ring_commit(1 + plen);
+   gpu_left.last = gpu_w_pos;
 }
 
 /* A CPU-to-VRAM transfer of words words starts.  Under a GPU renderer
@@ -958,7 +1105,20 @@ static void gpu_thread_scanout(const MDFN_Surface *surface,
       int32_t dest_line, uint32_t y, bool rgb24, bool skip_margin,
       int32_t udx_start, int32_t udx_end, uint32_t udmw, int32_t ufb_x)
 {
-   uint32_t *rec = gpu_ring_reserve(10);
+   uint32_t *rec;
+   const int32_t up    = GPU.upscale_factor;
+   const int32_t width = udx_end > udx_start ? (udx_end - udx_start) / up : 0;
+
+   gpu_left_turn();
+   if (     gpu_scan_now(dest_line, 0)
+         && !gpu_left_vram((uint32_t)(ufb_x / (2 * up)), y,
+            (uint32_t)(rgb24 ? width + (width >> 1) + 2 : width + 1)))
+   {
+      gpu_scanout_line(surface, dest_line, y, rgb24, skip_margin, udx_start,
+            udx_end, udmw, ufb_x, GPU.vram, GPU.upscale_factor);
+      return;
+   }
+   rec    = gpu_ring_reserve(10);
    rec[0] = GPU_REC(GPU_REC_SCANOUT, 9);
    gpu_put_ptr(rec + 1, surface);
    rec[3] = (uint32_t)dest_line;
@@ -969,19 +1129,30 @@ static void gpu_thread_scanout(const MDFN_Surface *surface,
    rec[8] = udmw;
    rec[9] = (uint32_t)ufb_x;
    gpu_ring_commit(10);
+   gpu_left_surface(dest_line);
 }
 
+/* (from one surface to another) */
 static void gpu_thread_copy(void *dst, const void *src, size_t bytes)
 {
-   uint32_t *rec = gpu_ring_reserve(6);
+   uint32_t *rec;
+   if (gpu_scan_now(0, gpu_left.surface))
+   {
+      memcpy(dst, src, bytes);
+      return;
+   }
+   rec    = gpu_ring_reserve(6);
    rec[0] = GPU_REC(GPU_REC_COPY, 5);
    gpu_put_ptr(rec + 1, dst);
    gpu_put_ptr(rec + 3, src);
    rec[5] = (uint32_t)bytes;
    gpu_ring_commit(6);
+   gpu_left_surface(-1);
 }
 
-static void gpu_thread_rect(uint16_t *dst, unsigned dpitch,
+/* Its record's end, and a picture's: when that is done the pixels are there
+ * (gpu_thread_picture) */
+static size_t gpu_thread_rect(uint16_t *dst, unsigned dpitch,
       const uint16_t *src, unsigned spitch, unsigned words, unsigned rows)
 {
    uint32_t *rec = gpu_ring_reserve(9);
@@ -993,14 +1164,30 @@ static void gpu_thread_rect(uint16_t *dst, unsigned dpitch,
    rec[7] = words;
    rec[8] = rows;
    gpu_ring_commit(9);
+   /* (back from the stash, anywhere in VRAM) */
+   if (dst >= GPU.vram && dst < GPU.vram + (size_t)512 * GPU.native_row_stride)
+   {
+      memset(gpu_left.tiles[1], 0xFF, sizeof(gpu_left.tiles[1]));
+      gpu_left.last = gpu_w_pos;
+   }
+   return gpu_w_pos;
 }
 
 static void gpu_thread_picture(const MDFN_Surface *surface,
       int32_t dest_line, uint32_t y, const uint16_t *src, unsigned spitch,
       bool skip_margin, int32_t udx_start, int32_t udx_end, uint32_t udmw,
-      int32_t ufb_x)
+      int32_t ufb_x, size_t source)
 {
-   uint32_t *rec = gpu_ring_reserve(13);
+   uint32_t *rec;
+
+   gpu_left_turn();
+   if (gpu_scan_now(dest_line, source))
+   {
+      gpu_scanout_picture(surface, dest_line, src, spitch, skip_margin,
+            udx_start, udx_end, udmw, ufb_x, GPU.upscale_factor);
+      return;
+   }
+   rec     = gpu_ring_reserve(13);
    rec[0]  = GPU_REC(GPU_REC_PICTURE, 12);
    gpu_put_ptr(rec + 1, surface);
    rec[3]  = (uint32_t)dest_line;
@@ -1013,6 +1200,7 @@ static void gpu_thread_picture(const MDFN_Surface *surface,
    rec[11] = udmw;
    rec[12] = (uint32_t)ufb_x;
    gpu_ring_commit(13);
+   gpu_left_surface(dest_line);
 }
 
 static void gpu_thread_lane(bool free, bool dropped)
@@ -1021,6 +1209,7 @@ static void gpu_thread_lane(bool free, bool dropped)
    rec[0] = GPU_REC(GPU_REC_LANE, 1);
    rec[1] = (free ? 1u : 0u) | (dropped ? 2u : 0u);
    gpu_ring_commit(2);
+   gpu_left.clip = false;
 }
 
 /* A picture's records (gpu_back_picture) */
@@ -1031,7 +1220,7 @@ static void gpu_thread_ov_begin(void)
    gpu_ring_commit(1);
 }
 
-static void gpu_thread_ov_capture(uint16_t *dst, unsigned dpitch,
+static size_t gpu_thread_ov_capture(uint16_t *dst, unsigned dpitch,
       unsigned x, unsigned y, unsigned w, unsigned h)
 {
    uint32_t *rec = gpu_ring_reserve(6);
@@ -1041,6 +1230,7 @@ static void gpu_thread_ov_capture(uint16_t *dst, unsigned dpitch,
    rec[4] = x | (y << 16);
    rec[5] = w | (h << 16);
    gpu_ring_commit(6);
+   return gpu_w_pos;
 }
 
 static void gpu_thread_fbwrite_ov(uint32_t word)
@@ -1054,12 +1244,19 @@ static void gpu_thread_fbwrite_ov(uint32_t word)
 static void gpu_thread_clear(MDFN_Surface *surface, int32_t rows,
       int32_t cols)
 {
-   uint32_t *rec = gpu_ring_reserve(5);
+   uint32_t *rec;
+   if (gpu_scan_now(0, gpu_left.surface))
+   {
+      gpu_surface_clear_now(surface, rows, cols);
+      return;
+   }
+   rec    = gpu_ring_reserve(5);
    rec[0] = GPU_REC(GPU_REC_CLEAR, 4);
    gpu_put_ptr(rec + 1, surface);
    rec[3] = (uint32_t)rows;
    rec[4] = (uint32_t)cols;
    gpu_ring_commit(5);
+   gpu_left_surface(-1);
 }
 
 /* Wait for the GPU thread to finish everything handed to it. */
@@ -1130,6 +1327,7 @@ static void gpu_back_push(void)
    gpu_disp_sent[2]    = GPU.field_ram_readout;
    gpu_disp_valid      = true;
    gpu_back_stale      = false;
+   gpu_left_none();
 }
 
 /* Before the GPU's state is read or changed from outside the GP0 stream:
@@ -1182,6 +1380,7 @@ static void gpu_thread_start(unsigned lanes)
    retro_atomic_int_init(&gpu_batch_gen, 0);
    retro_atomic_int_init(&gpu_batch_left, 0);
    gpu_w_pos = gpu_w_pub = gpu_w_woke = gpu_r_seen = 0;
+   memset(&gpu_left, 0, sizeof(gpu_left));
    gpu_fbw_hdr = NULL;
    gpu_lane_count = 1;
    gpu_workers_n  = 0;
@@ -1298,9 +1497,10 @@ void GPU_ThreadFrameEnd(void)
 {
    if (GPU.role != GPU_ROLE_FRONT)
       return;
-   /* The software renderer presents what the GPU thread scanned out;
-    * the GPU renderers present their own picture and keep going. */
-   if (rhi_intf_is_type() == RHI_SOFTWARE)
+   /* The software renderer presents what has been scanned out, a line of
+    * which the GPU thread may have left to do. What it has else is for
+    * pictures to come; and the GPU renderers present their own. */
+   if (rhi_intf_is_type() == RHI_SOFTWARE && gpu_ring_ahead(gpu_left.surface))
       gpu_thread_drain();
    else
    {
@@ -1328,17 +1528,17 @@ static INLINE void gpu_thread_scanout(const MDFN_Surface *surface,
       int32_t dest_line, uint32_t y, bool rgb24, bool skip_margin,
       int32_t udx_start, int32_t udx_end, uint32_t udmw, int32_t ufb_x) { }
 static INLINE void gpu_thread_copy(void *dst, const void *src, size_t bytes) { }
-static INLINE void gpu_thread_rect(uint16_t *dst, unsigned dpitch,
-      const uint16_t *src, unsigned spitch, unsigned words, unsigned rows) { }
+static INLINE size_t gpu_thread_rect(uint16_t *dst, unsigned dpitch,
+      const uint16_t *src, unsigned spitch, unsigned words, unsigned rows) { return 0; }
 static INLINE void gpu_thread_picture(const MDFN_Surface *surface,
       int32_t dest_line, uint32_t y, const uint16_t *src, unsigned spitch,
       bool skip_margin, int32_t udx_start, int32_t udx_end, uint32_t udmw,
-      int32_t ufb_x) { }
+      int32_t ufb_x, size_t source) { }
 static INLINE void gpu_thread_clear(MDFN_Surface *surface, int32_t rows,
       int32_t cols) { }
 static INLINE void gpu_thread_ov_begin(void) { }
-static INLINE void gpu_thread_ov_capture(uint16_t *dst, unsigned dpitch,
-      unsigned x, unsigned y, unsigned w, unsigned h) { }
+static INLINE size_t gpu_thread_ov_capture(uint16_t *dst, unsigned dpitch,
+      unsigned x, unsigned y, unsigned w, unsigned h) { return 0; }
 static INLINE void gpu_thread_fbwrite_ov(uint32_t word) { }
 static INLINE void gpu_thread_drain(void) { }
 static INLINE void gpu_thread_settle(void) { }

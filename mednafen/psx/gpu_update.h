@@ -593,7 +593,7 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                            gpu_thread_picture(GPU.surface, dest_line, vram_y,
                                  snap_row, 1024u * GPU.upscale_factor,
                                  skip_margin, udx_start, udx_end, udmw,
-                                 vram_fbx);
+                                 vram_fbx, gpu_stock_snap_end);
                         else
                            gpu_scanout_picture(GPU.surface, dest_line,
                                  snap_row, 1024u * GPU.upscale_factor,

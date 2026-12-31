@@ -103,17 +103,17 @@ static void      gpu_thread_scanout(const MDFN_Surface *surface,
       int32_t dest_line, uint32_t y, bool rgb24, bool skip_margin,
       int32_t udx_start, int32_t udx_end, uint32_t udmw, int32_t ufb_x);
 static void      gpu_thread_copy(void *dst, const void *src, size_t bytes);
-static void      gpu_thread_rect(uint16_t *dst, unsigned dpitch,
+static size_t    gpu_thread_rect(uint16_t *dst, unsigned dpitch,
       const uint16_t *src, unsigned spitch, unsigned words, unsigned rows);
 static void      gpu_thread_picture(const MDFN_Surface *surface,
       int32_t dest_line, uint32_t y, const uint16_t *src, unsigned spitch,
       bool skip_margin, int32_t udx_start, int32_t udx_end, uint32_t udmw,
-      int32_t ufb_x);
+      int32_t ufb_x, size_t source);
 static void      gpu_thread_clear(MDFN_Surface *surface, int32_t rows,
       int32_t cols);
 static void      gpu_thread_fbwrite_ov(uint32_t word);
 static void      gpu_thread_ov_begin(void);
-static void      gpu_thread_ov_capture(uint16_t *dst, unsigned dpitch,
+static size_t    gpu_thread_ov_capture(uint16_t *dst, unsigned dpitch,
       unsigned x, unsigned y, unsigned w, unsigned h);
 static void      gpu_thread_drain(void);
 static void      gpu_thread_settle(void);
@@ -350,6 +350,7 @@ typedef struct pm_pic_entry
 {
    uint64_t gen;        /* 0: none */
    size_t   off;        /* words into the pool */
+   size_t   drawn;      /* the GPU thread's record that has it there */
    uint16_t w, h;       /* the console's pixels */
 } pm_pic_entry_t;
 
@@ -1138,6 +1139,8 @@ static size_t           gpu_stock_snap_cap;   /* in pixels */
 static uint32_t         gpu_stock_snap_y0;
 static uint32_t         gpu_stock_snap_rows;  /* 0: none taken */
 static uint8_t          gpu_stock_snap_up;
+static size_t           gpu_stock_snap_end;   /* the GPU thread's record that
+                                               * has the last of them there */
 static void gpu_stock_rescan(uint32_t was_x, uint32_t was_y);
 static void gpu_stock_snap_take(void);
 
@@ -3103,7 +3106,7 @@ static void gpu_stock_snap_take(void)
       if (n > rows - done)
          n = rows - done;
       if (GPU.role == GPU_ROLE_FRONT)
-         gpu_thread_rect(gpu_stock_snap + (size_t)done * up * pitch,
+         gpu_stock_snap_end = gpu_thread_rect(gpu_stock_snap + (size_t)done * up * pitch,
                (unsigned)pitch, GPU.vram + (size_t)y * up * pitch,
                (unsigned)pitch, (unsigned)pitch, n * up);
       else
@@ -3601,7 +3604,8 @@ static pm_pic_entry_t *pm_pic_alloc(unsigned w, unsigned h)
          kept = want;
       }
    }
-   e->gen = pm_pic.gen_next++;
+   e->gen   = pm_pic.gen_next++;
+   e->drawn = 0;
    e->off = pm_pic.pool_head;
    e->w   = (uint16_t)w;
    e->h   = (uint16_t)h;
@@ -3693,7 +3697,7 @@ static bool pm_pic_scan(const MDFN_Surface *surface, int32_t dest_line,
    if (GPU.role == GPU_ROLE_FRONT)
       gpu_thread_picture(surface, dest_line, y, src, spitch, skip_margin,
             dx_start * (int32_t)up, dx_end * (int32_t)up, dmw * up,
-            (int32_t)(col * 2 * up));
+            (int32_t)(col * 2 * up), e->drawn);
    else
       gpu_scanout_picture(surface, dest_line, src, spitch, skip_margin,
             dx_start * (int32_t)up, dx_end * (int32_t)up, dmw * up,
@@ -3957,7 +3961,7 @@ void GPU_Picture(uint32_t address)
                if (rhi_intf_is_type() != RHI_SOFTWARE)
                   ;
                else if (GPU.role == GPU_ROLE_FRONT)
-                  gpu_thread_ov_capture(pm_pic.pool + e->off, r.w * up,
+                  e->drawn = gpu_thread_ov_capture(pm_pic.pool + e->off, r.w * up,
                         r.x, r.y, r.w, r.h);
                else
                   gpu_ov_capture(&GPU, pm_pic.pool + e->off, r.w * up,
@@ -4624,8 +4628,6 @@ void GPU_FlushDeferredScanout(MDFN_Surface *target)
    uint32_t *pixels;
    unsigned r;
 
-   gpu_thread_drain();
-
    /* Fast path and HW-renderer safety:  with no deferred records
     * there's nothing to flush, and dereferencing GPU.surface below
     * would crash on the HW renderers where alloc_surface() now
@@ -4634,6 +4636,8 @@ void GPU_FlushDeferredScanout(MDFN_Surface *target)
     * needed". */
    if (deferred_scanout_count == 0)
       return;
+
+   gpu_thread_drain();
 
    if (target)
    {
