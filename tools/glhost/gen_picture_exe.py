@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the PS-X EXE for what is drawn from a picture drawn earlier
-(filter_lanes.sh and msaa_lanes.sh). Drawn once, on a white screen, all as
-raw 16-bit textures:
+(filter_lanes.sh, msaa_lanes.sh and color_lanes.sh). Drawn once, on a white
+screen, all as raw 16-bit textures:
 
 (16,16)   a white triangle drawn on colour 0, which is transparent: with or
           without multi-sampling nothing of it is seen on the white
@@ -11,7 +11,11 @@ raw 16-bit textures:
 (96,144)  the same from a VRAM copy of it
 (176,144) the same from a copy that took drawn pixels along beside it
 (160,80)  the uploaded texture tinted, and
-(240,80)  the same from that last copy"""
+(240,80)  the same from that last copy
+
+With "fade": 16 grey bars, of 1, 3, 5... of 31, and parts of them drawn on
+themselves again: rows 40-79 forty times at a shade of 127, 90-129 ten times
+at 144, and 140-179 forty times at 128, which is as it is."""
 import random, struct, sys
 BASE = 0xA0010000
 DEST = 0xA0100000
@@ -73,6 +77,19 @@ gp0(0xE6000000)
 wait_ready()
 gp0(0x02000000); gp0(xy(320, 0)); gp0(xy(704, 512))
 gp0(0x02F8F8F8); gp0(xy(0, 0)); gp0(xy(320, 240))
+if 'fade' in sys.argv[2:]:
+    for i in range(16):
+        grey = (i * 2 + 1) << 3
+        rect(i * 16, 0, 16, 240, grey << 16 | grey << 8 | grey)
+    for shade, y, times in ((127, 40, 40), (144, 90, 10), (128, 140, 40)):
+        for k in range(times):
+            wait_ready()
+            gp0(0x2C000000 | shade << 16 | shade << 8 | shade)
+            for i in range(4):
+                gp0(xy((i & 1) * 255, y + (i >> 1) * 40))
+                gp0(((0x100 << 16) if i == 1 else 0) | (y + (i >> 1) * 40) << 8 | (i & 1) * 255)
+    loop = here()                      # (and nothing of the other scene)
+    emit(j(loop)); emit(NOP)
 wait_ready()
 gp0(0x20F8F8F8); gp0(xy(520, 8)); gp0(xy(624, 30)); gp0(xy(532, 120))
 for y in range(0, 64, 2):

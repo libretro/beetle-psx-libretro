@@ -11,6 +11,9 @@
 #   4. GL 4x with the software framebuffer on, switched to 2x mid-run: the
 #      framebuffer rebuild must keep the software VRAM, so the triangle
 #      still matches the reference.
+#   5. A picture drawn on itself again and again, a little darker, a little
+#      lighter and as it is, on Vulkan too: black, white and as it was, in
+#      HDR as without it.
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
 #   sh tools/glhost/color_lanes.sh [core.so]
@@ -23,6 +26,7 @@ P=beetle_psx_hw
 FRAMES=300
 
 make -s -C tools/glhost glhost
+make -s -C tools/vkhost vkhost
 mkdir -p "$OUT" "$SYS"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"
 python3 tools/glhost/gen_color_exe.py "$OUT/color.exe"
@@ -71,3 +75,32 @@ for name, check_average in (('sw', True), ('gl1x', True), ('gl30', True),
           % (name, a, t, 'OK' if ok else 'FAIL'))
 sys.exit(1 if fail else 0)
 EOF
+
+python3 tools/glhost/gen_picture_exe.py "$OUT/fade.exe" fade
+fail=0
+for how in "24bit;${P}_internal_resolution=2x" "30bit_hdr;${P}_internal_resolution=1x(native)" \
+      "30bit_hdr;${P}_internal_resolution=2x" "64bit_scrgb;${P}_internal_resolution=2x"; do
+   vars="${P}_pgxp_mode=disabled;${P}_dither_mode=disabled;${P}_renderer_software_fb=disabled;${P}_color_format=$how"
+   GLHOST_DUMP_INTERVAL=24 GLHOST_VARS="$vars" tools/glhost/glhost "$CORE" \
+      "$OUT/fade.exe" - 24 "$OUT/fade_gl" > "$OUT/fade.log" 2>&1 || { tail -5 "$OUT/fade.log"; exit 1; }
+   VKHOST_DUMP_INTERVAL=24 VKHOST_VARS="$vars;${P}_renderer=hardware_vk" tools/vkhost/vkhost "$CORE" \
+      "$OUT/fade.exe" - 24 "$OUT/fade_vk" > "$OUT/fade.log" 2>&1 || { tail -5 "$OUT/fade.log"; exit 1; }
+   for on in gl vk; do
+      python3 - "$OUT/fade_$on/frame_0024.ppm" "$on, $how" <<'EOF' || fail=1
+import sys
+d = open(sys.argv[1], 'rb').read()
+w, h = (int(v) for v in d.split(None, 3)[1:3])
+d = d[len(d) - w * h * 3:]
+s = h // 240
+at = lambda y: [d[(y * s * w + (i * 16 + 8) * s) * 3 + 1] for i in range(16)]
+was, darker, lighter, same = at(20), at(60), at(110), at(160)
+bad = []
+if max(darker) > 1: bad.append('the fade ends at %d' % max(darker))
+if max(lighter) > max(was) + 3 or min(lighter[8:]) < max(was) - 3: bad.append('white is %d and drawn lighter %d to %d' % (max(was), min(lighter[8:]), max(lighter)))
+if any(abs(a - b) > 1 for a, b in zip(was, same)): bad.append('what is drawn as it is changes: %s, %s' % (was, same))
+print('drawn on itself, %s: %s' % (sys.argv[2], '; '.join(bad) or 'black, white and as it was'))
+sys.exit(bool(bad))
+EOF
+   done
+done
+[ "$fail" = 0 ] || { echo 'color_lanes: FAIL'; exit 1; }

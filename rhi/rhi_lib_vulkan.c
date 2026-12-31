@@ -11649,7 +11649,13 @@ static void renderer_build_attribs(Renderer *self, BufferVertex *output, const V
                (int)self->render_state.palette_offset_y,
                (int)pal_w, 1);
       }
-      if (feedback)
+      /* (At a neutral shade each step is the colour as it is. Where colours
+       * are kept finer that is drawn as a raw texture, which has all of
+       * them and not the five bits it would be cut to every time.) */
+      if (feedback && psx_pgxp_color && self->render_state.texture_mode == TextureMode_ABGR1555 &&
+            vertices_have_neutral_modulation(vertices, count))
+         param = (int16_t)(param | 0x2000);
+      else if (feedback)
       {
          param = (int16_t)(param | 0x800);
          if (renderer_vk_diag())

@@ -1357,13 +1357,23 @@ STRINGIZE(
             /* Native nearest texels use the same integer colour levels as
              * framebuffer feedback. Keep filtered and HD samples on their
              * existing path so their additional precision is preserved. */
-            if (fixed_point_modulation != 0u &&
-                (frag_framebuffer_feedback != 0u || native_modulation))
+            vec3 shade8 = floor(clamp(pgxp_shading(), vec3(0.),
+                                      vec3(1.)) * 255. + vec3(0.001));
+            /* So does what was drawn and is read as 16-bit colours where
+             * colours are kept finer: a picture drawn over itself a little
+             * darker each time only gets to black by what each step cuts
+             * off, and a little lighter only stops at white by it. At a
+             * shade of 128 it stays as it is. */
+            bool fine_feedback = fixed_point_modulation == 0u &&
+                  frag_framebuffer_feedback != 0u && frag_depth_shift == 0u &&
+                  !hd_texel && shade8 != vec3(128.);
+            if (fine_feedback || (fixed_point_modulation != 0u &&
+                (frag_framebuffer_feedback != 0u || native_modulation)))
             {
                float mod_dither = float(primitive_dither_offset());
-               vec3 texel5 = floor(texel.rgb * 31. + vec3(0.5));
-               vec3 shade8 = floor(clamp(pgxp_shading(), vec3(0.),
-                                         vec3(1.)) * 255. + vec3(0.001));
+               vec3 texel5 = floor(texel.rgb * 31. +
+                     vec3(fine_feedback ? 0.06 : 0.5));
+               texel5 = min(texel5, vec3(31.));
                vec3 modulated = floor(texel5 * shade8 / 16.);
 
                /* ModTexel first truncates the 5-bit texel times the 8-bit
@@ -1372,7 +1382,8 @@ STRINGIZE(
                 * truncation, and clamps the result to a 5-bit channel. */
                vec3 q5 = clamp(floor((modulated + mod_dither) / 8.),
                                   vec3(0.), vec3(31.));
-               vec3 quantized = native_rgb5 != 0u && byte_color_storage != 0u ?
+               vec3 quantized = fine_feedback ||
+                     (native_rgb5 != 0u && byte_color_storage != 0u) ?
                      q5 * (8.0 / 255.0) : q5 / 31.0;
                if (native_rgb5 == 0u && byte_color_storage != 0u)
                   quantized = expand_color5(q5);
