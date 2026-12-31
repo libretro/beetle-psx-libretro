@@ -163,8 +163,8 @@ void PGXP_CPU_CommitLoad(uint32_t reg, uint32_t value, uint32_t written)
 void InvalidLoad(uint32_t addr, uint32_t code, uint32_t value)
 {
 	uint32_t reg = ((code >> 16) & 0x1F); /* The rt part of the instruction register */
-	PGXP_value* pD = NULL;
-	PGXP_value p = {0};
+	const PGXP_value* pD;
+	PGXP_fields p = {0};
 
 	if (reg == 0)
 		return;
@@ -183,19 +183,14 @@ void InvalidLoad(uint32_t addr, uint32_t code, uint32_t value)
 	pD = ReadMem(addr);
 
 	if (pD)
-	{
-		p.count = addr;
-		p = *pD;
-	}
+		p = PGXP_Get(pD);
 	else
-	{
 		p.count = value;
-	}
 
 	p.flags = 0;
 
 	/* invalidate register */
-	CPU_reg[reg] = p;
+	PGXP_Put(&CPU_reg[reg], p);
 }
 
 /* invalidate memory address (invalid 8 bit write) */
@@ -245,18 +240,20 @@ static inline float AddWrapLow(float value)
 /* A tagged short SLL result can gain bits in its vacated low field
  * (clip flags). Apply the native change when it stays in that field,
  * wrapping in double before rounding the packed low half. */
-static int PGXP_CPU_ShiftFieldAdd(PGXP_value *ret, uint32_t base,
-      uint32_t result)
+static int PGXP_CPU_ShiftFieldAdd(PGXP_value *dest, const PGXP_value *source,
+      uint32_t base, uint32_t result)
 {
-	uint32_t scale = 1u << (ret->flags >> PGXP_XY_SHIFT_BITS);
+	uint32_t scale = 1u << (source->flags >> PGXP_XY_SHIFT_BITS);
 	uint32_t delta = result - base;
 	double low;
+	float y = source->y;
 
 	if (delta >= scale || (base & (scale - 1)) + delta >= scale)
 		return 0;
-	low = f16Unsign(ret->x) + delta;
-	ret->x = f16Sign(low);
-	ret->y = f16Sign(ret->y + f16Overflow(low));
+	low = f16Unsign(source->x) + delta;
+	PGXP_PutAs(dest, source, result);
+	dest->x = f16Sign(low);
+	dest->y = f16Sign(y + f16Overflow(low));
 	return 1;
 }
 
@@ -266,7 +263,7 @@ void PGXP_CPU_ADDI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 	psx_value tempImm;
 	PGXP_value *source;
 	PGXP_value *dest;
-	PGXP_value ret;
+	PGXP_fields ret;
 	float of;
 
 	if (rt(instr) == 0)
@@ -275,23 +272,20 @@ void PGXP_CPU_ADDI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 	source = &CPU_reg[rs(instr)];
 	dest = &CPU_reg[rt(instr)];
 	Validate(source, rsVal);
-	ret = *source;
-	ret.value = rtVal;
 	if (imm(instr) == 0)
 	{
-		*dest = ret;
+		PGXP_PutAs(dest, source, rtVal);
 		return;
 	}
 	tempImm.d = imm(instr);
 	tempImm.sd = (int32_t)(int16_t)tempImm.w.l;	/* sign extend low 16 -> 32 */
 
-	if ((ret.flags & PGXP_XY_SHIFT_MASK) &&
-	    PGXP_CPU_ShiftFieldAdd(&ret, rsVal, rtVal))
-	{
-		*dest = ret;
+	if ((source->flags & PGXP_XY_SHIFT_MASK) &&
+	    PGXP_CPU_ShiftFieldAdd(dest, source, rsVal, rtVal))
 		return;
-	}
 
+	ret = PGXP_Get(source);
+	ret.value = rtVal;
 	ret.x = f16Unsign(ret.x);
 	ret.x += tempImm.w.l;
 
@@ -304,7 +298,7 @@ void PGXP_CPU_ADDI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 	ret.y += (ret.y >= (float)SHRT_MAX + 1.f) ? -(USHRT_MAX + 1) : (ret.y < SHRT_MIN) ? USHRT_MAX + 1 : 0.f;
 
 	ret.flags &= ~PGXP_VALUE_TAGS;
-	*dest = ret;
+	PGXP_Put(dest, ret);
 }
 
 void PGXP_CPU_ADDIU(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
@@ -317,13 +311,13 @@ void PGXP_CPU_ANDI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 {
 	/* Rt = Rs & Imm */
 	psx_value vRt;
-	PGXP_value ret;
+	PGXP_fields ret;
 
 	if (rt(instr) == 0)
 		return;
 
 	Validate(&CPU_reg[rs(instr)], rsVal);
-	ret = CPU_reg[rs(instr)];
+	ret = PGXP_Get(&CPU_reg[rs(instr)]);
 
 	vRt.d = rtVal;
 
@@ -347,30 +341,27 @@ void PGXP_CPU_ANDI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 	ret.flags |= VALID_1;
 
 	ret.flags &= ~PGXP_VALUE_TAGS;
-	CPU_reg[rt(instr)] = ret;
-	CPU_reg[rt(instr)].value = rtVal;
+	ret.value = rtVal;
+	PGXP_Put(&CPU_reg[rt(instr)], ret);
 }
 
 void PGXP_CPU_ORI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 {
 	/* Rt = Rs | Imm */
 	psx_value vRt;
-	PGXP_value ret;
+	PGXP_fields ret;
 
 	if (rt(instr) == 0)
 		return;
 
 	Validate(&CPU_reg[rs(instr)], rsVal);
-	ret = CPU_reg[rs(instr)];
-	ret.value = rtVal;
 
 	/* Clip flags ORed into a tagged position's vacated field. */
-	if (imm(instr) != 0 && (ret.flags & PGXP_XY_SHIFT_MASK) &&
-	    PGXP_CPU_ShiftFieldAdd(&ret, rsVal, rtVal))
-	{
-		CPU_reg[rt(instr)] = ret;
+	if (imm(instr) != 0 && (CPU_reg[rs(instr)].flags & PGXP_XY_SHIFT_MASK) &&
+	    PGXP_CPU_ShiftFieldAdd(&CPU_reg[rt(instr)], &CPU_reg[rs(instr)],
+			rsVal, rtVal))
 		return;
-	}
+	ret = PGXP_Get(&CPU_reg[rs(instr)]);
 
 	vRt.d = rtVal;
 
@@ -390,20 +381,20 @@ void PGXP_CPU_ORI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 	 * checks the native payload before using it. */
 	if (imm(instr) != 0)
 		ret.flags &= ~(PGXP_COLOR | PGXP_XY_SHIFT_MASK);
-	CPU_reg[rt(instr)] = ret;
+	PGXP_Put(&CPU_reg[rt(instr)], ret);
 }
 
 void PGXP_CPU_XORI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 {
 	/* Rt = Rs ^ Imm */
 	psx_value vRt;
-	PGXP_value ret;
+	PGXP_fields ret;
 
 	if (rt(instr) == 0)
 		return;
 
 	Validate(&CPU_reg[rs(instr)], rsVal);
-	ret = CPU_reg[rs(instr)];
+	ret = PGXP_Get(&CPU_reg[rs(instr)]);
 
 	vRt.d = rtVal;
 
@@ -421,7 +412,7 @@ void PGXP_CPU_XORI(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 	ret.value = rtVal;
 	if (imm(instr) != 0)
 		ret.flags &= ~PGXP_VALUE_TAGS;
-	CPU_reg[rt(instr)] = ret;
+	PGXP_Put(&CPU_reg[rt(instr)], ret);
 }
 
 /* Comparisons have architectural Boolean results, not interpolated
@@ -431,9 +422,11 @@ static void PGXP_CPU_SetBoolean(uint32_t reg, uint32_t value)
 {
 	if (reg != 0)
 	{
-		CPU_reg[reg] = PGXP_value_zero;
-		CPU_reg[reg].x = (float)value;
-		CPU_reg[reg].value = value;
+		PGXP_fields ret = {0};
+		ret.x = (float)value;
+		ret.flags = VALID_01;
+		ret.value = value;
+		PGXP_Put(&CPU_reg[reg], ret);
 	}
 }
 
@@ -453,14 +446,15 @@ void PGXP_CPU_SLTIU(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 void PGXP_CPU_LUI(uint32_t instr, uint32_t rtVal)
 {
 	/*Rt = Imm << 16 */
+	PGXP_fields ret = {0};
 	if (rt(instr) == 0)
 		return;
 
-	CPU_reg[rt(instr)] = PGXP_value_zero;
-	CPU_reg[rt(instr)].y = (float)(int16_t)imm(instr);
-	CPU_reg[rt(instr)].hFlags = VALID_HALF;
-	CPU_reg[rt(instr)].value = rtVal;
-	CPU_reg[rt(instr)].flags = VALID_01;
+	ret.y = (float)(int16_t)imm(instr);
+	ret.flags = VALID_01;
+	ret.tail = PGXP_HALF_HIGH;
+	ret.value = rtVal;
+	PGXP_Put(&CPU_reg[rt(instr)], ret);
 }
 
 /* ============================================================
@@ -475,7 +469,7 @@ void PGXP_CPU_ADD(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uint32_t rtVal
 	PGXP_value *left;
 	PGXP_value *right;
 	PGXP_value *dest;
-	PGXP_value ret;
+	PGXP_fields ret, other;
 	int left_valid;
 	int right_valid;
 	float of;
@@ -493,14 +487,12 @@ void PGXP_CPU_ADD(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uint32_t rtVal
 	 * Preserve the complete other operand shadow instead of blending. */
 	if (!right_reg)
 	{
-		*dest = *left;
-		dest->value = rdVal;
+		PGXP_PutAs(dest, left, rdVal);
 		return;
 	}
 	if (!left_reg)
 	{
-		*dest = *right;
-		dest->value = rdVal;
+		PGXP_PutAs(dest, right, rdVal);
 		return;
 	}
 
@@ -516,30 +508,29 @@ void PGXP_CPU_ADD(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uint32_t rtVal
 			MakeValidIfNeeded(left, rsVal);
 	}
 
-	ret = *left;
+	ret = PGXP_Get(left);
+	other = PGXP_Get(right);
 
 	ret.x = f16Unsign(ret.x);
-	ret.x += f16Unsign(right->x);
+	ret.x += f16Unsign(other.x);
 
 	/* carry on over/underflow */
 	of = (ret.x >= (float)USHRT_MAX + 1.f) ? 1.f : (ret.x < 0) ? -1.f : 0.f;
 	ret.x = AddWrapLow(ret.x);
-	ret.y += right->y + of;
+	ret.y += other.y + of;
 
 	/* truncate on overflow/underflow */
 	ret.y += (ret.y >= (float)SHRT_MAX + 1.f) ? -(USHRT_MAX + 1) : (ret.y < SHRT_MIN) ? USHRT_MAX + 1 : 0.f;
 
 	/* TODO: decide which "z/w" component to use */
 
-	ret.halfFlags[0] &= right->halfFlags[0];
-	ret.gFlags |= right->gFlags;
-	ret.lFlags |= right->lFlags;
-	ret.hFlags |= right->hFlags;
+	ret.flags &= other.flags | ~PGXP_FLAGS_01;
+	ret.tail |= other.tail;
 
 	ret.value = rdVal;
 
 	ret.flags &= ~PGXP_VALUE_TAGS;
-	*dest = ret;
+	PGXP_Put(dest, ret);
 }
 
 void PGXP_CPU_ADDU(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uint32_t rtVal)
@@ -565,14 +556,13 @@ void PGXP_CPU_ADDU_Identity(uint32_t instr, uint32_t rdVal, uint32_t rsVal)
 	}
 
 	Validate(&CPU_reg[source], rsVal);
-	CPU_reg[dest] = CPU_reg[source];
-	CPU_reg[dest].value = rdVal;
+	PGXP_PutAs(&CPU_reg[dest], &CPU_reg[source], rdVal);
 }
 
 void PGXP_CPU_SUB(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uint32_t rtVal)
 {
 	/* Rd = Rs - Rt (signed) */
-	PGXP_value ret;
+	PGXP_fields ret, other;
 	float of;
 
 	if (rd(instr) == 0)
@@ -583,8 +573,7 @@ void PGXP_CPU_SUB(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uint32_t rtVal
 
 	if (rt(instr) == 0)
 	{
-		CPU_reg[rd(instr)] = CPU_reg[rs(instr)];
-		CPU_reg[rd(instr)].value = rdVal;
+		PGXP_PutAs(&CPU_reg[rd(instr)], &CPU_reg[rs(instr)], rdVal);
 		return;
 	}
 
@@ -595,28 +584,27 @@ void PGXP_CPU_SUB(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uint32_t rtVal
 		MakeValid(&CPU_reg[rt(instr)], rtVal);
 	}
 
-	ret = CPU_reg[rs(instr)];
+	ret = PGXP_Get(&CPU_reg[rs(instr)]);
+	other = PGXP_Get(&CPU_reg[rt(instr)]);
 
 	ret.x = f16Unsign(ret.x);
-	ret.x -= f16Unsign(CPU_reg[rt(instr)].x);
+	ret.x -= f16Unsign(other.x);
 
 	/* carry on over/underflow */
 	of = (ret.x >= (float)USHRT_MAX + 1.f) ? 1.f : (ret.x < 0) ? -1.f : 0.f;
-	ret.x = f16Sign(ret.x);
-	ret.y -= CPU_reg[rt(instr)].y - of;
+	ret.x = AddWrapLow(ret.x);
+	ret.y -= other.y - of;
 
 	/* truncate on overflow/underflow */
 	ret.y += (ret.y >= (float)SHRT_MAX + 1.f) ? -(USHRT_MAX + 1) : (ret.y < SHRT_MIN) ? USHRT_MAX + 1 : 0.f;
 
-	ret.halfFlags[0] &= CPU_reg[rt(instr)].halfFlags[0];
-	ret.gFlags |= CPU_reg[rt(instr)].gFlags;
-	ret.lFlags |= CPU_reg[rt(instr)].lFlags;
-	ret.hFlags |= CPU_reg[rt(instr)].hFlags;
+	ret.flags &= other.flags | ~PGXP_FLAGS_01;
+	ret.tail |= other.tail;
 
 	ret.value = rdVal;
 
 	ret.flags &= ~PGXP_VALUE_TAGS;
-	CPU_reg[rd(instr)] = ret;
+	PGXP_Put(&CPU_reg[rd(instr)], ret);
 }
 
 void PGXP_CPU_SUBU(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uint32_t rtVal)
@@ -628,7 +616,7 @@ void PGXP_CPU_SUBU(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uint32_t rtVa
 static void PGXP_CPU_Bitwise(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uint32_t rtVal)
 {
 	psx_value vald, vals, valt;
-	PGXP_value ret = {0};
+	PGXP_fields ret, left, right;
 
 	if (rd(instr) == 0)
 		return;
@@ -657,8 +645,7 @@ static void PGXP_CPU_Bitwise(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uin
 		}
 		if (color)
 		{
-			CPU_reg[rd(instr)] = *color;
-			CPU_reg[rd(instr)].value = rdVal;
+			PGXP_PutAs(&CPU_reg[rd(instr)], color, rdVal);
 			return;
 		}
 	}
@@ -670,80 +657,68 @@ static void PGXP_CPU_Bitwise(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uin
 		MakeValid(&CPU_reg[rt(instr)], rtVal);
 	}
 
+	left   = PGXP_Get(&CPU_reg[rs(instr)]);
+	right  = PGXP_Get(&CPU_reg[rt(instr)]);
 	vald.d = rdVal;
 	vals.d = rsVal;
 	valt.d = rtVal;
 
-	/*	CPU_reg[rd(instr)].valid = CPU_reg[rs(instr)].valid && CPU_reg[rt(instr)].valid; */
-	ret.flags = VALID_01;
-
+	/* Each half that is an operand's is that operand's, precise or not */
 	if (vald.w.l == 0)
 	{
-		ret.x = 0.f;
-		ret.lFlags = VALID_HALF;
+		ret.x     = 0.f;
+		ret.flags = VALID_0;
+		ret.tail  = PGXP_HALF_LOW;
 	}
-	else if (vald.w.l == vals.w.l)
+	else if (vald.w.l == vals.w.l || vald.w.l == valt.w.l)
 	{
-		ret.x = CPU_reg[rs(instr)].x;
-		ret.lFlags = CPU_reg[rs(instr)].lFlags;
-		ret.compFlags[0] = CPU_reg[rs(instr)].compFlags[0];
-	}
-	else if (vald.w.l == valt.w.l)
-	{
-		ret.x = CPU_reg[rt(instr)].x;
-		ret.lFlags = CPU_reg[rt(instr)].lFlags;
-		ret.compFlags[0] = CPU_reg[rt(instr)].compFlags[0];
+		const PGXP_fields *half = vald.w.l == vals.w.l ? &left : &right;
+		ret.x     = half->x;
+		ret.flags = half->flags & PGXP_FLAGS_0;
+		ret.tail  = half->tail & PGXP_TAIL_LOW;
 	}
 	else
 	{
-		ret.x = (float)vald.sw.l;
-		ret.compFlags[0] = VALID;
-		ret.lFlags = 0;
+		ret.x     = (float)vald.sw.l;
+		ret.flags = VALID_0;
+		ret.tail  = 0;
 	}
 
 	if (vald.w.h == 0)
 	{
-		ret.y = 0.f;
-		ret.hFlags = VALID_HALF;
+		ret.y      = 0.f;
+		ret.flags |= VALID_1;
+		ret.tail  |= PGXP_HALF_HIGH;
 	}
-	else if (vald.w.h == vals.w.h)
+	else if (vald.w.h == vals.w.h || vald.w.h == valt.w.h)
 	{
-		ret.y = CPU_reg[rs(instr)].y;
-		ret.hFlags = CPU_reg[rs(instr)].hFlags;
-		ret.compFlags[1] &= CPU_reg[rs(instr)].compFlags[1];
-	}
-	else if (vald.w.h == valt.w.h)
-	{
-		ret.y = CPU_reg[rt(instr)].y;
-		ret.hFlags = CPU_reg[rt(instr)].hFlags;
-		ret.compFlags[1] &= CPU_reg[rt(instr)].compFlags[1];
+		const PGXP_fields *half = vald.w.h == vals.w.h ? &left : &right;
+		ret.y      = half->y;
+		ret.flags |= half->flags & VALID_1;
+		ret.tail  |= half->tail & PGXP_TAIL_HIGH;
 	}
 	else
 	{
-		ret.y = (float)vald.sw.h;
-		ret.compFlags[1] = VALID;
-		ret.hFlags = 0;
+		ret.y      = (float)vald.sw.h;
+		ret.flags |= VALID_1;
 	}
-
-	/* iCB Hack: Force validity if even one half is valid
-	 *if ((ret.hFlags & VALID_HALF) || (ret.lFlags & VALID_HALF))
-	 *	ret.valid = 1;
-	 * /iCB Hack */
 
 	/* Get a valid W */
-	if ((CPU_reg[rs(instr)].flags & VALID_2) == VALID_2)
+	ret.z = 0.f;
+	if (left.flags & VALID_2)
 	{
-		ret.z = CPU_reg[rs(instr)].z;
-		ret.compFlags[2] = CPU_reg[rs(instr)].compFlags[2];
+		ret.z      = left.z;
+		ret.flags |= left.flags & PGXP_FLAGS_2;
 	}
-	else if((CPU_reg[rt(instr)].flags & VALID_2) == VALID_2)
+	else if (right.flags & VALID_2)
 	{
-		ret.z = CPU_reg[rt(instr)].z;
-		ret.compFlags[2] = CPU_reg[rt(instr)].compFlags[2];
+		ret.z      = right.z;
+		ret.flags |= right.flags & PGXP_FLAGS_2;
 	}
 
+	ret.count = 0;
 	ret.value = rdVal;
-	CPU_reg[rd(instr)] = ret;
+	PGXP_Put(&CPU_reg[rd(instr)], ret);
 }
 
 void PGXP_CPU_AND(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uint32_t rtVal)
@@ -798,6 +773,7 @@ void PGXP_CPU_MULT(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsVa
 	/* Hi/Lo = Rs * Rt (signed) */
 	double xx, xy, yx, yy;
 	double lx = 0, ly = 0, hx = 0, hy = 0;
+	PGXP_fields ret;
 
 	Validate(&CPU_reg[rs(instr)], rsVal);
 	Validate(&CPU_reg[rt(instr)], rtVal);
@@ -809,11 +785,8 @@ void PGXP_CPU_MULT(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsVa
 		MakeValid(&CPU_reg[rt(instr)], rtVal);
 	}
 
-	CPU_Lo = CPU_Hi = CPU_reg[rs(instr)];
-	CPU_Lo.flags &= ~PGXP_VALUE_TAGS;
-	CPU_Hi.flags &= ~PGXP_VALUE_TAGS;
-
-	CPU_Lo.halfFlags[0] = CPU_Hi.halfFlags[0] = (CPU_reg[rs(instr)].halfFlags[0] & CPU_reg[rt(instr)].halfFlags[0]);
+	ret = PGXP_Get(&CPU_reg[rs(instr)]);
+	ret.flags &= ~PGXP_VALUE_TAGS & (CPU_reg[rt(instr)].flags | ~PGXP_FLAGS_01);
 
 	/* Multiply out components */
 	xx = f16Unsign(CPU_reg[rs(instr)].x) * f16Unsign(CPU_reg[rt(instr)].x);
@@ -832,13 +805,14 @@ void PGXP_CPU_MULT(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsVa
 
 	hy = f16Overflow(hx);
 
-	CPU_Lo.x = f16Sign(lx);
-	CPU_Lo.y = f16Sign(ly);
-	CPU_Hi.x = f16Sign(hx);
-	CPU_Hi.y = f16Sign(hy);
-
-	CPU_Lo.value = loVal;
-	CPU_Hi.value = hiVal;
+	ret.x = f16Sign(lx);
+	ret.y = f16Sign(ly);
+	ret.value = loVal;
+	PGXP_Put(&CPU_Lo, ret);
+	ret.x = f16Sign(hx);
+	ret.y = f16Sign(hy);
+	ret.value = hiVal;
+	PGXP_Put(&CPU_Hi, ret);
 }
 
 void PGXP_CPU_MULTU(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsVal, uint32_t rtVal)
@@ -846,6 +820,7 @@ void PGXP_CPU_MULTU(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsV
 	/* Hi/Lo = Rs * Rt (unsigned) */
 	double xx, xy, yx, yy;
 	double lx = 0, ly = 0, hx = 0, hy = 0;
+	PGXP_fields ret;
 
 	Validate(&CPU_reg[rs(instr)], rsVal);
 	Validate(&CPU_reg[rt(instr)], rtVal);
@@ -857,11 +832,8 @@ void PGXP_CPU_MULTU(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsV
 		MakeValid(&CPU_reg[rt(instr)], rtVal);
 	}
 
-	CPU_Lo = CPU_Hi = CPU_reg[rs(instr)];
-	CPU_Lo.flags &= ~PGXP_VALUE_TAGS;
-	CPU_Hi.flags &= ~PGXP_VALUE_TAGS;
-
-	CPU_Lo.halfFlags[0] = CPU_Hi.halfFlags[0] = (CPU_reg[rs(instr)].halfFlags[0] & CPU_reg[rt(instr)].halfFlags[0]);
+	ret = PGXP_Get(&CPU_reg[rs(instr)]);
+	ret.flags &= ~PGXP_VALUE_TAGS & (CPU_reg[rt(instr)].flags | ~PGXP_FLAGS_01);
 
 	/* Multiply out components */
 	xx = f16Unsign(CPU_reg[rs(instr)].x) * f16Unsign(CPU_reg[rt(instr)].x);
@@ -880,13 +852,14 @@ void PGXP_CPU_MULTU(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsV
 
 	hy = f16Overflow(hx);
 
-	CPU_Lo.x = f16Sign(lx);
-	CPU_Lo.y = f16Sign(ly);
-	CPU_Hi.x = f16Sign(hx);
-	CPU_Hi.y = f16Sign(hy);
-
-	CPU_Lo.value = loVal;
-	CPU_Hi.value = hiVal;
+	ret.x = f16Sign(lx);
+	ret.y = f16Sign(ly);
+	ret.value = loVal;
+	PGXP_Put(&CPU_Lo, ret);
+	ret.x = f16Sign(hx);
+	ret.y = f16Sign(hy);
+	ret.value = hiVal;
+	PGXP_Put(&CPU_Hi, ret);
 }
 
 /* DIV interprets its inputs as scalar words. After a short right shift,
@@ -917,6 +890,7 @@ void PGXP_CPU_DIV(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsVal
 	/* Lo = Rs / Rt (signed)
 	 * Hi = Rs % Rt (signed) */
 	double vs, vt, lo, hi;
+	PGXP_fields ret;
 
 	Validate(&CPU_reg[rs(instr)], rsVal);
 	Validate(&CPU_reg[rt(instr)], rtVal);
@@ -928,31 +902,31 @@ void PGXP_CPU_DIV(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsVal
 		MakeValid(&CPU_reg[rt(instr)], rtVal);
 	}
 
-	CPU_Lo = CPU_Hi = CPU_reg[rs(instr)];
-	CPU_Lo.flags &= ~PGXP_VALUE_TAGS;
-	CPU_Hi.flags &= ~PGXP_VALUE_TAGS;
-
-	CPU_Lo.halfFlags[0] = CPU_Hi.halfFlags[0] = (CPU_reg[rs(instr)].halfFlags[0] & CPU_reg[rt(instr)].halfFlags[0]);
+	ret = PGXP_Get(&CPU_reg[rs(instr)]);
+	ret.flags &= ~PGXP_VALUE_TAGS & (CPU_reg[rt(instr)].flags | ~PGXP_FLAGS_01);
 
 	vs = PGXP_DivOperand(&CPU_reg[rs(instr)], rsVal, (int32_t)rsVal);
 	vt = PGXP_DivOperand(&CPU_reg[rt(instr)], rtVal, (int32_t)rtVal);
 	if (rtVal == 0 || vt == 0.0 || !isfinite(vs) || !isfinite(vt))
 	{
+		PGXP_Put(&CPU_Lo, ret);
+		PGXP_Put(&CPU_Hi, ret);
 		SetValue(&CPU_Lo, loVal);
 		SetValue(&CPU_Hi, hiVal);
 		return;
 	}
 
 	lo = vs / vt;
-	CPU_Lo.y = f16Sign(f16Overflow(lo));
-	CPU_Lo.x = f16Sign(lo);
+	ret.y = f16Sign(f16Overflow(lo));
+	ret.x = f16Sign(lo);
+	ret.value = loVal;
+	PGXP_Put(&CPU_Lo, ret);
 
 	hi = fmod(vs, vt);
-	CPU_Hi.y = f16Sign(f16Overflow(hi));
-	CPU_Hi.x = f16Sign(hi);
-
-	CPU_Lo.value = loVal;
-	CPU_Hi.value = hiVal;
+	ret.y = f16Sign(f16Overflow(hi));
+	ret.x = f16Sign(hi);
+	ret.value = hiVal;
+	PGXP_Put(&CPU_Hi, ret);
 }
 
 void PGXP_CPU_DIVU(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsVal, uint32_t rtVal)
@@ -960,6 +934,7 @@ void PGXP_CPU_DIVU(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsVa
 	/* Lo = Rs / Rt (unsigned)
 	 * Hi = Rs % Rt (unsigned) */
 	double vs, vt, lo, hi;
+	PGXP_fields ret;
 
 	Validate(&CPU_reg[rs(instr)], rsVal);
 	Validate(&CPU_reg[rt(instr)], rtVal);
@@ -971,31 +946,31 @@ void PGXP_CPU_DIVU(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsVa
 		MakeValid(&CPU_reg[rt(instr)], rtVal);
 	}
 
-	CPU_Lo = CPU_Hi = CPU_reg[rs(instr)];
-	CPU_Lo.flags &= ~PGXP_VALUE_TAGS;
-	CPU_Hi.flags &= ~PGXP_VALUE_TAGS;
-
-	CPU_Lo.halfFlags[0] = CPU_Hi.halfFlags[0] = (CPU_reg[rs(instr)].halfFlags[0] & CPU_reg[rt(instr)].halfFlags[0]);
+	ret = PGXP_Get(&CPU_reg[rs(instr)]);
+	ret.flags &= ~PGXP_VALUE_TAGS & (CPU_reg[rt(instr)].flags | ~PGXP_FLAGS_01);
 
 	vs = PGXP_DivOperand(&CPU_reg[rs(instr)], rsVal, rsVal);
 	vt = PGXP_DivOperand(&CPU_reg[rt(instr)], rtVal, rtVal);
 	if (rtVal == 0 || vt == 0.0 || !isfinite(vs) || !isfinite(vt))
 	{
+		PGXP_Put(&CPU_Lo, ret);
+		PGXP_Put(&CPU_Hi, ret);
 		SetValue(&CPU_Lo, loVal);
 		SetValue(&CPU_Hi, hiVal);
 		return;
 	}
 
 	lo = vs / vt;
-	CPU_Lo.y = f16Sign(f16Overflow(lo));
-	CPU_Lo.x = f16Sign(lo);
+	ret.y = f16Sign(f16Overflow(lo));
+	ret.x = f16Sign(lo);
+	ret.value = loVal;
+	PGXP_Put(&CPU_Lo, ret);
 
 	hi = fmod(vs, vt);
-	CPU_Hi.y = f16Sign(f16Overflow(hi));
-	CPU_Hi.x = f16Sign(hi);
-
-	CPU_Lo.value = loVal;
-	CPU_Hi.value = hiVal;
+	ret.y = f16Sign(f16Overflow(hi));
+	ret.x = f16Sign(hi);
+	ret.value = hiVal;
+	PGXP_Put(&CPU_Hi, ret);
 }
 
 /* ============================================================
@@ -1004,22 +979,22 @@ void PGXP_CPU_DIVU(uint32_t instr, uint32_t hiVal, uint32_t loVal, uint32_t rsVa
 static void PGXP_CPU_ShiftLeft(uint32_t instr, uint32_t rdVal,
       uint32_t rtVal, uint32_t sh)
 {
-	PGXP_value ret;
+	PGXP_fields ret;
 	double x, y;
 
 	if (rd(instr) == 0)
 		return;
 
 	Validate(&CPU_reg[rt(instr)], rtVal);
-	ret = CPU_reg[rt(instr)];
+	ret = PGXP_Get(&CPU_reg[rt(instr)]);
 	if (sh >= 16)
 	{
 		ret.y = f16Sign(f16Unsign(ret.x) * (1u << (sh - 16)));
 		ret.x = 0.f;
-		ret.compFlags[1] = ret.compFlags[0];
-		ret.compFlags[0] = VALID;
-		ret.hFlags = ret.lFlags;
-		ret.lFlags = VALID_HALF;
+		ret.flags = (ret.flags & ~PGXP_FLAGS_01) | ((ret.flags & PGXP_FLAGS_0) << 8) |
+			VALID_0;
+		ret.tail = (ret.tail & PGXP_TAIL_DEPTH) | PGXP_HALF_LOW |
+			(((ret.tail >> PGXP_TAIL_L) & 0xffu) << PGXP_TAIL_H);
 	}
 	else if (sh != 0)
 	{
@@ -1045,7 +1020,7 @@ static void PGXP_CPU_ShiftLeft(uint32_t instr, uint32_t rdVal,
 		ret.flags &= ~PGXP_VALUE_TAGS;
 	else if (sh != 0)
 		ret.flags &= ~(PGXP_COLOR | PGXP_DEPTH_TAGS);
-	CPU_reg[rd(instr)] = ret;
+	PGXP_Put(&CPU_reg[rd(instr)], ret);
 }
 
 void PGXP_CPU_SLL(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
@@ -1058,7 +1033,7 @@ void PGXP_CPU_SLL(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
 static void PGXP_CPU_ShiftRight(uint32_t instr, uint32_t rdVal,
       uint32_t rtVal, uint32_t sh, int arithmetic)
 {
-	PGXP_value ret;
+	PGXP_fields ret;
 	double x, y, inverse_scale;
 	uint32_t scale;
 
@@ -1066,7 +1041,7 @@ static void PGXP_CPU_ShiftRight(uint32_t instr, uint32_t rdVal,
 		return;
 
 	Validate(&CPU_reg[rt(instr)], rtVal);
-	ret = CPU_reg[rt(instr)];
+	ret = PGXP_Get(&CPU_reg[rt(instr)]);
 	if (sh >= 16)
 	{
 		/* Exact powers of two avoid a variable floating-point division.
@@ -1081,10 +1056,10 @@ static void PGXP_CPU_ShiftRight(uint32_t instr, uint32_t rdVal,
 			ret.y = x <= -(1.0 / 65536.0) ? -1.f : 0.f;
 		else
 			ret.y = (arithmetic && (rtVal & 0x80000000u)) ? -1.f : 0.f;
-		ret.compFlags[0] = ret.compFlags[1];
-		ret.compFlags[1] = VALID;
-		ret.lFlags = ret.hFlags;
-		ret.hFlags = VALID_HALF;
+		ret.flags = (ret.flags & ~PGXP_FLAGS_01) | ((ret.flags & PGXP_FLAGS_1) >> 8) |
+			VALID_1;
+		ret.tail = (ret.tail & PGXP_TAIL_DEPTH) | PGXP_HALF_HIGH |
+			(((ret.tail >> PGXP_TAIL_H) & 0xffu) << PGXP_TAIL_L);
 	}
 	else if (arithmetic && sh && (ret.flags >> PGXP_XY_SHIFT_BITS) == sh)
 	{
@@ -1127,8 +1102,8 @@ static void PGXP_CPU_ShiftRight(uint32_t instr, uint32_t rdVal,
 				else if (x >= 65536.0)
 					ret.y += 1.f;
 			}
-			ret.compFlags[1] = VALID;
-			ret.hFlags = VALID_HALF;
+			ret.flags = (ret.flags & ~PGXP_FLAGS_1) | VALID_1;
+			ret.tail = (ret.tail & ~PGXP_TAIL_HIGH) | PGXP_HALF_HIGH;
 		}
 		else
 		{
@@ -1142,16 +1117,17 @@ static void PGXP_CPU_ShiftRight(uint32_t instr, uint32_t rdVal,
 	if (sh != 0)
 	{
 		int scaled_depth = (ret.flags & PGXP_DEPTH_SCALAR) &&
-			!arithmetic && sh == 4 && rtVal == ret.gFlags &&
+			!arithmetic && sh == 4 && rtVal == ((ret.tail >> PGXP_TAIL_G) & 0xffffu) &&
 			rdVal == (rtVal >> 4);
 		ret.flags &= ~PGXP_VALUE_TAGS;
 		if (scaled_depth)
 		{
 			ret.flags |= PGXP_DEPTH_SCALED;
-			ret.gFlags = (uint16_t)rdVal;
+			ret.tail = (ret.tail & ~PGXP_TAIL_DEPTH) |
+				((rdVal & 0xffffu) << PGXP_TAIL_G);
 		}
 	}
-	CPU_reg[rd(instr)] = ret;
+	PGXP_Put(&CPU_reg[rd(instr)], ret);
 }
 
 void PGXP_CPU_SRL(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
@@ -1196,7 +1172,7 @@ void PGXP_CPU_MFHI(uint32_t instr, uint32_t rdVal, uint32_t hiVal)
 
 	Validate(&CPU_Hi, hiVal);
 
-	CPU_reg[rd(instr)] = CPU_Hi;
+	PGXP_Put(&CPU_reg[rd(instr)], PGXP_Get(&CPU_Hi));
 }
 
 void PGXP_CPU_MTHI(uint32_t instr, uint32_t hiVal, uint32_t rsVal)
@@ -1204,7 +1180,7 @@ void PGXP_CPU_MTHI(uint32_t instr, uint32_t hiVal, uint32_t rsVal)
 	/* Hi = Rs */
 	Validate(&CPU_reg[rs(instr)], rsVal);
 
-	CPU_Hi = CPU_reg[rs(instr)];
+	PGXP_Put(&CPU_Hi, PGXP_Get(&CPU_reg[rs(instr)]));
 }
 
 void PGXP_CPU_MFLO(uint32_t instr, uint32_t rdVal, uint32_t loVal)
@@ -1215,7 +1191,7 @@ void PGXP_CPU_MFLO(uint32_t instr, uint32_t rdVal, uint32_t loVal)
 
 	Validate(&CPU_Lo, loVal);
 
-	CPU_reg[rd(instr)] = CPU_Lo;
+	PGXP_Put(&CPU_reg[rd(instr)], PGXP_Get(&CPU_Lo));
 }
 
 void PGXP_CPU_MTLO(uint32_t instr, uint32_t loVal, uint32_t rsVal)
@@ -1223,7 +1199,7 @@ void PGXP_CPU_MTLO(uint32_t instr, uint32_t loVal, uint32_t rsVal)
 	/* Lo = Rs */
 	Validate(&CPU_reg[rs(instr)], rsVal);
 
-	CPU_Lo = CPU_reg[rs(instr)];
+	PGXP_Put(&CPU_Lo, PGXP_Get(&CPU_reg[rs(instr)]));
 }
 
 /* ============================================================

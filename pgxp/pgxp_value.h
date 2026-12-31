@@ -163,6 +163,70 @@ extern "C" {
 			pV->flags &= ALL ^ (validMask | PGXP_VALUE_TAGS);
 	}
 
+	/* A PGXP_value while an instruction works on it. The next instruction
+	 * reads what this one stores a field at a time, and a wide load of what
+	 * was just stored in parts waits for all of them: values are loaded and
+	 * stored by field, and in between are in the host's registers, where
+	 * compilers do not keep a type with a union in it. flags has the bytes
+	 * of compFlags, tail is gFlags, lFlags and hFlags. */
+	typedef struct
+	{
+		float    x, y, z;
+		uint32_t flags, count, value, tail;
+	} PGXP_fields;
+
+#define PGXP_FLAGS_0  0x000000ffu
+#define PGXP_FLAGS_1  0x0000ff00u
+#define PGXP_FLAGS_01 0x0000ffffu
+#define PGXP_FLAGS_2  0x00ff0000u
+#ifdef MSB_FIRST
+#define PGXP_TAIL_G 16
+#define PGXP_TAIL_L 8
+#define PGXP_TAIL_H 0
+#else
+#define PGXP_TAIL_G 0
+#define PGXP_TAIL_L 16
+#define PGXP_TAIL_H 24
+#endif
+#define PGXP_TAIL_LOW  (0xffu << PGXP_TAIL_L)
+#define PGXP_TAIL_HIGH (0xffu << PGXP_TAIL_H)
+#define PGXP_TAIL_DEPTH (0xffffu << PGXP_TAIL_G)
+#define PGXP_HALF_LOW  ((uint32_t)VALID_HALF << PGXP_TAIL_L)
+#define PGXP_HALF_HIGH ((uint32_t)VALID_HALF << PGXP_TAIL_H)
+
+	static inline PGXP_fields PGXP_Get(const PGXP_value *pV)
+	{
+		PGXP_fields f;
+		f.x     = pV->x;
+		f.y     = pV->y;
+		f.z     = pV->z;
+		f.flags = pV->flags;
+		f.count = pV->count;
+		f.value = pV->value;
+		memcpy(&f.tail, &pV->gFlags, sizeof(f.tail));
+		return f;
+	}
+
+	static inline void PGXP_Put(PGXP_value *pV, PGXP_fields f)
+	{
+		pV->x     = f.x;
+		pV->y     = f.y;
+		pV->z     = f.z;
+		pV->flags = f.flags;
+		pV->count = f.count;
+		pV->value = f.value;
+		memcpy(&pV->gFlags, &f.tail, sizeof(f.tail));
+	}
+
+	/* *dest = *source, of another native value */
+	static inline void PGXP_PutAs(PGXP_value *dest, const PGXP_value *source,
+			uint32_t psxV)
+	{
+		PGXP_fields f = PGXP_Get(source);
+		f.value = psxV;
+		PGXP_Put(dest, f);
+	}
+
 	uint32_t		ValueToTolerance(PGXP_value *pV, uint32_t psxV, float tolerance);
 
 	/* Wrap signed 16.16 values without aliasing or overflowing a conversion.
