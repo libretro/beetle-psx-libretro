@@ -35,6 +35,25 @@ static INLINE uint32_t PGXP_WordIsPlain(uint32_t addr)
 	return ~(PGXP_MemInitialized[word >> 5] >> (word & 31)) & 1;
 }
 
+/* LW from a device's register, straight to the register: there is no entry
+ * for any but the GPU's port (pgxp_mem.c, IsDeviceWord) */
+static INLINE void PGXP_LoadDeviceWord(uint32_t instr, uint32_t value,
+		uint32_t addr)
+{
+	if (!(PGXP_GetModes() & PGXP_MODE_CPU)
+			&& (addr & 0x1fffffffu) != 0x1f801810u)
+	{
+		const uint32_t reg = (instr >> 16) & 31;
+		if (reg)
+		{
+			CPU_reg[reg].flags = 0;
+			CPU_reg[reg].count = 0;
+		}
+	}
+	else
+		PGXP_CPU_LW(instr, value, addr);
+}
+
 /* LW */
 static INLINE void PGXP_LoadWord(uint32_t instr, uint32_t value, uint32_t addr)
 {

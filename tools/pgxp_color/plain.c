@@ -7,7 +7,11 @@
  *
  * Then again, without the mode, by what the interpreter calls (pgxp_plain.h
  * and the value on its way to the register), through every segment: every
- * vertex is the first run's. */
+ * vertex is the first run's.
+ *
+ * And a corner stored to a device's register: the word has no entry after,
+ * nor the register a read of it goes to, but at the GPU's port, where the
+ * GPU finds it. */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -214,6 +218,56 @@ static void run(unsigned way)
    }
 }
 
+/* Corners to the devices' registers, by every store of a word or half */
+static int devices(void)
+{
+   static const uint32_t segment[3] = { 0x1F801000u, 0x9F801000u, 0xBF801000u };
+   const uint32_t rt = 2u << 16;
+   uint32_t at;
+   PGXP_Init();
+   PGXP_SetModes(MODES);
+   for (at = 0; at < 0x2000u; at += 4)
+   {
+      const uint32_t addr = segment[(at >> 2) % 3] + at;
+      const int      port = at == 0x810u;
+      unsigned way;
+      for (way = 0; way < 6; way++)
+      {
+         const uint32_t word = 0x00400030u;
+         PGXP_pushSXYZ2f(48.25f, 64.5f, 900.f, word);
+         PGXP_GTE_MFC2(0x48000000u | rt | (14u << 11), word, word);
+         if (way & 1)
+            PGXP_CPU_SW(0xAC000000u | rt, word, addr);
+         else
+            PGXP_StoreWord(0xAC000000u | rt, word, addr);
+         if ((ReadMem(addr) != NULL) != port)
+            return printf("plain: a word stored at %08lx: FAIL\n",
+                  (unsigned long)addr), 1;
+         if (way & 4)
+            PGXP_LoadDeviceWord(0x8C000000u | rt, word, addr);
+         else if (way & 2)
+            PGXP_CPU_LW(0x8C000000u | rt, word, addr);
+         else
+         {
+            PGXP_LoadWord(0x8C000000u | rt, word, addr);
+            PGXP_CPU_CommitLoad(2, word, 0);
+         }
+         if ((CPU_reg[2].flags != 0) != port)
+            return printf("plain: a word read at %08lx: FAIL\n",
+                  (unsigned long)addr), 1;
+         PGXP_GTE_MFC2(0x48000000u | rt | (14u << 11), word, word);
+         if (way & 1)
+            PGXP_CPU_SH(0xA4000000u | rt, (uint16_t)word, addr);
+         else
+            PGXP_StoreHalf(0xA4000000u | rt, word, addr);
+         if (!port && ReadMem(addr))
+            return printf("plain: a half stored at %08lx: FAIL\n",
+                  (unsigned long)addr), 1;
+      }
+   }
+   return 0;
+}
+
 int main(void)
 {
    uint32_t i;
@@ -221,6 +275,8 @@ int main(void)
    run(0);
    run(1);
    run(2);
+   if (devices())
+      return 1;
    for (i = 0; i < STEPS / 4; i++)
    {
       const OGLVertex *a = &got[0][i], *b = &got[1][i], *c = &got[2][i];

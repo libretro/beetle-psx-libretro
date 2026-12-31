@@ -819,13 +819,22 @@ void ValidateAndCopyMem16(PGXP_value* dest, uint32_t addr, uint32_t value, int s
 	*dest = PGXP_value_invalid_address;
 }
 
+/* A device's register, whose reads are the device's and no word that was
+ * stored: it has no entry, so that they find none. The GPU's port has one,
+ * which the GPU takes the value of a word written there from. */
+static inline int IsDeviceWord(uint32_t paddr)
+{
+	return paddr - RegisterOffset < REGISTER_MEM_COUNT
+		&& paddr != RegisterOffset + ((0x1f801810u - 0x1f801000u) >> 2);
+}
+
 void WriteMem(PGXP_value* value, uint32_t addr)
 {
 	uint32_t paddr = pgxp_mem_convert_address(addr);
 
 	if (paddr < InvalidAddress)
 	{
-		if (!value->flags && PlainIsPlain())
+		if ((!value->flags || IsDeviceWord(paddr)) && PlainIsPlain())
 		{
 			if (MemBitTest(paddr))
 				MemBitClear(paddr);
@@ -862,8 +871,10 @@ void WriteMem16(PGXP_value* src, uint32_t addr)
 	const int plain = PGXP_MemIsPlain(addr);
 	PGXP_value* dest;
 
-	/* Half a coordinate that is none, into a word that has none */
-	if (plain && !src->compFlags[0])
+	/* Half a coordinate that is none, or into a device's register, and a
+	 * word that has none */
+	if (plain && (!src->compFlags[0]
+			|| IsDeviceWord(pgxp_mem_convert_address(addr))))
 		return;
 	dest = PGXP_GetMemForWrite(addr);
 	/* The word's other half is what the memory has there: a precise one

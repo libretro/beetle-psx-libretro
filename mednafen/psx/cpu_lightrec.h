@@ -232,7 +232,7 @@ static uint32_t LR_NAME(pgxp_hw_read_word)(struct lightrec_state *state,
 			PGXP_CPU_LWL(opcode, val << (24-(opcode & 0x3)*8), mem + (opcode & 0x3));
 			break;
 		case OP_LW:
-			PGXP_CPU_LW(opcode, val, mem);
+			PGXP_LoadDeviceWord(opcode, val, mem);
 			break;
 		case OP_LWR:
 			//TODO: OR with masked register
