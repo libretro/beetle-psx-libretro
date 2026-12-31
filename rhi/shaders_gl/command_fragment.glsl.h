@@ -1385,8 +1385,10 @@ STRINGIZE(
                 (frag_framebuffer_feedback != 0u || native_modulation)))
             {
                float mod_dither = float(primitive_dither_offset());
+               /* (a filter often comes out just between two levels: over
+                * the half, so that it is the upper one everywhere) */
                vec3 texel5 = floor(texel.rgb * 31. +
-                     vec3(fine_feedback ? 0.06 : 0.5));
+                     vec3(fine_feedback ? 0.06 : 0.53));
                texel5 = min(texel5, vec3(31.));
                vec3 modulated = floor(texel5 * shade8 / 16.);
 
