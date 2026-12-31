@@ -24,7 +24,8 @@ struct blockcache {
 	u32 max_block_ops;
 	struct block * lut[LUT_SIZE];
 	/* LUT entries the reaper reinstalls in one pass: their PCs, and a
-	 * bit per entry so a block run again before then is not queued twice */
+	 * bit per entry (code_lut_size of them, patch memory's too) so a
+	 * block run again before then is not queued twice */
 	u32 reset_pc[RESET_MAX];
 	unsigned int nb_reset;
 	u32 reset_pending[];
@@ -237,6 +238,25 @@ static void lightrec_free_blocks(struct blockcache *cache,
 	}
 }
 
+/* Whether the bit of any word of RAM from first to last is set */
+static bool lightrec_range_has_code(struct lightrec_state *state,
+				    u32 first, u32 last)
+{
+	u32 i, bits, end = last >> 5;
+
+	for (i = first >> 5; i <= end; i++) {
+		bits = *lightrec_walk_word(state, i);
+		if (i == first >> 5)
+			bits &= 0xffffffffu << (first & 0x1f);
+		if (i == end)
+			bits &= 0xffffffffu >> (31 - (last & 0x1f));
+		if (bits)
+			return true;
+	}
+
+	return false;
+}
+
 void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 					 u32 start, u32 len)
 {
@@ -271,6 +291,13 @@ void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 			*lightrec_walk_word(state, w >> 5) = 0;
 		return;
 	}
+
+	/* Nor does any that is installed cover a word that was written: each
+	 * has the bits of all of its words set (lightrec_mark_block_pages).
+	 * Data beside code, in the same page, leaves the code alone, as it
+	 * does where compiled code stores it. */
+	if (!lightrec_range_has_code(state, start >> 2, end >> 2))
+		return;
 
 	/* Clear the code LUT entries of the written words, so that block
 	 * heads inside the range stop dispatching into stale code. (Moved
@@ -357,7 +384,7 @@ void lightrec_free_block_cache(struct blockcache *cache)
 	lightrec_free_all_blocks(cache);
 	cache->state->block_cache = NULL;
 	lightrec_free(cache->state, MEM_FOR_LIGHTREC, sizeof(*cache) +
-		      lightrec_lut_entries(cache->state->ram_size) / 8, cache);
+		      cache->state->code_lut_size / 8, cache);
 }
 
 struct blockcache * lightrec_blockcache_init(struct lightrec_state *state)
@@ -365,7 +392,7 @@ struct blockcache * lightrec_blockcache_init(struct lightrec_state *state)
 	struct blockcache *cache;
 
 	cache = lightrec_calloc(state, MEM_FOR_LIGHTREC, sizeof(*cache) +
-			       lightrec_lut_entries(state->ram_size) / 8);
+			       state->code_lut_size / 8);
 	if (!cache)
 		return NULL;
 
@@ -501,11 +528,9 @@ bool lightrec_block_is_outdated(struct lightrec_state *state, struct block *bloc
 			struct blockcache *cache = state->block_cache;
 			u32 *pending = &cache->reset_pending[offset / 32];
 
-			/* Queue full, or a patch memory slot (no pending
-			 * bits for those): the entry stays empty, and the
-			 * block is validated through C until a later pass */
-			if (offset < lightrec_lut_entries(state->ram_size)
-			    && !(*pending & BIT(offset % 32))
+			/* Queue full: the entry stays empty, and the block is
+			 * validated through C until a later pass */
+			if (!(*pending & BIT(offset % 32))
 			    && cache->nb_reset < RESET_MAX
 			    && (cache->nb_reset
 				|| !lightrec_reaper_add(state->reaper,

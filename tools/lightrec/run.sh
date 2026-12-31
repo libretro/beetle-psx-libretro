@@ -42,6 +42,8 @@
 # gen_access_exe.py: random accesses through bases that change every pass, the
 # same in the dynarec as in both interpreters.
 #
+# blockcache_test.c: the code LUT's entries, on the block cache alone.
+#
 # The lanes with workers, and the single-core one, are built with
 # LIGHTREC_TEST_TAGS: code the LUT has that was compiled without a tag its
 # block has stops the core.
@@ -116,6 +118,15 @@ STORE_ITER=161773
 TAG_ITER=12604
 # Revisit program, 30 frames, checked against the interpreter.
 REVISIT_ITER=2048574
+
+# The block cache on its own: what a write or a pass of the reaper does to
+# the entries of the code LUT.
+BLOCKCACHE=/tmp/lightrec_lane_blockcache
+$CC -O1 -Ideps/lightrec -Ideps/lightning/include -Iinclude \
+   -Ilibretro-common/include -include include/debug.h \
+   -DENABLE_THREADED_COMPILER=1 -DENABLE_DISASSEMBLER=0 -DLOG_LEVEL=3 \
+   -DHAS_DEFAULT_ELM=1 -o "$BLOCKCACHE" tools/lightrec/blockcache_test.c
+"$BLOCKCACHE"
 
 mkdir -p "$SYS"
 [ -f "$SYS/scph5501.bin" ] || head -c 524288 /dev/zero > "$SYS/scph5501.bin"

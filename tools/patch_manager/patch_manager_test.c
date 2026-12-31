@@ -5554,6 +5554,44 @@ static void section_test(struct core *c, const char *dynarec)
    write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
 }
 
+/* The BIOS image's program for code a section changes. It writes a routine
+ * that returns 1 to 0x80010044, and in a section opened with 2 a word at
+ * 0x80010000 and the routine's first, which now returns 2. Called there a
+ * hundred times and once more when the section has closed, it leaves what
+ * the last call in it and that one returned at 0x500 and 0x504 */
+static const uint32_t section_code_program[] = {
+   0x3C081F80u, 0x3C0A8001u, 0x3C09FFFEu, 0x3C020001u, 0x3442E988u, 0xAD220130u,
+   0x3C0B2402u, 0x35620001u, 0xAD420044u, 0x3C0203E0u, 0x34420008u, 0xAD420048u,
+   0xAD40004Cu, 0xAD400000u, 0x3C0C8000u, 0x35590044u, 0x34120064u, 0x34020002u,
+   0xAD022068u, 0xAD420000u, 0x35620002u, 0xAD420044u, 0x0320F809u, 0x00000000u,
+   0x2652FFFFu, 0x1E40FFFCu, 0x00408021u, 0xAD002068u, 0x0320F809u, 0x00000000u,
+   0x00408821u, 0xAD900500u, 0xAD910504u, 0x34020001u, 0xAD820418u, 0x1000FFFFu,
+   0x00000000u
+};
+
+static void section_code_test(struct core *c)
+{
+   uint8_t *ram;
+   unsigned i;
+
+   write_bios(section_code_program,
+         sizeof(section_code_program) / sizeof(section_code_program[0]));
+   opt_value = lane_on;
+   if (load(c, "pm_patched.cue"))
+   {
+      ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+      for (i = 0; i < 10 && !rd32(ram, 0x418); i++)
+         c->run();
+      check(rd32(ram, 0x500) == 2, "a section runs the code it has changed");
+      check(rd32(ram, 0x504) == 1 && rd32(ram, 0x10044) == 0x24020001u,
+            "code a section has changed is as it was when it has closed");
+      unload(c);
+   }
+   else
+      check(0, "a disc for code a section changes");
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+}
+
 /* The BIOS image's program for a fault in a free section: fault_test.S,
  * which says what it leaves in RAM */
 static const uint32_t fault_program[] = {
@@ -5652,6 +5690,7 @@ static int free_mode(const char *core_path, const char *serial,
    lane_quad_test(&c);
    nest_test(&c);
    section_test(&c, dynarec);
+   section_code_test(&c);
    fault_test(&c, dynarec);
    extra_key = extra_value = NULL;
    return failures != 0;

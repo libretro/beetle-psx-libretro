@@ -740,7 +740,70 @@ static INLINE bool cpu_ram_differs(const uint8_t *a, const uint8_t *b)
    return d != 0;
 }
 
-/* Restore changed pages and refresh cached instructions in changed words. */
+/* The instructions the cache holds of the words about to be put back: each
+ * that differs is the one kept, its tag and the rest of its line as they
+ * are */
+static void cpu_put_back_cache(void)
+{
+   const bool all = !cpu_keep_track;
+   unsigned i;
+   for (i = 0; i < 1024; i++)
+   {
+      const uint32_t tv = ICache[i].TV;
+      const uint32_t pa = tv & 0x1FFFFFFC;
+      uint32_t a, live, kept;
+      if ((tv & 0x2) || pa >= PSX_RAM_WINDOW_SIZE)
+         continue;
+      a = pa & PSX_RAMMask();
+      if (!all && !(cpu_keep_map[a >> 17] & (1u << ((a >> 12) & 31))))
+         continue;
+      memcpy(&live, MainRAM->data8 + a, sizeof(live));
+      memcpy(&kept, cpu_keep_ram + a, sizeof(kept));
+      if (live != kept)
+      {
+         const uint8_t *p = cpu_keep_ram + a;
+         ICache[i].Data = (uint32_t)p[0] | ((uint32_t)p[1] << 8)
+            | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+      }
+   }
+}
+
+/* The page at a put back, a run of 64 byte blocks that differ at a time:
+ * from its first word that does to its last is code to compile again */
+static void cpu_put_back_page(uint32_t a)
+{
+   uint8_t *live       = MainRAM->data8 + a;
+   const uint8_t *kept = cpu_keep_ram + a;
+   uint32_t lo, hi = 0;
+   for (;;)
+   {
+      for (lo = hi; lo < 0x1000; lo += 64)
+         if (cpu_ram_differs(live + lo, kept + lo))
+            break;
+      if (lo == 0x1000)
+         return;
+      for (hi = lo + 64; hi < 0x1000; hi += 64)
+         if (!cpu_ram_differs(live + hi, kept + hi))
+            break;
+#ifdef HAVE_LIGHTREC
+      if (lightrec_state)
+      {
+         uint32_t first = lo, last = hi - 4;
+         while (!memcmp(live + first, kept + first, 4))
+            first += 4;
+         while (!memcmp(live + last, kept + last, 4))
+            last -= 4;
+         memcpy(live + lo, kept + lo, hi - lo);
+         lightrec_invalidate(lightrec_state, 0x80000000u | (a + first),
+               last + 4 - first);
+         continue;
+      }
+#endif
+      memcpy(live + lo, kept + lo, hi - lo);
+   }
+}
+
+/* The pages kept are again as they were at the section's opening */
 static void cpu_put_back_ram(bool close)
 {
    uint32_t page;
@@ -752,45 +815,16 @@ static void cpu_put_back_ram(bool close)
          cpu_keep_arm = false;
       return;
    }
+   cpu_put_back_cache();
    for (page = 0; page < (MainRAM->size >> 12); page++)
    {
-      const uint32_t a = page << 12;
-      uint8_t *live = MainRAM->data8 + a;
-      const uint8_t *kept = cpu_keep_ram + a;
-      uint32_t offset, block, lo = 0x1000, hi = 0;
       if (!all && !(page & 31) && !cpu_keep_map[page >> 5])
       {
          page += 31;
          continue;
       }
-      if (!all && !(cpu_keep_map[page >> 5] & (1u << (page & 31))))
-         continue;
-      if (!memcmp(live, kept, 0x1000))
-         continue;
-      /* Only the words that differ are refreshed in the cache, and only
-       * their span is code to compile again. */
-      for (block = 0; block < 0x1000; block += 64)
-      {
-         if (!cpu_ram_differs(live + block, kept + block))
-            continue;
-         for (offset = block; offset < block + 64; offset += 4)
-         {
-            uint32_t live_word, kept_word;
-            memcpy(&live_word, live + offset, 4);
-            memcpy(&kept_word, kept + offset, 4);
-            if (live_word == kept_word)
-               continue;
-            cpu_refresh_cached_word(0x80000000u | (a + offset), kept + offset);
-            if (offset < lo)
-               lo = offset;
-            hi = offset + 4;
-         }
-         memcpy(live + block, kept + block, 64);
-      }
-#ifdef HAVE_LIGHTREC
-      if (lightrec_state)
-         lightrec_invalidate(lightrec_state, 0x80000000u | (a + lo), hi - lo);
-#endif
+      if (all || (cpu_keep_map[page >> 5] & (1u << (page & 31))))
+         cpu_put_back_page(page << 12);
    }
    /* (left open, the pages kept stay kept: they are as at the opening) */
    if (close)
