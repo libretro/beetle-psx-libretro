@@ -473,6 +473,12 @@ The order of work:
    times 127/255 and half of what is drawn, which leaves something below
    the five bits and, for every value there can be, the GPU's five bits
    above it. A quarter is cut to five bits in the shader first.
+   With Internal Color Depth at 32 bpp the picture has all eight bits of
+   what is drawn, as the other renderers' has, and is shown as it is; what
+   is brought over from VRAM is widened, and what was drawn is cut to five
+   bits again where a texture is made of it. The shaders are the same: which
+   levels a colour is cut to are constants (`rhi_d3d9_draw_pass`). What is
+   left to the rasterizer has the console's levels then too.
    Alpha is the mask bit, blended apart from the colour. A pixel that has
    it stays, in a draw that tests it, by factors of the destination's
    alpha: no stencil buffer. An average that is tested has no factors for

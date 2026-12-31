@@ -67,6 +67,7 @@
 
 extern retro_log_printf_t log_cb;
 extern enum dither_mode psx_gpu_dither_mode;
+extern enum psx_internal_color_mode_e psx_internal_color_mode;
 extern bool psx_pgxp_depth_buffer;
 extern bool psx_pgxp_depth_test;
 
@@ -228,6 +229,11 @@ static struct
    unsigned d3d9_blend_set;
    bool     d3d9_constants_set;
    float    d3d9_constants[4], d3d9_picture_constants[4];
+   /* (which levels a colour is cut to there: rhi_d3d9_draw_pass) */
+   unsigned d3d9_levels_set;
+   /* Internal Color Depth, 32 bpp: the picture has 256 levels a channel,
+    * not the PlayStation's 32 in the top of a byte */
+   bool     d3d9_wide;
 
    /* The list of what to do to the picture (rhi_d3d9_ops), and the rows
     * something in it accounts for. d3d9_picture_whole: the list is not to
@@ -1641,7 +1647,8 @@ static void rhi_d3d9_sprite(const PS_GPU *g, uint32_t cc, const uint32_t *cb)
       }
       if (textured && rhi_d3d9.d3d9_sprites_nearest <= (blend != RHI_D3D9_OVER ? 1u : 0u))
          filter = rhi_d3d9_filter();
-      if (textured && (texel & 1) && !(g->SpriteFlip & 0x1000) && filter == RHI_D3D9_NEAREST)
+      if (textured && (texel & 1) && !(g->SpriteFlip & 0x1000)
+            && (filter == RHI_D3D9_NEAREST || rhi_d3d9.d3d9_scale == 1))
       {
          /* It starts at an odd texel: runs of columns whose texels are one after the other, in what the texture
           * window leaves of them. */
@@ -1780,8 +1787,13 @@ static void rhi_d3d9_fill(const PS_GPU *g, const uint32_t *cb)
       bounds.area_y1 = y + height;
       memset(v, 0, sizeof(v));
       rhi_d3d9_rectangle(v, x, y, width, height);
-      for (i = 0; i < 6; i++)
-         v[i].dv_color = rhi_d3d9_color(cb[0]);
+      /* (it writes words: of its colour's bytes five bits, which are as
+       * much of 255 where the picture has all of a byte) */
+      v[0].dv_color = rhi_d3d9_color(cb[0]) & 0xf8f8f8ul;
+      if (rhi_d3d9.d3d9_wide)
+         v[0].dv_color |= (v[0].dv_color >> 5) & 0x070707ul;
+      for (i = 1; i < 6; i++)
+         v[i].dv_color = v[0].dv_color;
       for (i = y; i < y + height; i++)
          rhi_d3d9.d3d9_rows_listed[i] = 1;
       rhi_d3d9_list_triangles(v, 6, RHI_D3D9_DRAW_PLAIN, RHI_D3D9_NEAREST, RHI_D3D9_OVER, false, &bounds, &all, false);
@@ -2305,6 +2317,7 @@ again:
    }
 
    rhi_d3d9.d3d9_scale = scale;
+   rhi_d3d9.d3d9_wide  = psx_internal_color_mode == PSX_INTERNAL_COLOR_32BPP;
    /* All of VRAM is to come over. */
    rhi_d3d9_mark_all();
    return true;
@@ -2423,6 +2436,7 @@ static void rhi_d3d9_begin(IDirect3DTexture9 *target, unsigned width, unsigned h
    IDirect3DDevice9_SetRenderState(device, D3DRS_ALPHABLENDENABLE, FALSE);
    rhi_d3d9.d3d9_blend_set     = 0;
    rhi_d3d9.d3d9_constants_set = false;
+   rhi_d3d9.d3d9_levels_set    = 0;
    IDirect3DDevice9_SetRenderState(device, D3DRS_ALPHATESTENABLE, FALSE);
    IDirect3DDevice9_SetRenderState(device, D3DRS_SCISSORTESTENABLE, FALSE);
    IDirect3DDevice9_SetRenderState(device, D3DRS_CULLMODE, D3DCULL_NONE);
@@ -2468,10 +2482,12 @@ static void rhi_d3d9_rect(float x0, float y0, float x1, float y1,
    IDirect3DDevice9_DrawPrimitiveUP(rhi_d3d9.d3d9_device, D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0]));
 }
 
-/* The mask bit all that is written gets, for vram.ps.asm and move.ps.asm */
+/* The mask bit all that is written gets, for vram.ps.asm and move.ps.asm,
+ * and what the first has five bits be in the picture */
 static void rhi_d3d9_set_mask_bit(bool mask_bit)
 {
    float constants[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+   constants[0] = rhi_d3d9.d3d9_wide ? 1.0f / 31.0f : 8.0f / 255.0f;
    constants[3] = mask_bit ? 1.0f : 0.0f;
    IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 0, constants, 1);
 }
@@ -2613,14 +2629,32 @@ static void rhi_d3d9_draw_areas(unsigned areas)
 }
 
 /* With the device held: the triangles, once. */
-static void rhi_d3d9_draw_pass(const struct rhi_d3d9_op *op, const float *constants, float scale)
+static void rhi_d3d9_draw_pass(const struct rhi_d3d9_op *op, const float *constants, bool half)
 {
+   /* What was drawn is cut to the PlayStation's levels when it is drawn
+    * from, whatever the picture has: it is the words the GPU would read. */
+   const bool  eight = rhi_d3d9.d3d9_wide && op->op_draw != RHI_D3D9_DRAW_PICTURE;
+   const float times = rhi_d3d9.d3d9_wide && !eight ? 255.0f / 31.0f : 1.0f;
+   const unsigned set = eight ? 1 : rhi_d3d9.d3d9_wide ? 2 : 3;
    float picture[4];
-   picture[0] = scale;
+   if (rhi_d3d9.d3d9_levels_set != set)
+   {
+      float levels[4], texels[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+      levels[0] = eight ? 1.0f : 0.125f;
+      levels[1] = 0.015625f;
+      levels[2] = eight ? 255.0f : 31.0f;
+      levels[3] = rhi_d3d9.d3d9_wide ? 0.5f : 0.015625f;
+      texels[0] = eight ? 255.0f / (31.0f * 128.0f) : 0.0625f;
+      texels[1] = eight ? 0.5f : 0.015625f;
+      IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 9, levels, 1);
+      IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 14, texels, 1);
+      rhi_d3d9.d3d9_levels_set = set;
+   }
+   picture[0] = (rhi_d3d9.d3d9_wide ? 1.0f : 8.0f) / (half ? 510.0f : 255.0f);
    picture[1] = 1.0f / (float)(RHI_D3D9_COPY_SIZE * rhi_d3d9.d3d9_scale);
    /* (beside each other: an instruction reads one constant register) */
-   picture[2] = constants[1];
-   picture[3] = 1.0f;
+   picture[2] = constants[1] * times;
+   picture[3] = times;
    if (!rhi_d3d9.d3d9_constants_set || memcmp(rhi_d3d9.d3d9_constants, constants, sizeof(picture)))
       IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 0, constants, 1);
    if (!rhi_d3d9.d3d9_constants_set || memcmp(rhi_d3d9.d3d9_picture_constants, picture, sizeof(picture)))
@@ -2693,7 +2727,7 @@ static void rhi_d3d9_set_blend(const struct rhi_d3d9_op *op, unsigned blend, boo
          blend == RHI_D3D9_SUBTRACT ? D3DBLENDOP_REVSUBTRACT : D3DBLENDOP_ADD);
    IDirect3DDevice9_SetRenderState(device, D3DRS_SRCBLEND, source);
    IDirect3DDevice9_SetRenderState(device, D3DRS_DESTBLEND, there);
-   IDirect3DDevice9_SetRenderState(device, D3DRS_BLENDFACTOR, 0x7f7f7f7ful);
+   IDirect3DDevice9_SetRenderState(device, D3DRS_BLENDFACTOR, rhi_d3d9.d3d9_wide ? 0x80808080ul : 0x7f7f7f7ful);
    IDirect3DDevice9_SetRenderState(device, D3DRS_SEPARATEALPHABLENDENABLE, TRUE);
    IDirect3DDevice9_SetRenderState(device, D3DRS_BLENDOPALPHA, D3DBLENDOP_ADD);
    IDirect3DDevice9_SetRenderState(device, D3DRS_SRCBLENDALPHA, source);
@@ -2977,7 +3011,7 @@ static void rhi_d3d9_run_list(void)
          {
             constants[2] = -1.0f;
             rhi_d3d9_set_blend(op, RHI_D3D9_OVER, false);
-            rhi_d3d9_draw_pass(op, constants, 8.0f / 255.0f);
+            rhi_d3d9_draw_pass(op, constants, false);
             constants[2] = 1.0f;
          }
          if (op->op_blend == RHI_D3D9_ADD_QUARTER)
@@ -2986,11 +3020,9 @@ static void rhi_d3d9_run_list(void)
          /* The half of what is there is made with 127 of 255, a little less
           * than a half, so that with whatever blending has left below the
           * five bits of a channel they come out as the GPU's, rounded down.
-          * The half of what is drawn is a whole number of 255ths. */
-         if (op->op_blend == RHI_D3D9_AVERAGE)
-            rhi_d3d9_draw_pass(op, constants, 4.0f / 255.0f);
-         else
-            rhi_d3d9_draw_pass(op, constants, 8.0f / 255.0f);
+          * The half of what is drawn is a whole number of 255ths. (With 256
+          * levels it is made with 128, which keeps white.) */
+         rhi_d3d9_draw_pass(op, constants, op->op_blend == RHI_D3D9_AVERAGE);
       }
    }
    rhi_d3d9_draw_areas(areas);
@@ -3050,6 +3082,16 @@ static void rhi_d3d9_draw_frame(IDirect3DTexture9 *frame, unsigned *width, unsig
    else
       rhi_d3d9_begin(frame, frame_width, frame_height, rhi_d3d9.d3d9_ps_show, rhi_d3d9.d3d9_picture,
             1.0f / (float)(RHI_D3D9_VRAM_W * scale), 1.0f / (float)(RHI_D3D9_VRAM_H * scale));
+   if (!rhi_d3d9.d3d9_display_24bpp)
+   {
+      /* (show.ps.asm) */
+      float levels[4];
+      levels[0] = rhi_d3d9.d3d9_wide ? 255.0f : 31.875f;
+      levels[1] = rhi_d3d9.d3d9_wide ? 0.25f : 0.015625f;
+      levels[2] = psx_internal_color_mode == PSX_INTERNAL_COLOR_16BPP ? 0.25f : 0.0f;
+      levels[3] = rhi_d3d9.d3d9_wide ? 1.0f : 8.0f;
+      IDirect3DDevice9_SetPixelShaderConstantF(device, 0, levels, 1);
+   }
    /* (what the display does not cover is black) */
    IDirect3DDevice9_Clear(device, 0, NULL, D3DCLEAR_TARGET, 0xff000000ul, 1.0f, 0);
    if (rhi_d3d9.d3d9_display_off || !shown_width || !shown_height)
@@ -3137,6 +3179,15 @@ void rhi_d3d9_finalize_frame(const void *fb, unsigned width,
       rhi_d3d9.d3d9_told_width = 0;
       if (!rhi_d3d9.d3d9_scale)
          return;
+   }
+
+   /* Another colour depth: the picture's 32 levels are not 256 of the same
+    * colours. (The other way round they are.) */
+   if (rhi_d3d9.d3d9_wide != (psx_internal_color_mode == PSX_INTERNAL_COLOR_32BPP))
+   {
+      rhi_d3d9.d3d9_wide = !rhi_d3d9.d3d9_wide;
+      if (rhi_d3d9.d3d9_wide)
+         rhi_d3d9_mark_all();
    }
 
    /* (the software rasterizer's VRAM, whole: this waits for its thread) */

@@ -844,7 +844,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "disabled"
    },
 #endif
-#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
+#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN) || defined(HAVE_D3D9)
    {
       BEETLE_OPT(depth),
       "Internal Color Depth",

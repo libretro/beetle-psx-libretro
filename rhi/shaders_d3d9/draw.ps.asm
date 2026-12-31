@@ -4,11 +4,17 @@
 ;   c0.z: 1 draws only the texels that are blended, those with the mask
 ;         bit, -1 only the others, 0 all
 ;   c0.w: the mask bit the GPU sets on what it draws
-;   c7.x: what the five bits are multiplied by for the picture, which keeps
-;         them in the top of a byte: 8 / 255, or half of it
-;   c7.z: what is blended is this much and once less, its five bits cut
-;         again: 0, or -0.75 for a quarter
-;   c7.w: 1
+;   c7.x: what a level is multiplied by for the picture: 8 / 255 for the
+;         PlayStation's 32, which it keeps in the top of a byte, 1 / 255 for
+;         256; or half of it
+;   c7.w: how many levels of the picture's one of c9's is: 1, or 255 / 31
+;         where a texture of the picture is drawn into one of 256
+;   c7.z: that much more where the mask bit is: 0, or -0.75 of it for a
+;         quarter
+;   c9:   the levels: how many a colour's 255th is, and a little; the
+;         highest; what is added to one times c7 before it is cut again
+;   c14.xy: a texel's level times the colour's 128 parts, in 255ths, and what
+;         is added before that is cut
 ; Textured, by TEXTURED and one of BPP4, BPP8 or neither (15 bits):
 ;   v1:    the texture coordinates over the depth, and one over the depth,
 ;          which are what is even across the screen; without PGXP the depth
@@ -45,7 +51,6 @@ def c13, 1, 0, 0.25, 0
 .if TEXTURED
 def c4, 0.0009765625, 0.001953125, 0.0625, 16
 def c5, 31, 1, 0.5, 0
-def c14, 0.0625, 0.015625, 0, 0
 .endif
 .if CLUT
 def c10, 1024, 32, 1, 32768
@@ -170,20 +175,35 @@ mad r3, r3, c5.xxxy, c5.z
 frc r4, r3
 sub r3, r3, r4
 .endmacro
+; r14: which of the four texels around the place it is in, the first, the
+; one to the right, the one below and the last
+.macro own
+sub r5.xy, r10.zwzw, c1.y
+cmp r5.xy, r5, c13.x, c13.y
+sub r5.zw, c3.w, r5.xyxy
+mul r14, r5.zxzx, r5.wwyy
+.endmacro
+; r15.which: whether a texel is drawn, a half, and has the mask bit, one
+.macro bit which
+mad r4.z, r3.w, c1.y, c1.y
+cmp r15.\which, r4.x, r4.z, c6.z
+.endmacro
 .macro weigh_first
 ; a texel, r11.x of it
 dp3 r4.x, r3, c3.w
 add r4.x, r4.x, r3.w
 sub r4.x, r4.x, c1.y
+.use bit x
 cmp r4.x, r4.x, r11.x, c6.z
 mul r8, r3, r4.x
 mov r9.x, r4.x
 .endmacro
-.macro weigh
+.macro weigh which
 ; r11.x of another
 dp3 r4.x, r3, c3.w
 add r4.x, r4.x, r3.w
 sub r4.x, r4.x, c1.y
+.use bit \which
 cmp r4.x, r4.x, r11.x, c6.z
 mad r8, r3, r4.x, r8
 add r9.x, r9.x, r4.x
@@ -566,6 +586,7 @@ rcp r0.z, v1.z
 mul r0.xy, v1, r0.z
 frc r10.zw, r0.xyxy
 sub r10.xy, r0, r10.zwzw
+.use own
 mov r0.xy, r10
 .use fetch
 mov r11.xy, c3.w
@@ -578,17 +599,18 @@ mov r0.y, r10.y
 .use fetch
 sub r11.x, c3.w, r10.w
 mul r11.x, r11.x, r10.z
-.use weigh
+.use weigh y
 mov r0.x, r10.x
 add r0.y, r10.y, c3.w
 .use fetch
 sub r11.x, c3.w, r10.z
 mul r11.x, r11.x, r10.w
-.use weigh
+.use weigh z
 add r0.xy, r10, c3.w
 .use fetch
 mul r11.x, r10.z, r10.w
-.use weigh
+.use weigh w
+dp4 r5.x, r14, r15
 .else
 ; three of the four texels whose middles are around the place, those of the
 ; half of the square between them it is in, cut from the top right to the
@@ -597,6 +619,9 @@ mul r11.x, r10.z, r10.w
 mul r0.xy, v1, r0.z
 frc r10.zw, r0.xyxy
 sub r10.xy, r0, r10.zwzw
+.use own
+; (the first or the last, whichever is taken)
+add r14.x, r14.x, r14.w
 sub r11.y, c3.w, r10.z
 sub r11.y, r11.y, r10.w
 cmp r11.z, r11.y, c13.y, c13.x
@@ -609,22 +634,28 @@ mov r0.y, r10.y
 .use fetch
 sub r11.w, c3.w, r10.w
 cmp r11.x, r11.y, r10.z, r11.w
-.use weigh
+.use weigh y
 mov r0.x, r10.x
 add r0.y, r10.y, c3.w
 .use fetch
 sub r11.w, c3.w, r10.z
 cmp r11.x, r11.y, r10.w, r11.w
-.use weigh
+.use weigh z
+dp3 r5.x, r14, r15
 .endif
 ; less than half of it is drawn: it is not
 sub r4.x, r9.x, c1.y
-; its colour, and whether it has the mask bit
+; its colour, and whether it has the mask bit: as the texel the place is in,
+; or where that is not drawn as most of what is
 max r9.x, r9.x, c2.w
 rcp r9.x, r9.x
 mul r3, r8, r9.x
 sub r3.w, r3.w, c1.y
 cmp r3.w, r3.w, c13.x, c13.y
+sub r5.y, r5.x, c6.w
+cmp r5.y, r5.y, c13.x, c13.y
+sub r5.x, r5.x, c1.z
+cmp r3.w, r5.x, r5.y, r3.w
 .else
 ; r0.xy: the texel
 rcp r0.z, v1.z
@@ -671,19 +702,19 @@ mad r0.x, r0.y, c3.x, r0.x
 add r0.x, r0.x, r1_abs.y
 add r0.x, r0.x, c3.z
 mul r0.x, r0.x, v0.w
-; five bits a channel
+; the picture's levels
 add r7.xyz, r7, r0.x
-mad r1.xyz, r7, c2.z, c2.w
+mad r1.xyz, r7, c9.x, c9.y
 frc r2.xyz, r1
 sub r1.xyz, r1, r2
 max r1.xyz, r1, c6.z
-min r1.xyz, r1, c1.w
+min r1.xyz, r1, c9.z
 .if TEXTURED
 mad r2.x, r3.w, c7.z, c7.w
 .else
 add r2.x, c7.z, c7.w
 .endif
-mad r1.xyz, r1, r2.x, c2.w
+mad r1.xyz, r1, r2.x, c9.w
 frc r2.xyz, r1
 sub r1.xyz, r1, r2
 mul r1.xyz, r1, c7.x

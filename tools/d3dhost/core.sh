@@ -917,11 +917,11 @@ two lane9depth groups 0
 two_end
 menu9() { tr -d '\r' < "$T/$1.log" | grep "not in the menu: ${P}_$2\$" > /dev/null; }
 menu9_ok=1
-for option9 in filter filter_exclude_sprite filter_exclude_2d_polygon image_offset_cycles pgxp_vertex; do
+for option9 in depth filter filter_exclude_sprite filter_exclude_2d_polygon image_offset_cycles pgxp_vertex; do
    menu9 d3d9_d3d9-shapes "$option9" && { echo "d3d9-menu: $option9 is not in the menu"; menu9_ok=0; }
    menu9 ref9_d3d9-shapes "$option9" || { echo "d3d9-menu: $option9 is in the software renderer's menu"; menu9_ok=0; }
 done
-for option9 in image_offset msaa depth replace_textures; do
+for option9 in image_offset msaa replace_textures; do
    menu9 d3d9_d3d9-shapes "$option9" || { echo "d3d9-menu: $option9 is in the menu"; menu9_ok=0; }
 done
 if [ "$menu9_ok" = 1 ]; then echo "d3d9-menu: the options it goes by are in the menu"; else fail=1; fi
@@ -969,10 +969,11 @@ two lane9filter d3d9-bilinear-excluded-2x 2 nearest \
 lane9gl()
 {
    # $1 name, $2 options, $3 content (shown), $4 how far off a channel may
-   # be and, after a space, how many pixels may be further off
+   # be and, after a space, how many pixels may be further off, $5
+   # environment for Direct3D 9
    content9="${3:-shown}"
    mkdir -p "$T/save9_$1"
-   (cd "$T" && D3D12HOST_VARS="${P}_renderer=hardware_d3d9;$2" \
+   (cd "$T" && env ${5:+"$5"} D3D12HOST_VARS="${P}_renderer=hardware_d3d9;$2" \
       D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$1" \
       timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
       "$content9.exe" 40 "d3d9_$1" > "d3d9_$1.log" 2>&1) ||
@@ -1015,6 +1016,28 @@ two lane9gl d3d9-transfer-as-opengl-2x "${P}_internal_resolution=2x" transfer "1
 # PGXP's vertices between pixels: what differs is along the edge of a
 # triangle textured from the frame being drawn, whose pixels are 1x there.
 two lane9gl d3d9-pgxp-as-opengl-2x "${P}_internal_resolution=2x;${P}_pgxp_mode=memory only;${P}_pgxp_texture=enabled" pgxp "16 400"
+# Internal Color Depth: with 32 bpp all of a byte is kept of what is drawn,
+# and with Native white is 248, as the OpenGL renderer has them. Random
+# drawing, and content the option is changed on, which has the three bits
+# more of what is drawn from then on.
+Q="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_dither_mode=disabled"
+mix9() { python3 tools/glhost/gen_mix_exe.py "$T/$1.exe" "$2" "$3"; }
+mix9 mix9blend gouraud+semi+rects+tex 5
+mix9 mix9lines gouraud+semi+fill+line 3
+mix9 mix9sprites rects+tex+semi 1
+mix9 mix9odd rects+tex 1
+two lane9gl d3d9-32bpp-2x "$Q;${P}_internal_resolution=2x;${P}_depth=32bpp" mix9blend 4
+two lane9gl d3d9-32bpp-lines-2x "$Q;${P}_internal_resolution=2x;${P}_depth=32bpp" mix9lines "4 60"
+two lane9gl d3d9-32bpp-drawn-from "$Q;${P}_depth=32bpp" texread 2
+two lane9gl d3d9-native-depth-2x "$Q;${P}_internal_resolution=2x;${P}_depth=native" mix9lines "8 60"
+two lane9gl d3d9-32bpp-in-play "$Q" shown 7 "D3D9HOST_VAR_AT=18:${P}_depth=32bpp"
+# A filtered texture is blended where the texel a place is in is, and one
+# that starts at an odd texel has the console's columns at 1x with a filter
+# too, where each of its texels is a pixel.
+for f9 in bilinear 3-point; do
+   two lane9gl "d3d9-filtered-blend-$f9-4x" "$Q;${P}_internal_resolution=4x;${P}_depth=32bpp;${P}_filter=$f9" mix9sprites 4
+   two lane9gl "d3d9-odd-sprite-$f9" "$Q;${P}_depth=32bpp;${P}_filter=$f9" mix9odd 4
+done
 two_end
 # Random drawing among fills, copies, uploads and palettes and textures made
 # by drawing (tools/glhost/gen_mix_exe.py): VRAM is what the Software

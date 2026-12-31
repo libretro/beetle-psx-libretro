@@ -8097,8 +8097,6 @@ bool retro_load_game(const struct retro_game_info *info)
          environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
          option_display.key = BEETLE_OPT(replace_textures);
          environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
-         option_display.key = BEETLE_OPT(depth);
-         environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
          option_display.key = BEETLE_OPT(display_vram);
          environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
          /* pgxp_texture is no longer hidden in SW mode: the SW
@@ -8107,13 +8105,16 @@ bool retro_load_game(const struct retro_game_info *info)
           * pgxp_vertex below stays hidden - it's still HW-only. */
 
          /* The Direct3D 9 renderer has the rasterizer beneath it, and
-          * filters, takes PGXP's positions and lays out its frame itself. */
+          * filters, takes PGXP's positions, lays out its frame itself and
+          * keeps what it draws in a picture of its own. */
          if (rhi_intf_on_d3d9())
          {
             option_display.key = BEETLE_OPT(image_offset);
             environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
             break;
          }
+         option_display.key = BEETLE_OPT(depth);
+         environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
          option_display.key = BEETLE_OPT(pgxp_vertex);
          environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
          option_display.key = BEETLE_OPT(filter);
