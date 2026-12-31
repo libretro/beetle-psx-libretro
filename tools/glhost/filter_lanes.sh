@@ -10,8 +10,13 @@
 # of it does: no pixel is the texture's own colour, as when the edge was
 # drawn as opaque (texel_edge_lanes.sh holds Vulkan to the same).
 #
-# And noise magnified is what filter_model.c works out from the texels. Its
-# places are the console's, which are the renderer's at native resolution.
+# Round the holes of a texture that is not semi-transparent its colour is
+# its own up to the edge, not darker: the black of a transparent texel is
+# not mixed in. (On Vulkan too.)
+#
+# And noise magnified is what filter_model.c works out from the texels, on
+# both. Its places are the console's, which are the renderer's at native
+# resolution.
 #
 # A picture drawn earlier and read as 16-bit colours has the internal
 # resolution already and is not filtered, nor is a VRAM copy of one; a
@@ -82,6 +87,28 @@ sys.exit(blend < 250 or own != 0)
 EOF
    done
 done
+python3 tools/rhi_coherence/gen_edge_exe.py "$OUT/cutout.exe" soft cutout
+for f in nearest 3-point SABR xBR JINC2 bilinear; do
+   vars="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_dither_mode=disabled;${P}_internal_resolution=4x;${P}_filter=$f"
+   GLHOST_VARS="$vars" tools/glhost/glhost "$CORE" "$OUT/cutout.exe" - 24 \
+      "$OUT/cutout_gl" 2> "$OUT/cutout_gl.log" || { cat "$OUT/cutout_gl.log"; exit 1; }
+   VKHOST_VARS="$vars;${P}_renderer=hardware_vk" VKHOST_DUMP_INTERVAL=24 \
+      tools/vkhost/vkhost "$CORE" "$OUT/cutout.exe" - 24 "$OUT/cutout_vk" \
+      > "$OUT/cutout_vk.log" 2>&1 || { tail -5 "$OUT/cutout_vk.log"; exit 1; }
+   for on in gl vk; do
+      python3 - "$(last "cutout_$on")" "$f, $on" <<'EOF' || fail=1
+import sys
+d = open(sys.argv[1], 'rb').read()
+w, h = (int(v) for v in d.split(None, 3)[1:3])
+d = d[len(d) - w * h * 3:]
+px = [d[i:i + 3] for i in range(0, len(d), 3)]
+red  = [p for p in px if p[0] != p[1]]
+dark = sum(p[0] < 244 or p[1] > 8 for p in red)
+print('cut-out %s: %d pixels of the texture, %d darker than it' % (sys.argv[2], len(red), dark))
+sys.exit(len(red) < 10000 or dark != 0)
+EOF
+   done
+done
 "${CC:-cc}" -std=c89 -pedantic -Wall -Wextra -O2 -o "$OUT/filter_model" \
    tools/rhi_coherence/filter_model.c -lm
 python3 tools/rhi_coherence/gen_keep_exe.py "$OUT/magnified.exe" magnified
@@ -90,6 +117,12 @@ for f in nearest bilinear 3-point; do
       tools/glhost/glhost "$CORE" "$OUT/magnified.exe" - "$FRAMES" "$OUT/noise_$f" \
       2> "$OUT/noise_$f.log" || { cat "$OUT/noise_$f.log"; exit 1; }
    "$OUT/filter_model" "$(last "noise_$f")" 1 "$f" || fail=1
+   VKHOST_VARS="${P}_pgxp_mode=disabled;${P}_color_format=24bit;${P}_dither_mode=disabled;${P}_internal_resolution=1x(native);${P}_filter=$f;${P}_renderer=hardware_vk" \
+      VKHOST_DUMP_INTERVAL="$FRAMES" \
+      tools/vkhost/vkhost "$CORE" "$OUT/magnified.exe" - "$FRAMES" "$OUT/noise_vk_$f" \
+      > "$OUT/noise_vk_$f.log" 2>&1 || { tail -5 "$OUT/noise_vk_$f.log"; exit 1; }
+   echo "(Vulkan)"
+   "$OUT/filter_model" "$(last "noise_vk_$f")" 1 "$f" || fail=1
 done
 python3 tools/glhost/gen_picture_exe.py "$OUT/picture.exe"
 for f in nearest bilinear 3-point SABR xBR JINC2; do

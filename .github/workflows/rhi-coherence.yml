@@ -40,6 +40,9 @@ name: VRAM readback coherence
 # (tools/glhost/resolve_lanes.sh).
 # gl filter: a texture filter picked in play draws what it draws from the
 # start (tools/glhost/filter_lanes.sh).
+# pictures: random scenes at 2x, filtered, and blended under the mask bit
+# with HDR output, are the same on OpenGL and Vulkan
+# (tools/vkhost/picture_lanes.sh).
 # gl order: rectangles over each other in every mix of the state batches are
 # made by read back as the Software renderer draws them, one after another
 # (tools/glhost/order_lanes.sh).
@@ -173,6 +176,8 @@ jobs:
         run: sh tools/glhost/resolve_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: OpenGL texture filter lanes
         run: sh tools/glhost/filter_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
+      - name: OpenGL and Vulkan picture lanes
+        run: sh tools/vkhost/picture_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: OpenGL primitive order lanes
         run: sh tools/glhost/order_lanes.sh "$PWD/mednafen_psx_hw_libretro.so"
       - name: Mirrored rectangle lanes

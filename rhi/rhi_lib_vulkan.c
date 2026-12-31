@@ -6387,16 +6387,14 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
             Program *hdr_bpp24_yuv_quad_blitter;
             Program *resolve_to_scaled;
             /* The same for rects that are parts of a block. NULL where those
-             * are drawn (renderer_fill_scaled): with the blocks, or without
-             * a shader for it (RHI_NO_PART_RESOLVE). */
+             * are drawn with the blocks (renderer_fill_scaled). */
             Program *resolve_part_to_scaled;
             Program *resolve_to_unscaled;
             Program *reduce_cached_color;
             Program *msaa_resolve_weighted;       /* light-domain MSAA resolve, Karis-weighted (rgba16f) */
             Program *msaa_resolve_weighted_sdr;   /* light-domain MSAA resolve, plain box (rgba8) */
             /* The same for what is sampled as a texture: without the texels
-             * that are transparent. NULL where resolve_part_to_scaled has no
-             * shader either, and the device's own resolve is used. */
+             * that are transparent. NULL without multisampling. */
             Program *resolve_texels;
 
             Program *blit_vram_scaled;
@@ -7070,7 +7068,6 @@ static bool vk_spirv_unpack(void)
    static const ShaderModuleInfo resolve_to_scaled_hdr16_info =
 #include "shaders_vulkan/prebuilt/resolve.hdr16.scaled.comp.info.inc"
       ;
-#ifndef RHI_NO_PART_RESOLVE
    static const ShaderModuleInfo resolve_part_to_scaled_info =
 #include "shaders_vulkan/prebuilt/resolve.part.scaled.comp.info.inc"
       ;
@@ -7089,7 +7086,6 @@ static bool vk_spirv_unpack(void)
    static const ShaderModuleInfo resolve_texels_hdr16_info =
 #include "shaders_vulkan/prebuilt/resolve.texels.hdr16.comp.info.inc"
       ;
-#endif
    static const ShaderModuleInfo resolve_to_msaa_scaled_info =
 #include "shaders_vulkan/prebuilt/resolve.msaa.scaled.comp.info.inc"
       ;
@@ -8229,9 +8225,7 @@ static void renderer_init_pipelines(Renderer *self)
    self->pipelines.resolve_to_unscaled = self->msaa > 1 ?
       SSP(resolve_msaa_to_unscaled) : SSP(resolve_to_unscaled);
 
-#ifndef RHI_NO_PART_RESOLVE
    self->pipelines.resolve_texels = self->msaa > 1 ? SSP(resolve_texels) : NULL;
-#endif
 
    if (!device_can_blit_images())
       device_set_blit_program(self->device,
@@ -8253,10 +8247,8 @@ static void renderer_init_pipelines(Renderer *self)
    {
       self->pipelines.resolve_to_scaled =
          SSP(resolve_to_msaa_scaled);
-#ifndef RHI_NO_PART_RESOLVE
       self->pipelines.resolve_part_to_scaled =
          SSP(resolve_part_to_msaa_scaled);
-#endif
 
       self->pipelines.blit_vram_scaled =
          SSP(blit_vram_msaa_scaled_comp);
@@ -8270,9 +8262,7 @@ static void renderer_init_pipelines(Renderer *self)
    else
    {
       self->pipelines.resolve_to_scaled = SSP(resolve_to_scaled);
-#ifndef RHI_NO_PART_RESOLVE
       self->pipelines.resolve_part_to_scaled = SSP(resolve_part_to_scaled);
-#endif
 
       self->pipelines.blit_vram_scaled = SSP(blit_vram_scaled_comp);
       self->pipelines.blit_vram_scaled_masked =

@@ -60,11 +60,24 @@ highp vec3 nearest_color8(highp vec3 color)
 }
 
 #ifdef TEXTURED
-/* Scaled VRAM uses normalized q*8 byte codes in low-color modes and
- * full-range colors in 32 bpp or HDR. Reconstruct the five-bit code through
- * the byte scale before applying native-word feedback modulation. */
-highp vec3 framebuffer_feedback_texel5(highp vec3 color)
+/* Scaled VRAM uses normalized q*8 byte codes in low-color modes and HDR, and
+ * full-range colors in 32 bpp. Reconstruct the five-bit code through
+ * the byte scale before applying native-word feedback modulation. What a
+ * filter made of several (@filtered) is the nearest code. */
+highp vec3 framebuffer_feedback_texel5(highp vec3 color, bool filtered)
 {
+	if (filtered)
+		return clamp(floor(color * (PRIMITIVE_COLOR_MODE == 2 ? 31.0 :
+			255.0 / 8.0) + vec3(0.5)), vec3(0.0), vec3(31.0));
+	/* The wide target has a colour almost half a byte code low, and maybe
+	 * cut to 16-bit float (resolve.comp): the first code of a level is
+	 * still of that level. */
+	if (FRAMEBUFFER_FLOAT16 != 0)
+	{
+		highp vec3 code = max(color, vec3(0.0)) * 255.0;
+		return clamp(floor((code + 0.52 + min(code / 1024.0, vec3(0.125))) / 8.0),
+			vec3(0.0), vec3(31.0));
+	}
 	/* Reconstruction keeps the existing RGB5-code tolerance, which also
 	 * recovers native-colour codes rounded down by float16 storage. */
 	return clamp(floor(color * (255.0 / 8.0) + vec3(0.001)),

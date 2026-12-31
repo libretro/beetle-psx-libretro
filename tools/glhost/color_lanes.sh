@@ -97,6 +97,7 @@ was, darker, lighter, same = at(20), at(60), at(110), at(160)
 bad = []
 if max(darker) > 1: bad.append('the fade ends at %d' % max(darker))
 if max(lighter) > max(was) + 3 or min(lighter[8:]) < max(was) - 3: bad.append('white is %d and drawn lighter %d to %d' % (max(was), min(lighter[8:]), max(lighter)))
+if any(b < a - 1 for a, b in zip(was, lighter)): bad.append('shades get darker drawn lighter: %s, %s' % (was, lighter))
 if any(abs(a - b) > 1 for a, b in zip(was, same)): bad.append('what is drawn as it is changes: %s, %s' % (was, same))
 print('drawn on itself, %s: %s' % (sys.argv[2], '; '.join(bad) or 'black, white and as it was'))
 sys.exit(bool(bad))

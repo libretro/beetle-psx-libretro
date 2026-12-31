@@ -604,6 +604,8 @@ vec4 sample_vram_sabr(out float opacity)
 
    vec4 texel = vec4(mix(res1, res2, step(c_df(P12, res1), c_df(P12, res2))));
    opacity = texel.w;
+   // (without the black of the transparent ones, as the others)
+   texel.rgb = texel.rgb * (1./max(opacity, 0.001));
 
    return texel;
 }
@@ -724,44 +726,33 @@ vec4 sample_vram_jinc2(out float opacity)
 
 vec4 sample_vram_3point(out float opacity)
 {
-  float x = vUV.x;
-  float y = vUV.y;
-  
-  // interpolate from centre of texel
-  vec2 uv_frac = fract(vec2(x, y)) - vec2(0.5, 0.5);
-  vec2 uv_offs = sign(uv_frac);
-  uv_frac = abs(uv_frac);
+  // the first of the four texels around the place, in its middle, and how
+  // far it is from there
+  vec2 uv_frac = fract(vUV - vec2(0.5));
+  vec2 first = vUV - uv_frac;
+  vec2 last = first + vec2(1.0);
+  bool lower = uv_frac.x + uv_frac.y > 1.0;
 
-  vec4 texel_00;
+  vec4 texel_00 = sample_vram_atlas(clamp_coord(lower ? last : first));
+  vec4 texel_10 = sample_vram_atlas(clamp_coord(vec2(last.x, first.y)));
+  vec4 texel_01 = sample_vram_atlas(clamp_coord(vec2(first.x, last.y)));
 
-  if (uv_frac.x + uv_frac.y < 1.0) {
-    // Use bottom-left
-    texel_00 = sample_vram_atlas(vUV.xy);
-  } else {
-    // Use top-right
-    texel_00 = sample_vram_atlas(clamp_coord(vec2(x + uv_offs.x, y + uv_offs.y)));
+  // how much of the two at the ends of the cut
+  vec2 part = lower ? vec2(1.0) - uv_frac.yx : uv_frac;
 
-    float tmp = 1. - uv_frac.y;
-    uv_frac.y = 1. - uv_frac.x;
-    uv_frac.x = tmp;
-  }
+  texel_00.w = 1. - float(is_transparent(texel_00));
+  texel_10.w = 1. - float(is_transparent(texel_10));
+  texel_01.w = 1. - float(is_transparent(texel_01));
 
-   vec4 texel_10 = sample_vram_atlas(clamp_coord(vec2(x + uv_offs.x, y)));
-   vec4 texel_01 = sample_vram_atlas(clamp_coord(vec2(x, y + uv_offs.y)));
-   
-   texel_00.w = 1. - float(is_transparent(texel_00));
-   texel_10.w = 1. - float(is_transparent(texel_10));
-   texel_01.w = 1. - float(is_transparent(texel_01));
+  vec4 texel = texel_00
+     + part.x * (texel_10 - texel_00)
+     + part.y * (texel_01 - texel_00);
 
-   vec4 texel = texel_00
-     + uv_frac.x * (texel_10 - texel_00)
-     + uv_frac.y * (texel_01 - texel_00);
-	
-	opacity = texel.w;
-   // adjust colour to account for black transparent samples (assume rgb would be average of other pixels)
-   texel.rgb = texel.rgb * (1./opacity);
+  opacity = texel.w;
+  // adjust colour to account for black transparent samples (assume rgb would be average of other pixels)
+  texel.rgb = texel.rgb * (1./opacity);
 
-   return texel;
+  return texel;
 }
 #endif
 

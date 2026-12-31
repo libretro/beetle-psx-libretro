@@ -28,15 +28,18 @@ output path:
           times its size in each of the four blend modes. Every pixel the
           quads touch is a blend with the grey behind it, whatever filter
           the texture has: none is the red itself
+  cutout  with soft: neither the red nor the quads are semi-transparent.
+          Every pixel is the red or the grey, whatever filter
 
-usage: gen_edge_exe.py out.exe pass | read [inner] | read8 [inner] | soft"""
+usage: gen_edge_exe.py out.exe pass | read [inner] | read8 [inner] |
+       soft [cutout]"""
 import struct, sys
 BASE = 0xA0010000
 GP0 = 0x1F801810
 I_STAT = 0x1F801070
 MODES = sys.argv[2:]
 for m in MODES:
-    if m not in ('pass', 'read', 'read8', 'inner', 'soft'):
+    if m not in ('pass', 'read', 'read8', 'inner', 'soft', 'cutout'):
         sys.exit('gen_edge_exe.py: unknown way "%s"' % m)
 if sum(m in MODES for m in ('pass', 'read', 'read8', 'soft')) != 1:
     sys.exit(__doc__)
@@ -108,7 +111,7 @@ gp0(0x02808080 if 'soft' in MODES else 0x02404040); gp0(xy(0, 0)); gp0(xy(320, 2
 # CLUT: sixteen colours, each its own
 pal = [(k * 2) | ((31 - k * 2) << 5) | ((k * 3 % 32) << 10) for k in range(16)]
 if 'soft' in MODES:
-    pal[0:2] = [0x0000, 0x801F]
+    pal[0:2] = [0x0000, 0x001F if 'cutout' in MODES else 0x801F]
 upload_words(CLUT_X, CLUT_Y, 16, 1, [pal[i] | (pal[i + 1] << 16) for i in range(0, 16, 2)])
 if 'pass' in MODES:
     # the texture: index 3 in every texel of words 1020-1023, rows 0-15
@@ -140,7 +143,7 @@ elif 'soft' in MODES:
     for k in range(4):
         x, y = 20 + 150 * (k & 1), 10 + 115 * (k >> 1)
         wait_bit(26)
-        gp0(0x2F000000)
+        gp0(0x2D000000 if 'cutout' in MODES else 0x2F000000)
         gp0(xy(x, y));           gp0(CLUT << 16)
         gp0(xy(x + 96, y));      gp0((((960 // 64) | (k << 5) | (1 << 10)) << 16) | 15)
         gp0(xy(x, y + 96));      gp0(15 << 8)

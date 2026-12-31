@@ -35,14 +35,24 @@ void main()
 #ifdef TEXTURED
 	/* HDR feedback contract: opaque texels use the
 	 * saturated source, while additive/subtractive blends may use a hot
-	 * source. Keep both for fractional replacement-texture alpha too. */
-	if (FRAMEBUFFER_FLOAT16 != 0)
+	 * source. Keep both for fractional replacement-texture alpha too.
+	 * With precise color all of it is hot, as without the mask test. */
+	if (PRECISE_COLOR != 0)
+		shaded = blend_source = max(shaded, vec3(0.0));
+	else if (FRAMEBUFFER_FLOAT16 != 0)
 	{
 		shaded = clamp(shaded, 0.0, 1.0);
 		blend_source = HDR_HOT_SOURCE != 0 &&
 			(BLEND_MODE == 0 || BLEND_MODE == 2) ?
 			max(blend_source, vec3(0.0)) : shaded;
 	}
+#endif
+	/* (half and a quarter of the source, which no blend makes hot but
+	 * precise color; an untextured one is within range) */
+	vec3 part = clamp(shaded, 0.0, 1.0);
+#ifdef TEXTURED
+	if (PRECISE_COLOR != 0)
+		part = shaded;
 #endif
 	vec3 background = destination.rgb;
 	bool rgb5 = primitive_native_color() &&
@@ -68,11 +78,11 @@ void main()
 	if (BLEND_MODE == 0)
 		blended = blend_source + background;
 	if (BLEND_MODE == 1)
-		blended = 0.5 * (clamp(shaded, 0.0, 1.0) + background);
+		blended = 0.5 * (part + background);
 	if (BLEND_MODE == 2)
 		blended = max(min(background, vec3(1.0)) - blend_source, vec3(0.0));
 	if (BLEND_MODE == 3)
-		blended = clamp(shaded, 0.0, 1.0) * 0.25 + background;
+		blended = part * 0.25 + background;
 	FragColor = vec4(mix(shaded, blended, blend_amt), source.a);
 	if (primitive_native_color())
 		FragColor.rgb = min(FragColor.rgb, vec3(248.0 / 255.0));

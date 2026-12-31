@@ -160,13 +160,14 @@ void primitive_source(out vec4 source, out bool enhanced_texel,
 		(uint(vParam.z) & PARAM_FRAMEBUFFER_FEEDBACK) != 0u;
 	if (framebuffer_feedback)
 	{
-		vec3 texel5 = framebuffer_feedback_texel5(color.rgb);
+		vec3 texel5 = framebuffer_feedback_texel5(color.rgb,
+			FILTER_TYPE != FILTER_NEAREST && !hd_texel);
 		if (PRECISE_COLOR != 0 && (uint(vParam.z) & 3u) != 0u)
 		{
 			/* Neutral indexed feedback preserves its RGB5 source while the
 			 * precise-colour target remains wide. Shaded indexed textures are
 			 * intentionally not marked as framebuffer feedback. */
-			color.rgb = texel5 / 31.0;
+			color.rgb = texel5 * (8.0 / 255.0);
 		}
 		else
 		{
@@ -180,12 +181,11 @@ void primitive_source(out vec4 source, out bool enhanced_texel,
 			vec3 q5 = clamp(floor((modulated + md) / 8.0),
 				vec3(0.0), vec3(31.0));
 			/* Low-color modes retain q*8 for their display expansion.
-			 * 32 bpp and HDR use full-range colors before blending, so texture
-			 * white agrees with an untextured white background during fades. */
-			source = vec4(primitive_native_color() ?
-				q5 * (8.0 / 255.0) :
-				(PRIMITIVE_COLOR_MODE != 3 ?
-					psx_expand_color5(q5) : q5 / 31.0),
+			 * 32 bpp uses full-range colors before blending, so texture
+			 * white agrees with an untextured white background during fades;
+			 * HDR's untextured colors are q*8 as well. */
+			source = vec4(primitive_native_color() || PRIMITIVE_COLOR_MODE == 3 ?
+				q5 * (8.0 / 255.0) : psx_expand_color5(q5),
 				NNColor.a + vColor.a);
 			return;
 		}
