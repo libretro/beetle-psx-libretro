@@ -8119,7 +8119,10 @@ static void renderer_init_primitive_pipelines(Renderer *self)
             self->scaling > 1 ? VK_SPIRV_SIZE(textured_frag) : VK_SPIRV_SIZE(textured_msaa_frag),
             self->scaling > 1 ? &textured_frag_info : &textured_msaa_frag_info);
       self->pipelines.textured_unscaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info, VK_SPIRV(textured_msaa_unscaled_frag), VK_SPIRV_SIZE(textured_msaa_unscaled_frag), &textured_msaa_unscaled_frag_info);
-      self->pipelines.textured_ceiling_scaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info, VK_SPIRV(textured_ceiling_msaa_frag), VK_SPIRV_SIZE(textured_ceiling_msaa_frag), &textured_ceiling_msaa_frag_info);
+      self->pipelines.textured_ceiling_scaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info,
+            self->scaling > 1 ? VK_SPIRV(textured_ceiling_frag) : VK_SPIRV(textured_ceiling_msaa_frag),
+            self->scaling > 1 ? VK_SPIRV_SIZE(textured_ceiling_frag) : VK_SPIRV_SIZE(textured_ceiling_msaa_frag),
+            self->scaling > 1 ? &textured_ceiling_frag_info : &textured_ceiling_msaa_frag_info);
       self->pipelines.textured_ceiling_unscaled = device_request_program_graphics_code(self->device, VK_SPIRV(textured_vert), VK_SPIRV_SIZE(textured_vert), &textured_vert_info, VK_SPIRV(textured_ceiling_msaa_unscaled_frag), VK_SPIRV_SIZE(textured_ceiling_msaa_unscaled_frag), &textured_ceiling_msaa_unscaled_frag_info);
    }
    else
@@ -13092,7 +13095,9 @@ static const ImageView *renderer_get_scaled_read_view(Renderer *self)
    if ((self->scaling > 1 || !device_can_sample_render_target()) &&
          self->msaa == 1 && !self->scaled_read_live)
       return image_get_view(ih_get(&self->scaled_read_snapshot));
-   if (self->scaling > 1 || self->msaa == 1)
+   /* (pipelines for multi-sampling to come are asked for with the images
+    * of what is drawn with until then: renderer_stage_geometry) */
+   if (self->scaling > 1 || self->msaa == 1 || !ih_is_valid(&self->scaled_framebuffer_msaa))
       return iv_get(imageview_vec_at(&self->scaled_views, 0));
    return image_get_view(ih_get(&self->scaled_framebuffer_msaa));
 }
