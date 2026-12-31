@@ -7,12 +7,15 @@
 #   - textures made by drawing, which have the internal resolution and are
 #     filtered only as far as they are read through a palette;
 #   - with HDR output, blends where the mask bit is tested, which Vulkan
-#     works out in the shader and OpenGL has the GPU make.
+#     works out in the shader and OpenGL has the GPU make;
+#   - with HDR output, textures beside what was drawn, and copies of both:
+#     what was drawn is cut to the console's colours when it is tinted, and
+#     a texture is not, however near it is.
 #
 # A few pixels may differ, where a pixel is as near to one texel as to the
 # next and the two round apart: the most of them is what follows the seed.
-# More for textures made by drawing: Vulkan keeps what is drawn by blocks of
-# 8x8, and what is beside a drawing in its block counts as drawn. (xBR is not
+# More for textures made by drawing and read through a filter, where a level
+# apart in one is another colour of the palette in the next. (xBR is not
 # held to it: it compares sums that are often equal but for the rounding.)
 #
 # Usage (from the repository root, after a HAVE_HW=1 build):
@@ -66,11 +69,14 @@ for f in 3-point bilinear JINC2 SABR; do
    lane rects+tex 1 30 $f $SDR
    lane tex 2 60 $f $SDR
 done
-lane self+rects+tex 2 500 JINC2 $SDR
-lane self+rects+tex 2 500 bilinear $SDR
+lane self+rects+tex 2 200 JINC2 $SDR
+lane self+rects+tex 2 200 bilinear $SDR
 lane rects+tex 1 30 bilinear $SDR 32bpp
 lane rects+tex+semi+mask 2 30 nearest $HDR
 lane rects+tex+semi+mask 3 30 nearest $HDR
 lane tex+semi+mask+gouraud 1 60 nearest $HDR
+lane tex+mask+load+fill+copy+window 99 60 nearest $HDR 32bpp
+lane tex+mask+copy+window 413 60 nearest $HDR 32bpp
+lane tex+semi+mask+load+fill+copy+selfclut+window 574 60 nearest $HDR
 [ "$fail" = 0 ] || { echo 'picture_lanes: FAIL'; exit 1; }
 echo 'picture_lanes: PASS'

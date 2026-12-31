@@ -5903,17 +5903,23 @@ static void renderer_set_interpolant_attribs(CommandBuffer *cmd)
    commandbuffer_set_vertex_attrib(cmd, 7, 0, VK_FORMAT_R32_UINT, offsetof(BufferVertex, uv_plane));
 }
 
-/* Persistent GPU-written VRAM provenance at 8x8-block granularity,
- * the Vulkan analogue of the GL renderer's per-tile provenance from the
- * fixed-point modulation change: primitives, fills and VRAM-to-VRAM
- * blits mark; CPU uploads clear; savestate restores clear implicitly
- * because they arrive as CPU uploads. Coarser than GL's per-pixel
- * masks, and deliberately conservative in the accurate direction: a
- * false positive routes an uploaded texture through the PlayStation's
- * own fixed-point modulation, which is the hardware behaviour. */
+/* Which pixels of VRAM the GPU has written, as the OpenGL renderer has it
+ * (gl_vram_sync): primitives, fills and copies of such mark them, CPU
+ * uploads clear them, and so do savestates, which arrive as uploads. A
+ * texture made of any goes through the PlayStation's own fixed-point
+ * modulation. By blocks of 8x8, whose pixels are looked at only in one that
+ * was written in part: mostly a texture is far from all that was drawn, and
+ * a frame is drawn over a frame. */
 #define VRAM_PROV_BLOCKS_X (FB_WIDTH / 8)
 #define VRAM_PROV_BLOCKS_Y (FB_HEIGHT / 8)
 #define VRAM_PROV_WORDS ((VRAM_PROV_BLOCKS_X / 32) * VRAM_PROV_BLOCKS_Y)
+   struct VramProvenance
+   {
+      uint32_t any[VRAM_PROV_WORDS];    /* some pixel of the block */
+      uint32_t full[VRAM_PROV_WORDS];   /* each of them */
+      /* which, if some but not each: a byte a row, the left one lowest */
+      uint64_t part[VRAM_PROV_BLOCKS_X * VRAM_PROV_BLOCKS_Y];
+   };
 
    struct BlitInfo
    {
@@ -6250,7 +6256,7 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
       RenderState state;
       TextureTrackerSaveState *tracker_state;
       bool tracking;   /* whether the tracker followed VRAM until then */
-      uint32_t provenance[VRAM_PROV_WORDS];
+      struct VramProvenance *provenance;
       uint32_t palette[256];
       unsigned palette_x, palette_y;
       TextureMode palette_mode;
@@ -6356,7 +6362,7 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
          ImageHandle framebuffer_ssaa;
          ImageViewHandleVec scaled_views;
          FBAtlas atlas;
-   uint32_t vram_gpu_written[VRAM_PROV_WORDS];
+         struct VramProvenance vram_gpu_written;
          bool texture_tracking_enabled;
          TextureTracker *tracker;
          bool hd_staging_uncached; /* no cached host memory for HD upload memory */
@@ -6595,7 +6601,7 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
             bool palette_valid;
             bool palette_saved;
             StatusFlags fb_info[NUM_BLOCKS_X * NUM_BLOCKS_Y];
-            uint32_t prov[VRAM_PROV_WORDS];
+            struct VramProvenance prov;
             /* What the temporal upscaler has of what was drawn into it */
             psx_upscaler_drawn_t drawn;
             /* What the HD texture tracker has of it, where that is on */
@@ -6620,6 +6626,9 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
          bool slot_capture;
    };
 
+   static void vram_prov_keep(struct VramProvenance *to,
+         const struct VramProvenance *from);
+
    /* SaveState lifecycle free functions (SaveState is a plain struct). vram is
     * an OwnedU32Buf managed through *_init / *_move / deinit; tracker_state is
     * an OPAQUE heap object from rhi_tt (tts_new / tts_free), so the move is a
@@ -6629,6 +6638,8 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
       owned_u32_deinit(&s->vram);
       tts_free(s->tracker_state);
       s->tracker_state = NULL;
+      free(s->provenance);
+      s->provenance = NULL;
       s->lent_vram     = NULL;
       s->lent_palette  = NULL;
    }
@@ -7541,7 +7552,8 @@ static void renderer_init(Renderer *self,
    if (state)
    {
       self->render_state = state->state;
-      memcpy(self->vram_gpu_written, state->provenance, sizeof(state->provenance));
+      if (state->provenance)
+         vram_prov_keep(&self->vram_gpu_written, state->provenance);
       self->atlas.palette_cache_x     = state->palette_x;
       self->atlas.palette_cache_y     = state->palette_y;
       self->atlas.palette_cache_mode  = state->palette_mode;
@@ -7784,7 +7796,8 @@ static bool renderer_save_vram_state(Renderer *self, SaveState *out)
 
    saved.vram.items = (uint32_t *)malloc(vram_bytes);
    saved.tracker_state = tts_new();
-   if (!saved.vram.items || !saved.tracker_state)
+   saved.provenance = (struct VramProvenance *)malloc(sizeof(*saved.provenance));
+   if (!saved.vram.items || !saved.tracker_state || !saved.provenance)
       goto finish;
 
    memset(&buffer_info, 0, sizeof(buffer_info));
@@ -7831,7 +7844,7 @@ static bool renderer_save_vram_state(Renderer *self, SaveState *out)
          device_unmap_host_buffer(self->device, bh_get(&buffer), MEMORY_ACCESS_READ_BIT);
          saved.vram.n = vram_words;
          saved.state = self->render_state;
-         memcpy(saved.provenance, self->vram_gpu_written, sizeof(saved.provenance));
+         vram_prov_keep(saved.provenance, &self->vram_gpu_written);
          texture_tracker_save_state(self->tracker, saved.tracker_state);
          saved.tracking = self->texture_tracking_enabled;
          success = true;
@@ -7864,8 +7877,12 @@ static bool renderer_lend_vram_state(Renderer *self, SaveState *out)
    if (self->device->submission_failed)
       return false;
    lent.tracker_state = tts_new();
-   if (!lent.tracker_state)
+   lent.provenance = (struct VramProvenance *)malloc(sizeof(*lent.provenance));
+   if (!lent.tracker_state || !lent.provenance)
+   {
+      savestate_destroy(&lent);
       return false;
+   }
 
    fbatlas_read_transfer(&self->atlas, Domain_Unscaled, &full);
    lent.palette_valid = self->atlas.palette_cache_valid;
@@ -7874,7 +7891,7 @@ static bool renderer_lend_vram_state(Renderer *self, SaveState *out)
    lent.palette_y     = self->atlas.palette_cache_y;
    lent.palette_mode  = self->atlas.palette_cache_mode;
    lent.state         = self->render_state;
-   memcpy(lent.provenance, self->vram_gpu_written, sizeof(lent.provenance));
+   vram_prov_keep(lent.provenance, &self->vram_gpu_written);
    texture_tracker_save_state(self->tracker, lent.tracker_state);
    lent.tracking      = self->texture_tracking_enabled;
    lent.lent_vram     = ih_get(&self->framebuffer);
@@ -8023,7 +8040,7 @@ static int renderer_snapshot_save(Renderer *self, uint32_t *gen)
       renderer_snapshot_copy(self, ih_get(&sn->scaled_msaa), ih_get(&self->scaled_framebuffer_msaa));
    renderer_snapshot_keep_palette(self, sn);
    memcpy(sn->fb_info, self->atlas.fb_info, sizeof(sn->fb_info));
-   memcpy(sn->prov, self->vram_gpu_written, sizeof(sn->prov));
+   vram_prov_keep(&sn->prov, &self->vram_gpu_written);
    /* The copies read both domains everywhere: a later write waits for them */
    for (i = 0; i < NUM_BLOCKS_X * NUM_BLOCKS_Y; i++)
       self->atlas.fb_info[i] |= STATUS_TRANSFER_FB_READ | STATUS_TRANSFER_SFB_READ;
@@ -8075,7 +8092,7 @@ static bool renderer_snapshot_restore(Renderer *self, uint32_t slot, uint32_t ge
    for (i = 0; i < NUM_BLOCKS_X * NUM_BLOCKS_Y; i++)
       self->atlas.fb_info[i] = sn->fb_info[i]
             | STATUS_TRANSFER_FB_WRITE | STATUS_TRANSFER_SFB_WRITE;
-   memcpy(self->vram_gpu_written, sn->prov, sizeof(sn->prov));
+   vram_prov_keep(&self->vram_gpu_written, &sn->prov);
    psx_upscaler_drawn_restore(self->upscaler, &sn->drawn);
    /* (One of a time the tracker did not follow: it starts over from what
     * VRAM holds, see renderer_track_textures) */
@@ -8362,7 +8379,7 @@ static void renderer_set_draw_rect(Renderer *self, const TTRect *rect)
 }
 
 static void vram_prov_op(Renderer *self, int x, int y, int w, int h, int set);
-static bool vram_prov_any(Renderer *self, int x, int y, int w, int h);
+static bool vram_prov_any(const Renderer *self, int x, int y, int w, int h);
 
 /* VRAM in rect is about to be written. The picture last presented stays
  * good unless it was made from some of it: a game that draws its next
@@ -10794,7 +10811,7 @@ static bool renderer_slot_begin(Renderer *self)
    renderer_ensure_command_buffer(self);
    renderer_snapshot_keep_palette(self, k);
    memcpy(k->fb_info, self->atlas.fb_info, sizeof(k->fb_info));
-   memcpy(k->prov, self->vram_gpu_written, sizeof(k->prov));
+   vram_prov_keep(&k->prov, &self->vram_gpu_written);
    return true;
 }
 
@@ -10981,7 +10998,7 @@ static void renderer_slot_end(Renderer *self)
 
    if (!k->made)
       return;
-   memcpy(self->vram_gpu_written, k->prov, sizeof(k->prov));
+   vram_prov_keep(&self->vram_gpu_written, &k->prov);
    if (k->palette_saved)
    {
       fbatlas_pipeline_barrier(&self->atlas, SNAPSHOT_HAZARDS);
@@ -11254,59 +11271,200 @@ RHI_INLINE uint32_t vram_prov_mask(const struct VramProvenanceRange *range,
          word == range->last_word ? range->last_mask : 0xffffffffu;
 }
 
+/* The pixels of block @bx, @by from @x0, @y0 up to @x1, @y1, which has some */
+RHI_INLINE uint64_t vram_prov_pixels(int bx, int by,
+      int x0, int y0, int x1, int y1)
+{
+   const uint64_t each_row = ((uint64_t)0x01010101u << 32) | 0x01010101u;
+   const int l = x0 - bx * 8, r = bx * 8 + 8 - x1;
+   const int t = y0 - by * 8, b = by * 8 + 8 - y1;
+   uint64_t mask = ~(uint64_t)0;
+   if (l > 0) mask  = each_row * ((0xffu << l) & 0xffu);
+   if (r > 0) mask &= each_row * (0xffu >> r);
+   if (t > 0) mask &= ~(uint64_t)0 << (t * 8);
+   if (b > 0) mask &= ~(uint64_t)0 >> (b * 8);
+   return mask;
+}
+
+/* All of a block's; none outside VRAM */
+RHI_INLINE uint64_t vram_prov_block(const struct VramProvenance *prov,
+      int bx, int by)
+{
+   unsigned block, word;
+   uint32_t bit;
+   if (     bx < 0 || bx >= (int)VRAM_PROV_BLOCKS_X
+         || by < 0 || by >= (int)VRAM_PROV_BLOCKS_Y)
+      return 0;
+   block = (unsigned)(by * (int)VRAM_PROV_BLOCKS_X + bx);
+   word  = block >> 5;
+   bit   = (uint32_t)1 << (block & 31);
+   if (prov->full[word] & bit)
+      return ~(uint64_t)0;
+   return (prov->any[word] & bit) ? prov->part[block] : 0;
+}
+
+RHI_INLINE void vram_prov_put_block(struct VramProvenance *prov,
+      int bx, int by, uint64_t pixels)
+{
+   const unsigned block = (unsigned)(by * (int)VRAM_PROV_BLOCKS_X + bx);
+   const unsigned word  = block >> 5;
+   const uint32_t bit   = (uint32_t)1 << (block & 31);
+   prov->any[word]  &= ~bit;
+   prov->full[word] &= ~bit;
+   if (pixels)
+      prov->any[word] |= bit;
+   if (pixels == ~(uint64_t)0)
+      prov->full[word] |= bit;
+   else
+      prov->part[block] = pixels;
+}
+
+static void vram_prov_keep(struct VramProvenance *to,
+      const struct VramProvenance *from)
+{
+   unsigned word, i;
+   memcpy(to->any,  from->any,  sizeof(to->any));
+   memcpy(to->full, from->full, sizeof(to->full));
+   for (word = 0; word < VRAM_PROV_WORDS; word++)
+   {
+      uint32_t some = from->any[word] & ~from->full[word];
+      for (i = word * 32; some; i++, some >>= 1)
+         if (some & 1)
+            to->part[i] = from->part[i];
+   }
+}
+
+/* Whether a block of @range has its bit of @bits (turned over by @flip) */
+RHI_INLINE bool vram_prov_touches(const uint32_t *bits, uint32_t flip,
+      const struct VramProvenanceRange *range)
+{
+   const uint32_t *end = bits + range->last_row * (int)(VRAM_PROV_BLOCKS_X / 32);
+   uint32_t found = 0;
+   int word_x;
+   /* Each column uses the same mask on every row. */
+   for (word_x = range->first_word; word_x <= range->last_word; word_x++)
+   {
+      const uint32_t *row = bits + range->first_row * (int)(VRAM_PROV_BLOCKS_X / 32);
+      uint32_t column = 0;
+      for (; row <= end; row += VRAM_PROV_BLOCKS_X / 32)
+         column |= row[word_x] ^ flip;
+      found |= column & vram_prov_mask(range, word_x);
+   }
+   return found != 0;
+}
+
 static void vram_prov_op(Renderer *self, int x, int y, int w, int h, int set)
 {
+   struct VramProvenance *prov = &self->vram_gpu_written;
    struct VramProvenanceRange range;
-   int word_x, by;
-   if (!vram_prov_range(x, y, w, h, &range))
+   int word_x, by, x1, y1;
+   /* those that are as they are to be need no look at their pixels */
+   if (     !vram_prov_range(x, y, w, h, &range)
+         || !vram_prov_touches(set ? prov->full : prov->any,
+               set ? ~(uint32_t)0 : 0, &range))
       return;
-   /* Each column uses the same mask on every row. */
-   for (word_x = range.first_word; word_x <= range.last_word; word_x++)
+   x1 = min_(x + w, (int)FB_WIDTH);
+   y1 = min_(y + h, (int)FB_HEIGHT);
+   for (by = range.first_row; by <= range.last_row; by++)
    {
-      uint32_t mask = vram_prov_mask(&range, word_x);
-      for (by = range.first_row; by <= range.last_row; by++)
+      const bool rows = by * 8 >= y && by * 8 + 8 <= y1;
+      for (word_x = range.first_word; word_x <= range.last_word; word_x++)
       {
-         unsigned word = (unsigned)(by * (VRAM_PROV_BLOCKS_X / 32) + word_x);
+         const unsigned word = (unsigned)(by * (VRAM_PROV_BLOCKS_X / 32) + word_x);
+         uint32_t mask = vram_prov_mask(&range, word_x);
+         uint32_t edge = rows ? 0 : mask;
+         int bx;
+         if (!(mask & (set ? ~prov->full[word] : prov->any[word])))
+            continue;
+         if (word_x == range.first_word && x > 0 && (x & 7))
+            edge |= mask & (0u - mask);
+         if (word_x == range.last_word && (x1 & 7))
+            edge |= (uint32_t)1 << ((x1 >> 3) & 31);
+         mask &= ~edge;
          if (set)
-            self->vram_gpu_written[word] |= mask;
+         {
+            prov->any[word]  |= mask;
+            prov->full[word] |= mask;
+            edge &= ~prov->full[word];
+         }
          else
-            self->vram_gpu_written[word] &= ~mask;
+         {
+            prov->any[word]  &= ~mask;
+            prov->full[word] &= ~mask;
+            edge &= prov->any[word];
+         }
+         for (bx = word_x * 32; edge; bx++, edge >>= 1)
+         {
+            uint64_t pixels, was;
+            if (!(edge & 1))
+               continue;
+            pixels = vram_prov_pixels(bx, by, x, y, x1, y1);
+            was    = vram_prov_block(prov, bx, by);
+            vram_prov_put_block(prov, bx, by, set ? was | pixels : was & ~pixels);
+         }
       }
    }
 }
 
-static bool vram_prov_any(Renderer *self, int x, int y, int w, int h)
+static bool vram_prov_any(const Renderer *self, int x, int y, int w, int h)
 {
+   const struct VramProvenance *prov = &self->vram_gpu_written;
    struct VramProvenanceRange range;
    int word_x, by;
-   if (!vram_prov_range(x, y, w, h, &range))
+   if (     !vram_prov_range(x, y, w, h, &range)
+         || !vram_prov_touches(prov->any, 0, &range))
       return false;
    for (word_x = range.first_word; word_x <= range.last_word; word_x++)
    {
-      uint32_t mask = vram_prov_mask(&range, word_x);
+      const uint32_t mask = vram_prov_mask(&range, word_x);
       for (by = range.first_row; by <= range.last_row; by++)
       {
-         unsigned word = (unsigned)(by * (VRAM_PROV_BLOCKS_X / 32) + word_x);
-         if (self->vram_gpu_written[word] & mask)
+         const unsigned word = (unsigned)(by * (VRAM_PROV_BLOCKS_X / 32) + word_x);
+         uint32_t some = prov->any[word] & mask;
+         int bx;
+         if (prov->full[word] & mask)
             return true;
+         for (bx = word_x * 32; some; bx++, some >>= 1)
+            if ((some & 1) && (vram_prov_pixels(bx, by, x, y, x + w, y + h)
+                     & prov->part[by * (int)VRAM_PROV_BLOCKS_X + bx]))
+               return true;
       }
    }
    return false;
 }
 
+/* The 8x8 pixels from @x, @y, which may be in four blocks */
+static uint64_t vram_prov_window(const struct VramProvenance *prov, int x, int y)
+{
+   const int bx = x >> 3, by = y >> 3, right = x & 7, down = (y & 7) * 8;
+   uint64_t row[2];
+   int i;
+   for (i = 0; i < 2; i++)
+   {
+      row[i] = vram_prov_block(prov, bx, by + i);
+      if (right)
+         row[i] = ((row[i] >> right) & vram_prov_pixels(0, 0, 0, 0, 8 - right, 8))
+            | ((vram_prov_block(prov, bx + 1, by + i) << (8 - right))
+                  & vram_prov_pixels(0, 0, 8 - right, 0, 8, 8));
+      if (!down)
+         return row[0];
+   }
+   return (row[0] >> down) | (row[1] << (64 - down));
+}
+
 /* A copy is what its source is: one of a texture is a texture, and not of
- * the drawn words whose modulation is cut to RGB5 at each step. By blocks of
- * the destination; one that keeps some of its own pixels, beside the rect or
- * under the mask bits, keeps what they were as well. */
+ * the drawn words whose modulation is cut to RGB5 at each step. Under the
+ * mask test some may stay what they were as well. */
 static void vram_prov_copy(Renderer *self, const TTRect *dst,
       const TTRect *src, bool mask_test)
 {
+   struct VramProvenance *prov = &self->vram_gpu_written;
    const int dx0 = (int)dst->x, dx1 = (int)(dst->x + dst->width);
    const int dy0 = (int)dst->y, dy1 = (int)(dst->y + dst->height);
    const int sx  = (int)src->x - dx0, sy = (int)src->y - dy0;
    const bool any = vram_prov_any(self, (int)src->x, (int)src->y,
          (int)src->width, (int)src->height);
-   int x, y;
+   int bx, by;
    /* (around the edges of VRAM, or in part onto itself) */
    if (     dx1 > (int)FB_WIDTH || dy1 > (int)FB_HEIGHT
          || src->x + src->width > FB_WIDTH || src->y + src->height > FB_HEIGHT
@@ -11317,23 +11475,18 @@ static void vram_prov_copy(Renderer *self, const TTRect *dst,
    }
    if (!any)
    {
-      const int bx = (dx0 + 7) & ~7, by = (dy0 + 7) & ~7;
       if (!mask_test)
-         vram_prov_op(self, bx, by, (dx1 & ~7) - bx, (dy1 & ~7) - by, 0);
+         vram_prov_op(self, dx0, dy0, dx1 - dx0, dy1 - dy0, 0);
       return;
    }
-   for (y = dy0 & ~7; y < dy1; y += 8)
-   {
-      const int y0 = max_(y, dy0), y1 = min_(y + 8, dy1);
-      for (x = dx0 & ~7; x < dx1; x += 8)
+   for (by = dy0 >> 3; by * 8 < dy1; by++)
+      for (bx = dx0 >> 3; bx * 8 < dx1; bx++)
       {
-         const int x0 = max_(x, dx0), x1 = min_(x + 8, dx1);
-         if (vram_prov_any(self, x0 + sx, y0 + sy, x1 - x0, y1 - y0))
-            vram_prov_op(self, x0, y0, x1 - x0, y1 - y0, 1);
-         else if (!mask_test && x1 - x0 == 8 && y1 - y0 == 8)
-            vram_prov_op(self, x0, y0, 8, 8, 0);
+         const uint64_t pixels = vram_prov_pixels(bx, by, dx0, dy0, dx1, dy1);
+         const uint64_t was    = vram_prov_block(prov, bx, by);
+         vram_prov_put_block(prov, bx, by, (mask_test ? was : was & ~pixels)
+               | (vram_prov_window(prov, bx * 8 + sx, by * 8 + sy) & pixels));
       }
-   }
 }
 
 static bool renderer_ensure_scaled_read_snapshot(Renderer *self)
@@ -14301,7 +14454,7 @@ static void renderer_blit_vram(Renderer *self,
       return;
 
    /* Copies carry rendered content, or textures. No-op copies above must not
-    * change provenance, including neighbouring CLUT rows in the same block. */
+    * change provenance. */
    vram_prov_copy(self, dst, src, self->render_state.mask_test);
 
 #ifndef NDEBUG
@@ -14806,9 +14959,11 @@ static uint16_t *renderer_copy_cpu_to_vram(Renderer *self, const TTRect *rect,
       masked     = false;
    else
       fbatlas_load_image(&self->atlas, rect, masked ? NULL : &parts);
-   /* CPU-uploaded pixels replace any GPU-written provenance. */
-   vram_prov_op(self, (int)rect->x, (int)rect->y,
-         (int)rect->width, (int)rect->height, 0);
+   /* CPU-uploaded pixels replace any GPU-written provenance (which of them
+    * do under the mask test is not known here: they stay what they were). */
+   if (!self->render_state.mask_test)
+      vram_prov_op(self, (int)rect->x, (int)rect->y,
+            (int)rect->width, (int)rect->height, 0);
    size = rect->width * rect->height * sizeof(uint16_t);
 
    renderer_ensure_command_buffer(self);

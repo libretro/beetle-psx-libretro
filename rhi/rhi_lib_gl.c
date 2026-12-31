@@ -3258,17 +3258,18 @@ static enum gl_vram_written gl_vram_sync_copied(gl_renderer *renderer,
          GL_VRAM_MASK_WRITTEN))
       return mask_test ? GL_VRAM_WRITTEN_KEEP : GL_VRAM_WRITTEN_NO;
    /* (in part, onto itself: all of it, rather than in the copy's order) */
-   if (!apart || mask_test || !gl_vram_sync_rect_has_mask(renderer,
+   if (!apart || !gl_vram_sync_rect_has_mask(renderer,
          x, y, w, h, GL_VRAM_MASK_NOT_WRITTEN))
       return GL_VRAM_WRITTEN_YES;
    return GL_VRAM_WRITTEN_COPY;
 }
 
 /* The source of a copy is GPU-written in part: each row of a tile gets the
- * eight pixels it was copied from. */
+ * eight pixels it was copied from. Under the mask test some may stay what
+ * they were as well. */
 static void gl_vram_sync_copy_written(gl_renderer *renderer,
       unsigned src_x, unsigned src_y, unsigned dst_x, unsigned dst_y,
-      unsigned w, unsigned h)
+      unsigned w, unsigned h, bool mask_test)
 {
    unsigned x, y;
    for (y = 0; y < h; y++)
@@ -3290,7 +3291,7 @@ static void gl_vram_sync_copy_written(gl_renderer *renderer,
          if (count > w - x)
             count = w - x;
          bits = ((uint64_t)1 << count) - 1;
-         *dst = (*dst & ~(bits << dshift)) | (((renderer->vram_sync.tiles
+         *dst = (mask_test ? *dst : *dst & ~(bits << dshift)) | (((renderer->vram_sync.tiles
                [sy >> 3][sx >> 3].gpu_written_mask >> sshift) & bits) << dshift);
       }
    }
@@ -13213,7 +13214,8 @@ void rhi_gl_copy_rect(
          inside && apart, mask_test);
    gl_vram_sync_update_gpu_written_rect(renderer, dst_x, dst_y, w, h, written);
    if (written == GL_VRAM_WRITTEN_COPY)
-      gl_vram_sync_copy_written(renderer, src_x, src_y, dst_x, dst_y, w, h);
+      gl_vram_sync_copy_written(renderer, src_x, src_y, dst_x, dst_y, w, h,
+            mask_test);
 
 
 #ifdef DEBUG
