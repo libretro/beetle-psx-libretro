@@ -141,12 +141,29 @@ static void dir_record(uint8_t *d, const char *name, unsigned name_len,
 }
 
 
-/* The probe: GPU_cw(0) first, as a game's graphics setup does, then
- * timer 1 set by the BIOS to interrupt every 312 lines and its mode at
+/* The probe: a byte sent to the pad port right after a reset of it, and a
+ * wait for the one that comes back; GPU_cw(0), as a game's graphics setup
+ * does; then timer 1 set by the BIOS to interrupt every 312 lines and its mode at
  * 0x80100008, then magic at 0x80100000 and a count at 0x80100004 forever.
  * GPU_cw waits for the GPU DMA channel: a transfer the boot left pending
  * stops it. */
 static const uint32_t probe_code[] = {
+   0x3C0B1F80u,   /* lui   t3,0x1F80 */
+   0x24090040u,   /* li    t1,0x40 (reset) */
+   0xA569104Au,   /* sh    t1,0x104A(t3) */
+   0x2409000Du,   /* li    t1,0x0D */
+   0xA5691048u,   /* sh    t1,0x1048(t3) */
+   0x24090088u,   /* li    t1,0x88 */
+   0xA569104Eu,   /* sh    t1,0x104E(t3) */
+   0x24090003u,   /* li    t1,3 (TXEN, DTR) */
+   0xA569104Au,   /* sh    t1,0x104A(t3) */
+   0xA1691040u,   /* sb    t1,0x1040(t3) */
+   0x8D691044u,   /* lw    t1,0x1044(t3) */
+   0x00000000u,
+   0x31290002u,   /* andi  t1,t1,2 (a byte is in) */
+   0x1120FFFCu,   /* beqz  t1, the lw */
+   0x00000000u,
+   0xA560104Au,   /* sh    zero,0x104A(t3) */
    0x00002025u,   /* move  a0,zero */
    0x240A00A0u,   /* li    t2,0xA0 */
    0x0140F809u,   /* jalr  t2 */
