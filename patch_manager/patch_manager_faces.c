@@ -3,7 +3,13 @@
  * per model, triangles and quads with a texture, then triangles and quads
  * with a colour a corner. Each is turned by the GTE, left out where it is
  * past its range, shows its back or is off the screen on one side, and
- * goes as a packet into the table's entry of its depth. */
+ * goes as a packet into the table's entry of its depth.
+ *
+ * The faces of a model share their corners. Where nothing follows the GTE's
+ * values, a corner is placed once a call, past the registers, for all the
+ * faces that have it; the last face goes through the GTE, which leaves
+ * there what the game's code would. */
+#include <string.h>
 #include <retro_inline.h>
 #include "patch_manager_faces.h"
 #include "../mednafen/psx/gte.h"
@@ -82,6 +88,48 @@ static INLINE void fc_corner(unsigned n, const uint8_t *v)
    GTE_WriteDR(2 * n + 1, fc_get(v + 4));
 }
 
+/* The corners placed so far, by where they are from the base */
+#define FC_KEPT 1024u    /* a power of two */
+
+typedef struct fc_kept
+{
+   gte_view_t  view;
+   uint32_t    at[FC_KEPT];     /* the offset's 16 bits, and bit 16 */
+   gte_place_t place[FC_KEPT];
+} fc_kept_t;
+
+static INLINE const gte_place_t *fc_placed(fc_kept_t *k,
+      const uint8_t *corner, const uint8_t *q)
+{
+   const uint32_t at    = fc_get16(q) | 0x10000u;
+   const uint32_t entry = (at >> 3) & (FC_KEPT - 1);
+   gte_place_t *to      = &k->place[entry];
+
+   if (k->at[entry] != at)
+   {
+      const uint8_t *v = corner + (int16_t)at;
+      k->at[entry]     = at;
+      GTE_ViewPlace(&k->view, fc_get(v), fc_get(v + 4), to);
+   }
+   return to;
+}
+
+/* What NCLIP makes of three places */
+static INLINE int32_t fc_side(const uint32_t *xy)
+{
+   const int32_t x0 = (int16_t)xy[0], y0 = (int32_t)xy[0] >> 16;
+   const int32_t x1 = (int16_t)xy[1], y1 = (int32_t)xy[1] >> 16;
+   const int32_t x2 = (int16_t)xy[2], y2 = (int32_t)xy[2] >> 16;
+   return x0 * (y1 - y2) + x1 * (y2 - y0) + x2 * (y0 - y1);
+}
+
+/* And AVSZ3 or AVSZ4 of the sum of the depths */
+static INLINE uint32_t fc_depth(uint32_t sum, int32_t scale)
+{
+   const int64_t depth = ((int64_t)scale * sum) >> 12;
+   return depth < 0 ? 0 : depth > 0xFFFF ? 0xFFFFu : (uint32_t)depth;
+}
+
 /* Whether a face is off the screen's left, right, top or bottom, as the
  * game asks: by its first corner's side the others are looked at */
 static INLINE int fc_off(const uint32_t *xy, unsigned corners)
@@ -109,16 +157,20 @@ static INLINE uint32_t fc_far(uint32_t colour, uint32_t tint)
 
 int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
 {
+   static fc_kept_t kept_corners;
    /* a face in the list, its packet, by the kind: bit 0 four corners,
     * bit 1 a colour a corner and no texture */
    static const uint8_t face_bytes[4]   = { 16, 20, 20, 24 };
    static const uint8_t packet_bytes[4] = { 32, 40, 28, 36 };
    uint8_t *req = m->lend(m->user, address, PM_FACES_WORDS * 4);
    uint32_t r[PM_FACES_WORDS], count[4], faces = 0, most = 0, at, start,
-            flags, tint, page, shown = 0, all = 0, kept = 0xFFFFFFFFu;
+            flags, tint, page, shown = 0, all = 0, kept = 0xFFFFFFFFu,
+            left = 0, depth = 0, last_z = 0;
    const uint8_t *list, *q, *corner;
    uint8_t *out, *table;
    unsigned i, kind, shift;
+   int32_t scale[2];
+   int placed;
 
    if (!req)
       return 0;
@@ -136,6 +188,7 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
       count[i] = (i & 1) ? fc_get(q) : (uint32_t)fc_gets16(q);
       if (count[i] > FC_MOST)
          return 0;
+      left  += count[i];
       faces += 4 + count[i] * face_bytes[i];
       most  += count[i] * packet_bytes[i];
    }
@@ -150,6 +203,14 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
          || ((r[PM_FACES_TABLE] | start | r[PM_FACES_LIST]) & 3))
       return 0;
    corner += 0x8000;
+
+   placed = !m->moved && left > 1 && GTE_ViewTake(&kept_corners.view);
+   if (placed)
+   {
+      memset(kept_corners.at, 0, sizeof(kept_corners.at));
+      scale[0] = (int16_t)GTE_ReadCR(29);
+      scale[1] = (int16_t)GTE_ReadCR(30);
+   }
 
    flags = r[PM_FACES_FLAGS];
    tint  = r[PM_FACES_TINT];
@@ -174,34 +235,82 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
          int32_t side;
          uint8_t *p, *t;
 
-         fc_corner(0, corner + fc_gets16(q));
-         fc_corner(1, corner + fc_gets16(q + 2));
-         fc_corner(2, corner + fc_gets16(q + 4));
-         GTE_Instruction(FC_RTPT);
-         entry = GTE_ReadCR(31);
-         GTE_Instruction(FC_NCLIP);
-         if (entry & 0x60000u)
-            continue;
-         if (!(flags & FC_BOTH))
+         if (placed && --left)
          {
-            side = (int32_t)GTE_ReadDR(24);
-            /* (a quad with its first three corners in line may show) */
-            if (!side && !(kind & 1))
+            const gte_place_t *a = fc_placed(&kept_corners, corner, q);
+            uint32_t z           = a->z;
+
+            entry  = a->flags;
+            xy[0]  = a->xy;
+            a      = fc_placed(&kept_corners, corner, q + 2);
+            entry |= a->flags;
+            xy[1]  = a->xy;
+            z     += a->z;
+            a      = fc_placed(&kept_corners, corner, q + 4);
+            entry |= a->flags;
+            xy[2]  = a->xy;
+            z     += a->z;
+            last_z = a->z;
+            if (entry & 0x60000u)
                continue;
-            if (side && (int32_t)((uint32_t)side ^ r[PM_FACES_TURNED]) < 0)
+            if (!(flags & FC_BOTH))
+            {
+               side = fc_side(xy);
+               if (!side && !(kind & 1))
+                  continue;
+               if (side && (int32_t)((uint32_t)side ^ r[PM_FACES_TURNED]) < 0)
+                  continue;
+            }
+            if (corners == 4)
+            {
+               a      = fc_placed(&kept_corners, corner, q + 6);
+               xy[3]  = a->xy;
+               z     += a->z;
+               last_z = a->z;
+            }
+            if (fc_off(xy, corners))
+               continue;
+            depth = fc_depth(z, scale[kind & 1]) | 0x10000u;
+         }
+         else
+         {
+            if (placed)
+            {
+               /* what the faces before leave that this one may not */
+               GTE_WriteDR(19, last_z);
+               if (depth)
+                  GTE_WriteDR(7, depth & 0xFFFFu);
+               depth = 0;
+            }
+            fc_corner(0, corner + fc_gets16(q));
+            fc_corner(1, corner + fc_gets16(q + 2));
+            fc_corner(2, corner + fc_gets16(q + 4));
+            GTE_Instruction(FC_RTPT);
+            entry = GTE_ReadCR(31);
+            GTE_Instruction(FC_NCLIP);
+            if (entry & 0x60000u)
+               continue;
+            if (!(flags & FC_BOTH))
+            {
+               side = (int32_t)GTE_ReadDR(24);
+               /* (a quad with its first three corners in line may show) */
+               if (!side && !(kind & 1))
+                  continue;
+               if (side && (int32_t)((uint32_t)side ^ r[PM_FACES_TURNED]) < 0)
+                  continue;
+            }
+            xy[0] = fc_place(m, 0, 12);
+            xy[1] = fc_place(m, 1, 13);
+            xy[2] = fc_place(m, 2, 14);
+            if (corners == 4)
+            {
+               fc_corner(0, corner + fc_gets16(q + 6));
+               GTE_Instruction(FC_RTPS);
+               xy[3] = fc_place(m, 3, 14);
+            }
+            if (fc_off(xy, corners))
                continue;
          }
-         xy[0] = fc_place(m, 0, 12);
-         xy[1] = fc_place(m, 1, 13);
-         xy[2] = fc_place(m, 2, 14);
-         if (corners == 4)
-         {
-            fc_corner(0, corner + fc_gets16(q + 6));
-            GTE_Instruction(FC_RTPS);
-            xy[3] = fc_place(m, 3, 14);
-         }
-         if (fc_off(xy, corners))
-            continue;
 
          p = out + (at - start);
          if (at >> 12 != kept)
@@ -212,8 +321,14 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
          for (i = 0; i < corners; i++)
             fc_word(m, p, at, 8 + 8 * i, i, xy[i]);
 
-         GTE_Instruction(corners == 4 ? FC_AVSZ4 : FC_AVSZ3);
-         entry = (GTE_ReadDR(7) >> shift) * 4;
+         if (!depth)
+         {
+            GTE_Instruction(corners == 4 ? FC_AVSZ4 : FC_AVSZ3);
+            entry = GTE_ReadDR(7);
+         }
+         else
+            entry = depth & 0xFFFFu;
+         entry = (entry >> shift) * 4;
          t     = table + entry;
          m->write(m->user, r[PM_FACES_TABLE] + entry);
          fc_put(p, (fc_get(t) & 0xFFFFFFu) | ((bytes / 4 - 1) << 24));

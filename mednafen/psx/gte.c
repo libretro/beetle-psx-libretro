@@ -1433,45 +1433,158 @@ static INLINE void TransformDQ(int64_t h_div_sz)
    SET_IR(0, Lm_H(((int64_t)DQB + DQA * h_div_sz) >> 12));
 }
 
+/* What a vertex is worth on its way through RTPS */
+typedef struct gte_step
+{
+   int32_t  mac1, mac2, mac3, ir1, ir2, ir3;
+   uint32_t xy, sz, h_div_sz;
+} gte_step_t;
+
 /* RTPS and RTPT as games use them, with a fraction of 12 bits and results of
- * either sign: whatever a vertex leaves for the one after it is kept here,
- * and the registers written once. False if the command is another, PGXP has
- * to see each vertex, or a sum could leave the 44 bits of the accumulators:
- * three products are at most 3 * 2^30, so not with a translation this far
- * from the end of its 32 bits. */
+ * either sign. False if PGXP has to see each vertex, or a sum could leave
+ * the 44 bits of the accumulators: three products are at most 3 * 2^30, so
+ * not with a translation this far from the end of its 32 bits. */
 #define GTE_TR_EXACT(tr) ((uint32_t)(tr) + 0x7FF00000u <= 0xFFE00000u)
 
-static INLINE bool ProjectVertices(uint32_t instr, unsigned count)
+static INLINE bool view_take(gte_view_t *v)
 {
-   const int32_t tx = (int32_t)CR[CRV_T];
-   const int32_t ty = (int32_t)CR[CRV_T + 1];
-   const int32_t tz = (int32_t)CR[CRV_T + 2];
-   int32_t  r11, r12, r13, r21, r22, r23, r31, r32, r33;
-   int32_t  mac1 = 0, mac2 = 0, mac3 = 0, ir1 = 0, ir2 = 0, ir3 = 0;
-   int32_t  aspect_q16;
-   uint32_t xy[4], z[4], flags = 0, h, h_div_sz = 0;
-   int64_t  ofx, ofy, depth;
-   unsigned i;
-
-   if ((instr & ((1u << 19) | (1u << 10))) != (1u << 19)
-         || !GTE_TR_EXACT(tx) || !GTE_TR_EXACT(ty) || !GTE_TR_EXACT(tz)
-         || PGXP_GetModes())
+   v->tx = (int32_t)CR[CRV_T];
+   v->ty = (int32_t)CR[CRV_T + 1];
+   v->tz = (int32_t)CR[CRV_T + 2];
+   if (     !GTE_TR_EXACT(v->tx) || !GTE_TR_EXACT(v->ty)
+         || !GTE_TR_EXACT(v->tz) || PGXP_GetModes())
       return false;
 
-   r11 = (int16_t)CR[0];
-   r12 = (int16_t)(CR[0] >> 16);
-   r13 = (int16_t)CR[1];
-   r21 = (int16_t)(CR[1] >> 16);
-   r22 = (int16_t)CR[2];
-   r23 = (int16_t)(CR[2] >> 16);
-   r31 = (int16_t)CR[3];
-   r32 = (int16_t)(CR[3] >> 16);
-   r33 = (int16_t)CR[4];
+   v->r11 = (int16_t)CR[0];
+   v->r12 = (int16_t)(CR[0] >> 16);
+   v->r13 = (int16_t)CR[1];
+   v->r21 = (int16_t)(CR[1] >> 16);
+   v->r22 = (int16_t)CR[2];
+   v->r23 = (int16_t)(CR[2] >> 16);
+   v->r31 = (int16_t)CR[3];
+   v->r32 = (int16_t)(CR[3] >> 16);
+   v->r33 = (int16_t)CR[4];
 
-   aspect_q16 = gte_screen_aspect();
-   ofx        = OFX;
-   ofy        = OFY;
-   h          = H;
+   v->aspect_q16 = gte_screen_aspect();
+   v->ofx        = OFX;
+   v->ofy        = OFY;
+   v->h          = H;
+   return true;
+}
+
+/* One vertex; returns the flags it raises */
+static INLINE uint32_t view_step(const gte_view_t *v, int32_t vx, int32_t vy,
+      int32_t vz, gte_step_t *to)
+{
+   /* (the products are added to 64 bits: two of them can be 2^31) */
+   const int32_t mac1 = (int32_t)(((int64_t)v->tx * 4096 + v->r11 * vx
+            + v->r12 * vy + v->r13 * vz) >> 12);
+   const int32_t mac2 = (int32_t)(((int64_t)v->ty * 4096 + v->r21 * vx
+            + v->r22 * vy + v->r23 * vz) >> 12);
+   const int32_t mac3 = (int32_t)(((int64_t)v->tz * 4096 + v->r31 * vx
+            + v->r32 * vy + v->r33 * vz) >> 12);
+   int32_t  ir1 = mac1, ir2 = mac2, ir3 = mac3, px, py;
+   uint32_t sz = (uint32_t)mac3, h_div_sz = 0x1FFFF, flags = 0;
+   int64_t  sx, sy;
+
+   if ((uint32_t)(ir1 + 32768) > 65535)
+   {
+      ir1    = ir1 < 0 ? -32768 : 32767;
+      flags |= 1u << 24;
+   }
+   if ((uint32_t)(ir2 + 32768) > 65535)
+   {
+      ir2    = ir2 < 0 ? -32768 : 32767;
+      flags |= 1u << 23;
+   }
+   if ((uint32_t)(ir3 + 32768) > 65535)
+   {
+      ir3    = ir3 < 0 ? -32768 : 32767;
+      flags |= 1u << 22;
+   }
+   if (sz > 65535)
+   {
+      sz     = mac3 < 0 ? 0 : 65535;
+      flags |= 1u << 18;
+   }
+
+   if (sz * 2 > v->h)
+   {
+      const unsigned shift = compat_clz_u16((uint16_t)sz);
+      const uint32_t r     = (uint32_t)(((uint64_t)(v->h << shift)
+               * CalcRecip((sz << shift) | 0x8000) + 32768) >> 16);
+
+      if (r < 0x1FFFF)
+         h_div_sz = r;
+   }
+   else
+      flags |= 1u << 17;
+
+   sx = (int64_t)ir1 * h_div_sz;
+   if (v->aspect_q16)
+      sx = (sx * v->aspect_q16) >> 16;
+   sx += v->ofx;
+   sy  = v->ofy + (int64_t)ir2 * h_div_sz;
+   if (sx != (int32_t)sx)
+      flags |= sx < 0 ? 1u << 15 : 1u << 16;
+   if (sy != (int32_t)sy)
+      flags |= sy < 0 ? 1u << 15 : 1u << 16;
+   px = (int32_t)(sx >> 16);
+   py = (int32_t)(sy >> 16);
+   if ((uint32_t)(px + 1024) > 2047)
+   {
+      px     = px < 0 ? -1024 : 1023;
+      flags |= 1u << 14;
+   }
+   if ((uint32_t)(py + 1024) > 2047)
+   {
+      py     = py < 0 ? -1024 : 1023;
+      flags |= 1u << 13;
+   }
+
+   to->mac1     = mac1;
+   to->mac2     = mac2;
+   to->mac3     = mac3;
+   to->ir1      = ir1;
+   to->ir2      = ir2;
+   to->ir3      = ir3;
+   to->xy       = (uint16_t)px | ((uint32_t)(uint16_t)py << 16);
+   to->sz       = sz;
+   to->h_div_sz = h_div_sz;
+   return flags;
+}
+
+bool GTE_ViewTake(gte_view_t *view)
+{
+   return view_take(view);
+}
+
+void GTE_ViewPlace(const gte_view_t *view, uint32_t xy, uint32_t z,
+      gte_place_t *to)
+{
+   gte_step_t step;
+
+   to->flags = view_step(view, (int16_t)xy, (int16_t)(xy >> 16), (int16_t)z,
+         &step);
+   to->xy    = step.xy;
+   to->z     = step.sz;
+}
+
+/* RTPS and RTPT through a view: whatever a vertex leaves for the one after
+ * it is kept here, and the registers written once. False if the command is
+ * another, or there is no such view. */
+static INLINE bool ProjectVertices(uint32_t instr, unsigned count)
+{
+   gte_view_t view;
+   gte_step_t step;
+   uint32_t xy[4], z[4], flags = 0;
+   int64_t  depth;
+   unsigned i;
+
+   if (     (instr & ((1u << 19) | (1u << 10))) != (1u << 19)
+         || !view_take(&view))
+      return false;
+
    for (i = 0; i < 4; i++)
       z[i] = Z_FIFO(i);
    for (i = 0; i < 3; i++)
@@ -1479,91 +1592,18 @@ static INLINE bool ProjectVertices(uint32_t instr, unsigned count)
 
    for (i = 0; i < count; i++)
    {
-      const int32_t vx = Vectors(i, 0);
-      const int32_t vy = Vectors(i, 1);
-      const int32_t vz = Vectors(i, 2);
-      int64_t  sx, sy;
-      int32_t  px, py;
-      uint32_t sz;
-
-      /* (the products are added to 64 bits: two of them can be 2^31) */
-      mac1 = (int32_t)(((int64_t)tx * 4096 + r11 * vx + r12 * vy
-               + r13 * vz) >> 12);
-      mac2 = (int32_t)(((int64_t)ty * 4096 + r21 * vx + r22 * vy
-               + r23 * vz) >> 12);
-      mac3 = (int32_t)(((int64_t)tz * 4096 + r31 * vx + r32 * vy
-               + r33 * vz) >> 12);
-      ir1  = mac1;
-      ir2  = mac2;
-      ir3  = mac3;
-
-      if ((uint32_t)(ir1 + 32768) > 65535)
-      {
-         ir1    = ir1 < 0 ? -32768 : 32767;
-         flags |= 1u << 24;
-      }
-      if ((uint32_t)(ir2 + 32768) > 65535)
-      {
-         ir2    = ir2 < 0 ? -32768 : 32767;
-         flags |= 1u << 23;
-      }
-      if ((uint32_t)(ir3 + 32768) > 65535)
-      {
-         ir3    = ir3 < 0 ? -32768 : 32767;
-         flags |= 1u << 22;
-      }
-      sz = (uint32_t)mac3;
-      if (sz > 65535)
-      {
-         sz     = mac3 < 0 ? 0 : 65535;
-         flags |= 1u << 18;
-      }
-
-      h_div_sz = 0x1FFFF;
-      if (sz * 2 > h)
-      {
-         const unsigned shift = compat_clz_u16((uint16_t)sz);
-         const uint32_t r     = (uint32_t)(((uint64_t)(h << shift)
-                  * CalcRecip((sz << shift) | 0x8000) + 32768) >> 16);
-
-         if (r < 0x1FFFF)
-            h_div_sz = r;
-      }
-      else
-         flags |= 1u << 17;
-
-      sx = (int64_t)ir1 * h_div_sz;
-      if (aspect_q16)
-         sx = (sx * aspect_q16) >> 16;
-      sx += ofx;
-      sy  = ofy + (int64_t)ir2 * h_div_sz;
-      if (sx != (int32_t)sx)
-         flags |= sx < 0 ? 1u << 15 : 1u << 16;
-      if (sy != (int32_t)sy)
-         flags |= sy < 0 ? 1u << 15 : 1u << 16;
-      px = (int32_t)(sx >> 16);
-      py = (int32_t)(sy >> 16);
-      if ((uint32_t)(px + 1024) > 2047)
-      {
-         px     = px < 0 ? -1024 : 1023;
-         flags |= 1u << 14;
-      }
-      if ((uint32_t)(py + 1024) > 2047)
-      {
-         py     = py < 0 ? -1024 : 1023;
-         flags |= 1u << 13;
-      }
-
-      xy[0] = xy[1];
-      xy[1] = xy[2];
-      xy[2] = (uint16_t)px | ((uint32_t)(uint16_t)py << 16);
-      z[0]  = z[1];
-      z[1]  = z[2];
-      z[2]  = z[3];
-      z[3]  = sz;
+      flags |= view_step(&view, Vectors(i, 0), Vectors(i, 1), Vectors(i, 2),
+            &step);
+      xy[0]  = xy[1];
+      xy[1]  = xy[2];
+      xy[2]  = step.xy;
+      z[0]   = z[1];
+      z[1]   = z[2];
+      z[2]   = z[3];
+      z[3]   = step.sz;
    }
 
-   depth = (int64_t)DQB + DQA * (int64_t)h_div_sz;
+   depth = (int64_t)DQB + DQA * (int64_t)step.h_div_sz;
    if (depth != (int32_t)depth)
       flags |= depth < 0 ? 1u << 15 : 1u << 16;
    SET_MAC(0, depth);
@@ -1577,12 +1617,12 @@ static INLINE bool ProjectVertices(uint32_t instr, unsigned count)
       SET_IR(0, ir0);
    }
 
-   SET_IR(1, ir1);
-   SET_IR(2, ir2);
-   SET_IR(3, ir3);
-   SET_MAC(1, mac1);
-   SET_MAC(2, mac2);
-   SET_MAC(3, mac3);
+   SET_IR(1, step.ir1);
+   SET_IR(2, step.ir2);
+   SET_IR(3, step.ir3);
+   SET_MAC(1, step.mac1);
+   SET_MAC(2, step.mac2);
+   SET_MAC(3, step.mac3);
    for (i = 0; i < 4; i++)
       SET_Z_FIFO(i, z[i]);
    for (i = 0; i < 3; i++)

@@ -22,6 +22,33 @@ uint32_t GTE_ReadDR(unsigned int which);
  * wider picture, 0 for none */
 int32_t GTE_ScreenAspect(void);
 
+/* What RTPS makes of a vertex with the control registers as they are, for
+ * code that has many to place: the registers are read once, a vertex takes
+ * no register, and none is written. */
+typedef struct gte_view
+{
+   int64_t  ofx, ofy;
+   int32_t  r11, r12, r13, r21, r22, r23, r31, r32, r33;
+   int32_t  tx, ty, tz;
+   int32_t  aspect_q16;
+   uint32_t h;
+} gte_view_t;
+
+typedef struct gte_place
+{
+   uint32_t xy;     /* as SXY2 has it */
+   uint32_t z;      /* SZ3 */
+   uint32_t flags;  /* of FLAG's, but the depth cue's */
+} gte_place_t;
+
+/* False if there is no such view: PGXP follows the vertices, or a
+ * translation is so large that a sum could overflow */
+bool GTE_ViewTake(gte_view_t *view);
+
+/* xy and z: the vertex as VXY0 and VZ0 hold it */
+void GTE_ViewPlace(const gte_view_t *view, uint32_t xy, uint32_t z,
+      gte_place_t *to);
+
 /* Every register (data, control, then the flags: 65 words) copied out as
  * it is, and put back so, with nothing a write of one would also do */
 void GTE_Keep(uint32_t *to);

@@ -76,7 +76,7 @@ float PGXP_PictureVertex(uint32_t v, float x, float y, float z)
 #define REQ       0x7F000u
 /* what the code this stands for leaves after MODELS models */
 #define MODELS    20000u
-#define SUM       0xEC9C8A2Cu
+#define SUM       0x52FB4C76u
 
 static uint8_t  mem[MEM_BYTES], was[MEM_BYTES];
 static uint32_t told[MEM_BYTES >> 17], refuse_past = MEM_BYTES;
@@ -173,6 +173,15 @@ static uint32_t sum(uint32_t s, const uint8_t *p, uint32_t n)
    return s;
 }
 
+/* Where a face's corner is: mostly one of 64, now and then one FAR from it,
+ * or halfway to the next */
+#define FAR 0x2000u
+static uint32_t corner_at(void)
+{
+   const uint32_t v = rnd() >> 9;
+   return (v & 63) * 8 + ((v & 0x1C0) ? 0 : FAR) + ((v & 0xE00) ? 0 : 4);
+}
+
 /* A model with up to 12 faces of each kind, the GTE set up to look at it,
  * and the request to draw it */
 static void model(void)
@@ -181,11 +190,12 @@ static void model(void)
    uint32_t a = LIST, i, k, n;
    uint32_t flags = rnd() & 0x1F8u, tint = rnd();
 
-   for (i = 0; i < 64; i++)
+   for (i = 0; i < 2 * 64; i++)
    {
-      put(BASE + 8 * i, ((rnd() >> 8) % 900 - 450) << 16
+      const uint32_t at = BASE + 8 * (i & 63) + (i >> 6) * FAR;
+      put(at, ((rnd() >> 8) % 900 - 450) << 16
             | (((rnd() >> 8) % 1200 - 600) & 0xFFFFu));
-      put(BASE + 8 * i + 4, ((rnd() >> 8) % 900 - 450) & 0xFFFFu);
+      put(at + 4, ((rnd() >> 8) % 900 - 450) & 0xFFFFu);
    }
    for (k = 0; k < 4; k++)
    {
@@ -195,9 +205,8 @@ static void model(void)
       {
          for (i = 8; i < bytes[k]; i += 4)
             put(a + i, rnd());
-         put(a, ((rnd() >> 9) & 63) * 8 | ((rnd() >> 9) & 63) << 19);
-         put(a + 4, ((rnd() >> 9) & 63) * 8
-               | ((k & 1) ? ((rnd() >> 9) & 63) << 19 : rnd() << 16));
+         put(a, corner_at() | corner_at() << 16);
+         put(a + 4, corner_at() | ((k & 1) ? corner_at() : rnd()) << 16);
       }
    }
    for (i = 0; i < 32; i++)
@@ -214,6 +223,9 @@ static void model(void)
    GTE_WriteCR(5, (rnd() >> 8) % 800 - 400);
    GTE_WriteCR(6, (rnd() >> 8) % 600 - 300);
    GTE_WriteCR(7, (rnd() >> 8) % 3000);
+   /* now and then so far that a sum could leave the accumulators */
+   if (!(rnd() & 0x1F00))
+      GTE_WriteCR(7, 0x7FFFFFFF);
    GTE_WriteCR(24, 160 << 16);
    GTE_WriteCR(25, 83 << 16);
    GTE_WriteCR(26, 512);
@@ -265,15 +277,19 @@ int main(int argc, char **argv)
 {
    uint32_t models = argc > 1 ? (uint32_t)strtoul(argv[1], NULL, 0) : MODELS;
    uint32_t s = 2166136261u, i, j, all = 0, shown = 0, gte[65];
+   static const uint32_t wide = 1;
    pm_faces_mem_t m;
    m.lend  = lend;
    m.write = told_of;
    m.user  = NULL;
+   patch_manager_widescreen_word = &wide;
    GTE_Init();
    GTE_Power();
    for (i = 0; i < models && !failures; i++)
    {
       model();
+      /* a third of them in a wider picture */
+      patch_manager_widescreen_scale = i % 3 == 2 ? 49152 : 0;
       all   -= get(REQ + 4 * PM_FACES_ALL);
       shown -= get(REQ + 4 * PM_FACES_SHOWN);
       memcpy(was, mem, sizeof(mem));
