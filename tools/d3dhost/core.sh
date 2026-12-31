@@ -666,9 +666,9 @@ rm -f "$W/mednafen_psx_hw_libretro.dll"
 # dithered or not, and fills) at 1x is the software rasterizer's pixel for
 # pixel where texels and pixels are one to one, and so at 2x and 4x, made
 # larger; the textures are noise, so that a texel off is another colour.
-# Shading and slanted textures the rasterizer steps in fixed point and the
-# device does not: a number of pixels may be another step of a colour, or
-# another texel. A texture written after it is drawn from, with what was
+# Shading the rasterizer steps in fixed point and the device does not: a
+# number of pixels may be another step of a colour. A slanted texture's
+# steps the device is given (rhi_d3d9_step_texels). A texture written after it is drawn from, with what was
 # copied of what it is drawn in, one drawn from the area it is drawn on,
 # and one with a CLUT that VRAM does not have any more, are left to the
 # rasterizer.
@@ -1028,6 +1028,7 @@ mix9 mix9sprites rects+tex+semi 1
 mix9 mix9odd rects+tex 1
 two lane9gl d3d9-32bpp-2x "$Q;${P}_internal_resolution=2x;${P}_depth=32bpp" mix9blend 4
 two lane9gl d3d9-32bpp-lines-2x "$Q;${P}_internal_resolution=2x;${P}_depth=32bpp" mix9lines "4 60"
+two lane9gl d3d9-32bpp-lines "$Q;${P}_depth=32bpp" mix9lines 4
 two lane9gl d3d9-32bpp-drawn-from "$Q;${P}_depth=32bpp" texread 2
 two lane9gl d3d9-native-depth-2x "$Q;${P}_internal_resolution=2x;${P}_depth=native" mix9lines "8 60"
 two lane9gl d3d9-32bpp-in-play "$Q" shown 7 "D3D9HOST_VAR_AT=18:${P}_depth=32bpp"
@@ -1038,6 +1039,12 @@ for f9 in bilinear 3-point; do
    two lane9gl "d3d9-filtered-blend-$f9-4x" "$Q;${P}_internal_resolution=4x;${P}_depth=32bpp;${P}_filter=$f9" mix9sprites 4
    two lane9gl "d3d9-odd-sprite-$f9" "$Q;${P}_depth=32bpp;${P}_filter=$f9" mix9odd 4
 done
+# Slanted triangles at 1x have the texel the console steps to: of the noise
+# another texel is another colour.
+mix9 mix9slanted tex 1
+mix9 mix9slanted2 tex+gouraud 3
+two lane9gl d3d9-slanted-texels "$Q" mix9slanted "8 4"
+two lane9gl d3d9-slanted-texels-2 "$Q" mix9slanted2 "8 8"
 two_end
 # Random drawing among fills, copies, uploads and palettes and textures made
 # by drawing (tools/glhost/gen_mix_exe.py): VRAM is what the Software

@@ -492,7 +492,7 @@ The order of work:
    depends on them is brought over in turn. A fill makes them the device's
    again.
    A line above 1x is a strip one native pixel thick; at 1x it is left to
-   the rasterizer. So are the thin triangles the line hack
+   the rasterizer, but for 32 bpp. So are the thin triangles the line hack
    (`gpu_polygon_sub.c`) makes lines of.
 7. **Uploads and copies by the device** (done). The words of an upload are
    also kept as they come (`GPU_KeepUploads`). When nothing is drawn on it

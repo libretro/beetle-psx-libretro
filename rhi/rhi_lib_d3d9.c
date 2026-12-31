@@ -60,6 +60,7 @@
 #include "pgxp/pgxp_main.h"
 #include "rhi_resolution.h"
 #include "rhi_display_rect.h"
+#include "rhi_interpolation.h"
 #include "rhi_pgxp_depth.h"
 #include "rhi_lib_d3d9.h"
 
@@ -1427,6 +1428,51 @@ static void rhi_d3d9_cut(struct rhi_d3d9_draw_vertex *vertex)
    vertex->dv_y = (float)(int)vertex->dv_y;
 }
 
+/* A triangle's texture coordinates as the GPU has them at 1x: it steps from
+ * one vertex on in 4096ths of a texel, and what is below them of a step is
+ * lost, so that a texel's edge in a slanted triangle is a pixel off here and
+ * there from where a division puts it. The steps are even across the
+ * triangle, which the three vertices are given what they come to at. A
+ * triangle whose steps are whole is left as it is. */
+static void rhi_d3d9_step_texels(struct rhi_d3d9_draw_vertex *v)
+{
+   int32_t x[3], y[3];
+   int64_t across;
+   unsigned i, k, from;
+   for (i = 0; i < 3; i++)
+   {
+      if (v[i].dv_q != 1.0f)
+         return;
+      x[i] = (int32_t)v[i].dv_x;
+      y[i] = (int32_t)v[i].dv_y;
+   }
+   across = (int64_t)(x[1] - x[0]) * (y[2] - y[1]) - (int64_t)(x[2] - x[1]) * (y[1] - y[0]);
+   if (!across)
+      return;
+   from = rhi_triangle_anchor(x);
+   for (k = 0; k < 2; k++)
+   {
+      float  *of[3];
+      int32_t at[3], stepped[3], right, down;
+      for (i = 0; i < 3; i++)
+      {
+         of[i] = k ? &v[i].dv_v : &v[i].dv_u;
+         at[i] = (int32_t)*of[i];
+      }
+      right = (int32_t)(((int64_t)(at[1] - at[0]) * (y[2] - y[1])
+               - (int64_t)(at[2] - at[1]) * (y[1] - y[0])) * 4096 / across);
+      down  = (int32_t)(((int64_t)(x[1] - x[0]) * (at[2] - at[1])
+               - (int64_t)(x[2] - x[1]) * (at[1] - at[0])) * 4096 / across);
+      for (i = 0; i < 3; i++)
+         stepped[i] = at[from] * 4096 + right * (x[i] - x[from]) + down * (y[i] - y[from]);
+      if (stepped[0] == at[0] * 4096 && stepped[1] == at[1] * 4096 && stepped[2] == at[2] * 4096)
+         continue;
+      /* (half a step more, for what the device's interpolation is off by) */
+      for (i = 0; i < 3; i++)
+         *of[i] = ((float)stepped[i] + 0.5f) / 4096.0f;
+   }
+}
+
 /* A polygon's triangle: the command's own, or with @cont a quad's second.
  * With PGXP @precise is its vertices, at the depth in them unless @flat. */
 static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint32_t *cb,
@@ -1560,8 +1606,12 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
          }
          rhi_d3d9_texture_place(v, 3);
          if (rhi_d3d9.d3d9_scale == 1)
+         {
             for (i = 0; i < 3; i++)
                rhi_d3d9_cut(&v[i]);
+            if (filter == RHI_D3D9_NEAREST)
+               rhi_d3d9_step_texels(v);
+         }
       }
       if (rhi_d3d9_list_triangles(v, 3, draw, filter, blend, g->MaskEvalAND != 0, &drawn, &clip, g->MaskSetOR != 0))
          return;
@@ -1701,8 +1751,8 @@ static void rhi_d3d9_sprite(const PS_GPU *g, uint32_t cc, const uint32_t *cb)
  * every column of a line that is wider than it is high, or in every row of
  * one that is not. Above 1x that is a slanting strip one native pixel
  * thick, through the middles of the pixels at its ends and to their far
- * sides. At 1x lines are left to the rasterizer, whose pixels a strip has
- * all but the odd one of. */
+ * sides. At 1x lines are left to the rasterizer, but for 32 bpp, where what
+ * it draws, and what is blended on that, has the console's colours only. */
 static void rhi_d3d9_line(const PS_GPU *g, uint32_t cc, bool cont, const uint32_t *cb)
 {
    static const uint8_t corner[6] = { 0, 1, 2, 1, 3, 2 };
@@ -1729,10 +1779,10 @@ static void rhi_d3d9_line(const PS_GPU *g, uint32_t cc, bool cont, const uint32_
    bounds = rhi_d3d9_bounds(end, 2);
    if (bounds.area_x1 - bounds.area_x0 >= 1024 || bounds.area_y1 - bounds.area_y0 >= 512)
       return;
-   if (rhi_d3d9.d3d9_scale > 1 && rhi_d3d9_drawing_taken(g, blend))
+   if ((rhi_d3d9.d3d9_scale > 1 || rhi_d3d9.d3d9_wide) && rhi_d3d9_drawing_taken(g, blend))
    {
       const bool wide = bounds.area_x1 - bounds.area_x0 > bounds.area_y1 - bounds.area_y0;
-      float length, slant;
+      float length, slant, from = 0.0f;
       if (wide ? end[0].dv_x > end[1].dv_x : end[0].dv_y > end[1].dv_y)
       {
          const struct rhi_d3d9_draw_vertex first = end[0];
@@ -1742,11 +1792,17 @@ static void rhi_d3d9_line(const PS_GPU *g, uint32_t cc, bool cont, const uint32_
       length = wide ? end[1].dv_x - end[0].dv_x : end[1].dv_y - end[0].dv_y;
       /* (how far it goes aside in half a pixel of its length) */
       slant  = length > 0.0f ? 0.5f * (wide ? end[1].dv_y - end[0].dv_y : end[1].dv_x - end[0].dv_x) / length : 0.0f;
+      /* At 1x a pixel is where its number is and has the line if that is
+       * less than half a pixel aside; just between two the GPU takes the
+       * lower one of a line that goes down to the right, and else the one
+       * above or to the left. */
+      if (rhi_d3d9.d3d9_scale == 1)
+         from  = -0.5f + slant + (wide && slant >= 0.0f ? 1.0f / 256.0f : -1.0f / 256.0f);
       for (i = 0; i < 6; i++)
       {
          const unsigned last = corner[i] & 1;
          const float on    = last ? 1.0f : 0.0f;
-         const float aside = (corner[i] & 2 ? 1.0f : 0.0f) + (last ? slant : -slant);
+         const float aside = (corner[i] & 2 ? 1.0f : 0.0f) + (last ? slant : -slant) + from;
          v[i] = end[last];
          v[i].dv_x += wide ? on : aside;
          v[i].dv_y += wide ? aside : on;
