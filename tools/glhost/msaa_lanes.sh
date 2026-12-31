@@ -11,6 +11,8 @@
 #   driver's, with samples or without).
 # - The picture on the screen is Vulkan's as nearly, and is not the one
 #   without samples.
+# - Taken up while drawing goes on, or kept while the resolution changes,
+#   the picture is the one the options draw from the start.
 # - What was drawn on colour 0 and is a texture then has no dark rim: white
 #   on white is not to be seen, on either renderer.
 #
@@ -41,6 +43,7 @@ run()
    vars="$vars;${P}_dither_mode=disabled;${P}_color_format=24bit;$3"
    if [ "$2" = vk ]; then
       VKHOST_DUMP_INTERVAL=$FRAMES VKHOST_VARS="$vars;${P}_renderer=hardware_vk" \
+         VKHOST_VARS_AT="$4" VKHOST_VARS_SETTLE=300 \
          VKHOST_RAM_OUT="$OUT/$1.bin:100000:20000" \
          tools/vkhost/vkhost "$CORE" "$OUT/mix.exe" - "$FRAMES" "$OUT/$1"
    else
@@ -110,8 +113,39 @@ for how in "$ALL|1|1x(native)" "$ALL|2|1x(native)" \
    compare "$how" gl vk 200 one 700
 done
 
+# (Subtracted from in HDR, what is drawn from a picture has a pass before it,
+# whose shader is to read what the averaged picture is in: the validation of
+# vkhost says so.)
+python3 tools/glhost/gen_mix_exe.py "$OUT/mix.exe" tex+semi+copy+self+area+again 739
+for how in "1x(native)|1x|1x(native)|4x" "2x|1x|2x|4x" "4x|4x|2x|4x" "2x|2x|1x(native)|4x" \
+      "2x|4x|2x|1x" "2x;${P}_color_format=30bit_hdr|1x|2x|4x"; do
+   IFS='|' read -r res msaa to_res to_msaa <<HOW
+$how
+HOW
+   for on in gl vk; do
+      other="${res#"${res%%;*}"}"
+      run "switched_$on" "$on" "${P}_internal_resolution=$res;${P}_msaa=$msaa" \
+         "9:${P}_internal_resolution=$to_res;9:${P}_msaa=$to_msaa;12:${P}_msaa=$to_msaa;15:${P}_msaa=$to_msaa"
+      run "started_$on" "$on" "${P}_internal_resolution=$to_res$other;${P}_msaa=$to_msaa"
+      python3 - "$OUT" "$on" "$FRAMES" "$how" <<'PY' || fail=1
+import sys
+out, on, frames, how = sys.argv[1:]
+def picture(n):
+    d = open('%s/%s_%s/frame_%04d.ppm' % (out, n, on, int(frames)), 'rb').read()
+    w, h = (int(v) for v in d.split(None, 3)[1:3])
+    d = d[len(d) - w * h * 3:]
+    # (the part every pass draws again)
+    return w, h, [d[y * w * 3:y * w * 3 + w // 320 * 250 * 3] for y in range(h)]
+a, b = picture('switched'), picture('started')
+n = -1 if a[:2] != b[:2] else sum(p[i:i + 3] != q[i:i + 3] for p, q in zip(a[2], b[2]) for i in range(0, len(p), 3))
+print('switched in play, %s, %s: %s' % (on, how, '%d pixels are not as from the start' % n if n >= 0 else 'another size'))
+sys.exit(n != 0)
+PY
+   done
+done
+
 python3 tools/glhost/gen_picture_exe.py "$OUT/mix.exe"
-for how in "1x(native)" 2x 4x "2x;${P}_depth=32bpp" "2x;${P}_color_format=hdr10"; do
+for how in "1x(native)" 2x 4x "2x;${P}_depth=32bpp" "2x;${P}_color_format=30bit_hdr"; do
    for on in gl vk; do
       run "cut_$on" "$on" "${P}_internal_resolution=$how;${P}_msaa=4x"
       python3 - "$OUT/cut_$on/frame_00$FRAMES.ppm" "$on, $how" <<'PY' || fail=1

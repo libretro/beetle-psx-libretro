@@ -6016,9 +6016,31 @@ static bool gl_rescale_scaled_vram(gl_renderer *renderer,
          GL_COLOR_ATTACHMENT0, native.id, 0);
 #endif
    glReadBuffer(GL_COLOR_ATTACHMENT0);
-   glBindFramebuffer(GL_DRAW_FRAMEBUFFER, renderer->fb_out_fbo);
-   gl_caps.fp_glBlitFramebuffer(0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT,
-         0, 0, (GLint)width, (GLint)height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+#ifdef GL_HAVE_MSAA
+   if (target.id)
+   {
+      /* Nothing is made larger on its way to a target with samples: into
+       * the picture first, and that as it is into the target. */
+      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, renderer->msaa.fbo);
+      glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+            GL_TEXTURE_2D, color.id, 0);
+      gl_caps.fp_glBlitFramebuffer(0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT,
+            0, 0, (GLint)width, (GLint)height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+      glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+            GL_TEXTURE_2D, 0, 0);
+      glFramebufferTexture(GL_READ_FRAMEBUFFER,
+            GL_COLOR_ATTACHMENT0, color.id, 0);
+      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, renderer->fb_out_fbo);
+      gl_caps.fp_glBlitFramebuffer(0, 0, (GLint)width, (GLint)height,
+            0, 0, (GLint)width, (GLint)height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+   }
+   else
+#endif
+   {
+      glBindFramebuffer(GL_DRAW_FRAMEBUFFER, renderer->fb_out_fbo);
+      gl_caps.fp_glBlitFramebuffer(0, 0, VRAM_WIDTH_PIXELS, VRAM_HEIGHT,
+            0, 0, (GLint)width, (GLint)height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+   }
    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
 
    glActiveTexture(GL_TEXTURE0);
