@@ -6,8 +6,8 @@
  * length in words in its top byte and the next node's 24-bit address
  * below it, 0xFFFFFF ending the list. Addresses are the console's, of
  * which only the low 24 bits are looked at; memory is reached through
- * the caller's two functions, or read where it lies if the caller lends
- * it. Each op reads its request at req and writes
+ * the caller's two functions, or where it lies if the caller lends it.
+ * Each op reads its request at req and writes
  * its results after it (the word offsets in patch_manager.h). */
 
 #include <stdint.h>
@@ -27,6 +27,11 @@ typedef struct pm_chain_mem
    const uint8_t *ram;
    uint32_t ram_end;
    uint32_t ram_mask;
+   /* patch memory lent for both, the same way: the patch_bytes bytes from
+    * patch_base on. NULL: none is */
+   uint8_t *patch;
+   uint32_t patch_base;
+   uint32_t patch_bytes;
 } pm_chain_mem_t;
 
 /* The ops there are, as 1 << op */

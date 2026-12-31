@@ -11,20 +11,38 @@
 #define CH_STEPS 0x100000u
 
 #define RD(a)     (ch_read(m, (a) & CH_ADDR & ~3u))
-#define WR(a, v)  (m->write32(m->user, (a) & CH_ADDR & ~3u, (v)))
+#define WR(a, v)  (ch_write(m, (a) & CH_ADDR & ~3u, (v)))
 #define ARG(i)    RD(req + 4u * (i))
 #define OUT(i, v) WR(req + 4u * (i), (v))
 #define NEXT(a)   (RD(a) & CH_ADDR)
 
+static INLINE uint32_t ch_word(const uint8_t *p)
+{
+   return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16)
+      | ((uint32_t)p[3] << 24);
+}
+
 static INLINE uint32_t ch_read(const pm_chain_mem_t *m, uint32_t a)
 {
+   if (m->patch && a - m->patch_base < m->patch_bytes)
+      return ch_word(m->patch + (a - m->patch_base));
    if (m->ram && a < m->ram_end)
-   {
-      const uint8_t *p = m->ram + (a & m->ram_mask);
-      return p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16)
-         | ((uint32_t)p[3] << 24);
-   }
+      return ch_word(m->ram + (a & m->ram_mask));
    return m->read32(m->user, a);
+}
+
+static INLINE void ch_write(const pm_chain_mem_t *m, uint32_t a, uint32_t v)
+{
+   if (m->patch && a - m->patch_base < m->patch_bytes)
+   {
+      uint8_t *p = m->patch + (a - m->patch_base);
+      p[0] = (uint8_t)v;
+      p[1] = (uint8_t)(v >> 8);
+      p[2] = (uint8_t)(v >> 16);
+      p[3] = (uint8_t)(v >> 24);
+   }
+   else
+      m->write32(m->user, a, v);
 }
 
 uint32_t pm_chain_ops(void)

@@ -16,7 +16,8 @@
  *    as they were;
  *  - an op there is not does nothing;
  *  - all of it the same with part of the memory lent, which is then read
- *    where it lies and not asked for.
+ *    where it lies and not asked for, and with the rest lent as patch
+ *    memory is, which is written there too.
  *
  *   cc -std=c89 -Wall -I../../libretro-common/include -o pm_chain_test pm_chain_test.c \
  *      ../../patch_manager/patch_manager_chain.c
@@ -46,7 +47,8 @@ static void check(int ok, const char *what)
 static uint32_t rd(void *user, uint32_t a)
 {
    (void)user;
-   if (m.ram && a < m.ram_end)
+   if ((m.ram && a < m.ram_end) || (m.patch && a >= m.patch_base
+            && a / 4u < MEM_WORDS))
    {
       printf("FAIL: a word that is lent was asked for\n");
       failures++;
@@ -57,6 +59,11 @@ static uint32_t rd(void *user, uint32_t a)
 static void wr(void *user, uint32_t a, uint32_t v)
 {
    (void)user;
+   if (m.patch && a >= m.patch_base && a / 4u < MEM_WORDS)
+   {
+      printf("FAIL: a word that is lent was handed over\n");
+      failures++;
+   }
    if (a / 4u < MEM_WORDS)
       mem[a / 4u] = v;
 }
@@ -302,6 +309,11 @@ int main(void)
    m.ram      = (const uint8_t*)mem;
    m.ram_end  = 0x9000;
    m.ram_mask = 0xFFFF;
+   test_all();
+   /* and all of those too */
+   m.patch       = (uint8_t*)mem + 0x9000;
+   m.patch_base  = 0x9000;
+   m.patch_bytes = sizeof(mem) - 0x9000;
    test_all();
    if (failures)
    {

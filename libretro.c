@@ -2587,6 +2587,9 @@ static void PatchManagerChain(uint32_t address)
    m.ram      = MainRAM->data8;
    m.ram_end  = PSX_RAM_WINDOW_SIZE;
    m.ram_mask = PSX_RAMMask();
+   m.patch    = PatchMem ? PatchMem->data8 : NULL;
+   m.patch_base  = PSX_PATCH_MEM_BASE;
+   m.patch_bytes = PSX_PATCH_MEM_SIZE;
    pm_chain_run(&m, address);
 }
 
