@@ -565,7 +565,7 @@ vec4 lum_wd(vec4 a, vec4 b, vec4 c, vec4 d, vec4 e, vec4 f, vec4 g, vec4 h) {
 }
 
 //sabr
-vec4 get_texel_sabr()
+vec4 get_texel_sabr(inout float opacity)
 {
 	// Store mask values
 	vec3 P1  = sample_texel(xyp_1_2_3.xw   ).rgb;
@@ -573,15 +573,25 @@ vec4 get_texel_sabr()
 	vec3 P3  = sample_texel(xyp_1_2_3.zw   ).rgb;
 
 	vec3 P6  = sample_texel(xyp_6_7_8.xw   ).rgb;
-	vec3 P7  = sample_texel(xyp_6_7_8.yw   ).rgb;
+	vec4 S7 = sample_texel(xyp_6_7_8.yw);
+	vec3 P7 = S7.rgb;
+	S7.a = 1. - float(is_transparent(S7));
 	vec3 P8  = sample_texel(xyp_6_7_8.zw   ).rgb;
 
-	vec3 P11 = sample_texel(xyp_11_12_13.xw).rgb;
-	vec3 P12 = sample_texel(xyp_11_12_13.yw).rgb;
-	vec3 P13 = sample_texel(xyp_11_12_13.zw).rgb;
+	vec4 S11 = sample_texel(xyp_11_12_13.xw);
+	vec3 P11 = S11.rgb;
+	S11.a = 1. - float(is_transparent(S11));
+	vec4 S12 = sample_texel(xyp_11_12_13.yw);
+	vec3 P12 = S12.rgb;
+	S12.a = 1. - float(is_transparent(S12));
+	vec4 S13 = sample_texel(xyp_11_12_13.zw);
+	vec3 P13 = S13.rgb;
+	S13.a = 1. - float(is_transparent(S13));
 
 	vec3 P16 = sample_texel(xyp_16_17_18.xw).rgb;
-	vec3 P17 = sample_texel(xyp_16_17_18.yw).rgb;
+	vec4 S17 = sample_texel(xyp_16_17_18.yw);
+	vec3 P17 = S17.rgb;
+	S17.a = 1. - float(is_transparent(S17));
 	vec3 P18 = sample_texel(xyp_16_17_18.zw).rgb;
 
 	vec3 P21 = sample_texel(xyp_21_22_23.xw).rgb;
@@ -632,21 +642,25 @@ vec4 get_texel_sabr()
 
 	vec4 mac = final36 * max(ma30, ma60) + final30 * ma30 + final60 * ma60 + final45 * ma45 + finalrn * marn;
 
-	vec3 res1 = P12;
-	res1 = mix(res1, mix(P13, P17, px.x), mac.x);
-	res1 = mix(res1, mix(P7 , P13, px.y), mac.y);
-	res1 = mix(res1, mix(P11, P7 , px.z), mac.z);
-	res1 = mix(res1, mix(P17, P11, px.w), mac.w);
+	vec4 res1 = S12;
+	res1 = mix(res1, mix(S13, S17, px.x), mac.x);
+	res1 = mix(res1, mix(S7, S13, px.y), mac.y);
+	res1 = mix(res1, mix(S11, S7, px.z), mac.z);
+	res1 = mix(res1, mix(S17, S11, px.w), mac.w);
 
-	vec3 res2 = P12;
-	res2 = mix(res2, mix(P17, P11, px.w), mac.w);
-	res2 = mix(res2, mix(P11, P7 , px.z), mac.z);
-	res2 = mix(res2, mix(P7 , P13, px.y), mac.y);
-	res2 = mix(res2, mix(P13, P17, px.x), mac.x);
+	vec4 res2 = S12;
+	res2 = mix(res2, mix(S17, S11, px.w), mac.w);
+	res2 = mix(res2, mix(S11, S7, px.z), mac.z);
+	res2 = mix(res2, mix(S7, S13, px.y), mac.y);
+	res2 = mix(res2, mix(S13, S17, px.x), mac.x);
 
 	float texel_alpha = sample_texel(vec2(frag_texture_coord.x, frag_texture_coord.y)).w;
 
-   vec4 texel = vec4(mix(res1, res2, step(c_df(P12, res1), c_df(P12, res2))), texel_alpha);
+   vec4 mixed = mix(res1, res2, step(c_df(P12, res1.rgb), c_df(P12, res2.rgb)));
+
+   // without the black of the transparent ones, as the others
+   opacity = mixed.a;
+   vec4 texel = vec4(mixed.rgb * (1./max(opacity, 0.001)), texel_alpha);
 
    return texel;
 }
@@ -1259,7 +1273,7 @@ STRINGIZE(
 #endif
 #if defined(FILTER_SABR)
 STRINGIZE(
-		texel = get_texel_sabr();
+		texel = get_texel_sabr(opacity);
 )
 #elif defined(FILTER_XBR)
 STRINGIZE(
