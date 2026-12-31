@@ -488,6 +488,8 @@ options only while a disc that has patches is loaded.
 - `sh tools/glhost/timing_lanes.sh` - the emulated GPU's time is the same on
   every renderer, and with a savestate loaded at every frame. Needs a
   `HAVE_HW=1` core.
+- `sh tools/gpu_texel_time/run.sh` - the texture cache's timing along a
+  triangle's rows against a look at every texel. Needs no core.
 - `sh tools/gpu_thread/run.sh` - the GPU thread against the inline
   renderer: VRAM, pictures, GPUREAD and emulated GPU timing with the thread
   off, on and switched mid-run, at 1x, 2x and 4x, with PGXP and the "Off"

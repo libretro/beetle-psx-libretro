@@ -2557,7 +2557,9 @@ GPU_SPAN_INLINE void gpu_tri_time(PS_GPU *gpu, const tri_vertex *drawn, const in
       return;
    gpu_tri_edges(tripart, vertices, core_vertex);
    if (kind <= TRI_TIME_TM2)
-      timing_walk_begin(&walk, gpu, idl.du_dx, idl.dv_dx, kind);
+      timing_walk_begin(&walk, gpu->TexCacheTimingTag, gpu->last_timing_line,
+            idl.du_dx, idl.dv_dx, gpu->SUCV.TWX_AND, gpu->SUCV.TWX_ADD,
+            gpu->SUCV.TWY_AND, gpu->SUCV.TWY_ADD, kind);
    else
       walk.time = 0;
 
@@ -2605,9 +2607,8 @@ GPU_SPAN_INLINE void gpu_tri_time(PS_GPU *gpu, const tri_vertex *drawn, const in
       }
    }
    if (kind <= TRI_TIME_TM2)
-      timing_walk_end(&walk, gpu);
-   else
-      gpu->DrawTimeAvail -= walk.time;
+      gpu->last_timing_line = walk.last;
+   gpu->DrawTimeAvail -= walk.time;
 }
 
 #define DEFINE_gpu_tri_time(KIND) \
