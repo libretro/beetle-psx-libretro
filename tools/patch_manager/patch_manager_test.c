@@ -4430,6 +4430,183 @@ static int gpu_free_run(struct core *c, const patch_manager_patch_t *p,
    return (int)i;
 }
 
+/* A list of random drawing commands for the program above, from 0x680 on,
+ * its packets at 0x20000: polygons, lines, polylines and rectangles of
+ * every kind, texture and settings between them, uploads and copies. cut:
+ * the packets' lengths: 1 a word each, so that each comes to the GPU
+ * before the command it is part of is whole; else at random, some with
+ * commands whole and some that end within one */
+static const uint8_t *state_section(const uint8_t *st, size_t size,
+      const char *name, uint32_t *bytes);
+static uint32_t packets_seed;
+
+static uint32_t packets_rnd(void)
+{
+   packets_seed = packets_seed * 1103515245u + 12345u;
+   return packets_seed >> 12;
+}
+
+static uint32_t packets_xy(void)
+{
+   return (packets_rnd() % 480u) << 16 | packets_rnd() % 600u;
+}
+
+static unsigned packets_command(uint32_t *w)
+{
+   uint32_t colour = packets_rnd() & 0xFFFFFFu;
+   uint32_t cc     = 0x20u + packets_rnd() % 0x60u;
+   unsigned n      = 0, i, corners;
+
+   if (!(packets_rnd() & 15))
+      switch (packets_rnd() & 3)
+      {
+         case 0:     /* the page and the window */
+            w[n++] = 0xE1000000u | (packets_rnd() & 0x1FFu);
+            w[n++] = 0xE2000000u | (packets_rnd() & 0x3Fu);
+            return n;
+         case 1:     /* the drawing area */
+            w[n++] = 0xE3000000u | (packets_rnd() & 63u);
+            w[n++] = 0xE4000000u | (256u + (packets_rnd() & 255u)) << 10
+               | (512u + (packets_rnd() & 511u));
+            return n;
+         case 2:     /* a copy */
+            w[n++] = 0x80000000u;
+            w[n++] = packets_xy();
+            w[n++] = packets_xy();
+            w[n++] = 0x00100020u;
+            return n;
+         default:    /* an upload */
+            w[n++] = 0xA0000000u;
+            w[n++] = packets_xy();
+            w[n++] = 0x00040004u;
+            for (i = 0; i < 8; i++)
+               w[n++] = packets_rnd() * 2654435761u;
+            return n;
+      }
+   w[n++] = cc << 24 | colour;
+   if (cc < 0x40u)
+   {
+      corners = (cc & 8) ? 4 : 3;
+      for (i = 0; i < corners; i++)
+      {
+         if (i && (cc & 0x10))
+            w[n++] = packets_rnd() & 0xFFFFFFu;
+         w[n++] = packets_xy();
+         if (cc & 4)
+            w[n++] = (i == 1 ? packets_rnd() & 0x1FFu : packets_rnd() & 0x7FFFu)
+               << 16 | (packets_rnd() & 0xFFFFu);
+      }
+   }
+   else if (cc < 0x60u)
+   {
+      corners = (cc & 8) ? 2 + (packets_rnd() & 3) : 2;
+      for (i = 0; i < corners; i++)
+      {
+         if (i && (cc & 0x10))
+            w[n++] = packets_rnd() & 0xFFFFFFu;
+         w[n++] = packets_xy();
+      }
+      if (cc & 8)
+         w[n++] = 0x55555555u;
+   }
+   else
+   {
+      w[n++] = packets_xy();
+      if (cc & 4)
+         w[n++] = (packets_rnd() & 0x7FFFu) << 16 | (packets_rnd() & 0xFFFFu);
+      if (!(cc & 0x18))
+         w[n++] = 0x00200030u;
+   }
+   return n;
+}
+
+static int gpu_packets_run(struct core *c, const patch_manager_patch_t *p,
+      int cut, uint32_t *hash)
+{
+   static uint32_t words[0x4000];
+   uint32_t at = 0x680u, to = 0x20000u, i, n = 0, len;
+   uint8_t *ram, *state;
+   size_t size;
+   uint32_t off = 0;
+
+   packets_seed = 0x5EEDu;
+   words[n++]   = 0xE3000000u;
+   words[n++]   = 0xE407FFFFu;
+   words[n++]   = 0xE5000000u;
+   while (n < 0x3F00u)
+      n += packets_command(words + n);
+
+   opt_value = p->values[0].value;
+   if (!load(c, "pm_patched.cue"))
+      return 0;
+   ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+      return 0;
+   plant(ram, p);
+   c->run();
+   c->run();
+   wr32(ram, 0x600, 0x00FFFFFFu);
+   for (i = 0; i < n; i += len)
+   {
+      len = cut ? 1u : 1u + packets_rnd() % ((packets_rnd() & 1) ? 12u : 60u);
+      if (len > n - i)
+         len = n - i;
+      /* (the first packet, where the program has it, is none) */
+      wr32(ram, at, (at == 0x680u ? 0 : rd32(ram, at) & 0xFF000000u) | to);
+      wr32(ram, to, len << 24);
+      memcpy(ram + to + 4, words + i, len * 4);
+      at  = to;
+      to += 4 + len * 4;
+   }
+   wr32(ram, at, (rd32(ram, at) & 0xFF000000u) | 0xFFFFFFu);
+   wr32(ram, 0x404, 1);
+   wr32(ram, 0x408, 1);
+   wr32(ram, 0x40C, 0x80000800u);
+   wr32(ram, 0x400, 1);
+   for (i = 0; i < 20 && !rd32(ram, 0x418); i++)
+      c->run();
+   i     = rd32(ram, 0x418) == 1;
+   size  = c->serialize_size();
+   state = (uint8_t *)malloc(size);
+   *hash = 0;
+   if (state && c->serialize(state, size))
+   {
+      const uint8_t *e = state_section(state, size, "GPU", &off);
+      const uint8_t *end = e ? e + off : NULL;
+
+      while (e && e < end)
+      {
+         const uint32_t bytes = rd32le(e + 1 + e[0]);
+         const uint8_t *d     = e + 5 + e[0];
+
+         if (e[0] == 13 && !memcmp(e + 1, "&GPURAM[0][0]", 13))
+         {
+            uint32_t k;
+            for (k = 0; k < bytes; k++)
+               *hash = (*hash ^ d[k]) * 16777619u;
+         }
+         e = d + bytes;
+      }
+   }
+   free(state);
+   unload(c);
+   return (int)i;
+}
+
+static void gpu_packets_test(struct core *c, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *p = &game->patches[0];
+   uint32_t by_word = 0, whole = 0;
+
+   write_bios(gpu_free_program,
+         sizeof(gpu_free_program) / sizeof(gpu_free_program[0]));
+   check(gpu_packets_run(c, p, 1, &by_word) && gpu_packets_run(c, p, 0, &whole)
+         && by_word, "the free lists' test program runs");
+   check(by_word == whole,
+         "a free list draws the same however its packets are cut");
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+}
+
 static void gpu_free_test(struct core *c, const patch_manager_game_t *game)
 {
    const patch_manager_patch_t *p = &game->patches[0];
@@ -5469,6 +5646,7 @@ static int free_mode(const char *core_path, const char *serial,
    wait_lines_test(&c, game);
    free_load_test(&c, game);
    gpu_free_test(&c, game);
+   gpu_packets_test(&c, game);
    keep_test(&c);
    keep_store_test(&c);
    lane_quad_test(&c);

@@ -49,6 +49,7 @@ extern "C" {
 	void		PGXP_InvalidateFIFO(uint32_t pos);
 	void		PGXP_SwapFIFO(void);
 	void		PGXP_WriteCB(PGXP_value* pV, uint32_t pos);
+	void		PGXP_LendCB(PGXP_value* pV, uint32_t pos);
 	PGXP_value*	PGXP_ReadCB(uint32_t pos);
 	void	PGXP_InitGPU(void);
 

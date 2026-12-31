@@ -980,6 +980,23 @@ static INLINE uint32_t dma_free_read(uint32_t addr)
    return MASMEM_ReadU32(MainRAM, addr & 0x1FFFFC);
 }
 
+/* n words from there on where they lie, if they lie one after another as
+ * the processor has them */
+static INLINE const uint32_t *dma_free_lend(uint32_t addr, uint32_t n)
+{
+#ifndef MSB_FIRST
+   if (!n || (addr & 3))
+      return NULL;
+   if (PATCH_MEM_HAS(addr))
+      return PATCH_MEM_HAS(addr + (n - 1) * 4)
+         ? (const uint32_t *)&PatchMem->data8[PATCH_MEM_OFFSET(addr)] : NULL;
+   addr &= 0x1FFFFC;
+   if (addr + n * 4 <= 0x200000)
+      return (const uint32_t *)&MainRAM->data8[addr];
+#endif
+   return NULL;
+}
+
 static INLINE void dma_free_write(uint32_t addr, uint32_t v,
       uint32_t *inv_min, uint32_t *inv_max)
 {
@@ -1041,7 +1058,14 @@ static void DMA_FreeRun(unsigned ch)
          uint32_t header = dma_free_read(at);
          uint32_t n      = header >> 24;
          uint32_t w      = (at + 4) & 0xFFFFFF;
+         const uint32_t *lent = dma_free_lend(w, n);
 
+         if (lent)
+         {
+            if (cc & 0x1)
+               GPU_WriteDMAFreePacket(lent, n, w);
+            n = 0;
+         }
          for (i = 0; i < n; i++, w = (w + 4) & 0xFFFFFF)
             if (cc & 0x1)
                GPU_WriteDMAFree(dma_free_read(w), w);

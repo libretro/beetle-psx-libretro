@@ -2658,6 +2658,95 @@ void GPU_WriteDMAFree(uint32_t V, uint32_t addr)
       GPU_WriteCB(V, addr, false);
 }
 
+/* A drawing command of a free transfer's, run from where its words lie:
+ * the free lane waits for nothing, so its FIFO has nothing to hold */
+static GPU_REC_INLINE void gpu_free_command_T(uint32_t cc, bool cont,
+      const uint32_t *words, unsigned len, uint32_t addr, const bool ov)
+{
+   uint32_t *rec      = NULL;
+   const uint32_t *CB = words;
+   unsigned i;
+
+   if (GPU.role == GPU_ROLE_FRONT)
+   {
+      rec = gpu_thread_cmd_begin(len);
+      for (i = 0; i < len; i++)
+         rec[2 + i] = words[i];
+      CB  = rec + 2;
+      GPU.fp_write[1] = 0;
+      GPU.fp_clut[1]  = 0;
+      GPU.fp_textured = false;
+   }
+   if (PGXP_enabled())
+   {
+      const bool kept = (PGXP_GetModes()
+            & (PGXP_MODE_MEMORY | PGXP_MODE_PATCH)) != 0;
+      for (i = 0; i < len; i++)
+         PGXP_LendCB(kept ? ReadMem((addr + i * 4) & 0xFFFFFF) : NULL, i);
+   }
+   GPU.DrawTimeAvail = cont ? GPU_FREE_TIME : GPU_FREE_TIME - 2;
+   if (ov)
+      gpu_ov_run_command(&GPU, cc, cont, CB);
+   else
+      gpu_run_command(&GPU, cc, cont, CB);
+   if (rec)
+      gpu_thread_cmd_end(rec, cc, cont, len, ov);
+}
+
+static NO_INLINE void gpu_free_command(uint32_t cc, bool cont,
+      const uint32_t *words, unsigned len, uint32_t addr)
+{
+   gpu_free_command_T(cc, cont, words, len, addr, false);
+}
+
+static NO_INLINE void gpu_free_command_ov(uint32_t cc, bool cont,
+      const uint32_t *words, unsigned len, uint32_t addr)
+{
+   gpu_free_command_T(cc, cont, words, len, addr, true);
+}
+
+/* A packet of a free transfer's list, n words that lie one after another
+ * at addr. The polygons, rectangles and lines in it are run in place; what
+ * else there is, and what goes on in the next packet, by the FIFO. */
+void GPU_WriteDMAFreePacket(const uint32_t *words, uint32_t n, uint32_t addr)
+{
+   gpu_lane_set(true);
+   while (n)
+   {
+      uint32_t len = 0;
+
+      if (!GPU_BlitterFIFO.in_count)
+      {
+         const bool cont   = GPU.InCmd == INCMD_QUAD;
+         const uint32_t cc = cont ? GPU.InCmd_CC : words[0] >> 24;
+
+         if (cont)
+            len = 1 + (bool)(cc & 0x4) + (bool)(cc & 0x10);
+         else if (GPU.InCmd == INCMD_NONE && cc - 0x20u < 0x60u)
+            len = Commands[cc].len;
+         if (len && len <= n)
+         {
+            if (!cont && pm_pic.rec && pm_pic.clip_open)
+               pm_pic_note(words[0]);
+            if (gpu_ov_on)
+               gpu_free_command_ov(cc, cont, words, len, addr);
+            else
+               gpu_free_command(cc, cont, words, len, addr);
+         }
+         else
+            len = 0;
+      }
+      if (!len)
+      {
+         len = 1;
+         GPU_WriteDMAFree(words[0], addr);
+      }
+      words += len;
+      addr   = (addr + len * 4) & 0xFFFFFF;
+      n     -= len;
+   }
+}
+
 static INLINE uint32_t GPU_ReadData(void)
 {
    unsigned i;

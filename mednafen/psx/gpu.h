@@ -567,6 +567,8 @@ void GPU_set_visible_scanlines(int sls, int sle); // Beetle PSX addition
 /* A free transfer's words to and from the GPU (dma.c): on the GPU's free
  * lane, see gpu.c */
 void     GPU_WriteDMAFree(uint32_t V, uint32_t addr);
+void     GPU_WriteDMAFreePacket(const uint32_t *words, uint32_t n,
+      uint32_t addr);
 uint32_t GPU_ReadDMAFree(void);
 /* The game's lane in, for what the game's time or the game's code drives
  * (the DMA, where it comes in) */

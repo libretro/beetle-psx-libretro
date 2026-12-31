@@ -103,6 +103,13 @@ void PGXP_WriteCB(PGXP_value* pV, uint32_t pos)
 	CB[pos] = pV;
 }
 
+/* A command that runs from where its words lie borrows what is kept there */
+void PGXP_LendCB(PGXP_value* pV, uint32_t pos)
+{
+	assert(pos < 16);
+	CB[pos] = pV ? pV : &pgxp_cb_none;
+}
+
 PGXP_value* PGXP_ReadCB(uint32_t pos)
 {
 	assert(pos < 16);
