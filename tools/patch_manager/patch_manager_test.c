@@ -5813,6 +5813,111 @@ static void fault_test(struct core *c, const char *dynarec)
 }
 
 /* Free code and free sections (PATCH_MANAGER_FREE_PORT) on a CPU core */
+/* Free work at the presents to come (PATCH_MANAGER_LATER_PORT): a routine
+ * that changes every register and the memory the program's loop uses is run
+ * at each present's start, and the loop comes to what it does without it, in
+ * the same time (tools/patch_manager/later_test.S) */
+static const uint32_t later_program[] = {
+   0x3C081F80u, 0x3C0A8000u, 0x3C024000u, 0x34420001u, 0x40826000u, 0x00000000u,
+   0x8D420400u, 0x00000000u, 0x1040FFFDu, 0x00000000u, 0x3C0BA080u, 0xAD601000u,
+   0x8D420408u, 0x00000000u, 0xAD621004u, 0x8D420404u, 0x00000000u, 0x10400007u,
+   0x00000000u, 0x34030001u, 0xAD032068u, 0x3C03BFC0u, 0x24630114u, 0xAD032090u,
+   0xAD002068u, 0x3C100004u, 0x361093E0u, 0x00008825u, 0x00009025u, 0x00009825u,
+   0x0000A025u, 0xAD001124u, 0xAD001120u, 0x34020007u, 0xAD420600u, 0xAD020000u,
+   0x48824800u, 0x8D420600u, 0x02509026u, 0x02228821u, 0x02300019u, 0x00001810u,
+   0x02639821u, 0x8D0C0000u, 0x480D4800u, 0x24420003u, 0xAD420600u, 0x018D6021u,
+   0x028CA021u, 0xAD100000u, 0x2610FFFFu, 0x1600FFF1u, 0x48904800u, 0x8D021120u,
+   0xAD510500u, 0xAD520504u, 0xAD530508u, 0xAD54050Cu, 0x8D430600u, 0x3042FFFFu,
+   0xAD430510u, 0xAD420514u, 0x8D621000u, 0x00000000u, 0xAD420518u, 0x34020001u,
+   0xAD420418u, 0x1000FFFFu, 0x00000000u, 0x3C088000u, 0x3C091F80u, 0x34025A5Au,
+   0xAD020600u, 0xAD220000u, 0x48824800u, 0x00420018u, 0x3C0AA080u, 0x8D431000u,
+   0x8D441004u, 0x24630001u, 0xAD431000u, 0x0064282Bu, 0x2401FFFFu, 0x2406FFFFu,
+   0x2407FFFFu, 0x240BFFFFu, 0x240CFFFFu, 0x240DFFFFu, 0x240EFFFFu, 0x240FFFFFu,
+   0x2410FFFFu, 0x2411FFFFu, 0x2412FFFFu, 0x2413FFFFu, 0x2414FFFFu, 0x2415FFFFu,
+   0x2416FFFFu, 0x2417FFFFu, 0x2418FFFFu, 0x2419FFFFu, 0x241CFFFFu, 0x241DFFFFu,
+   0x241EFFFFu, 0x241FFFFFu, 0xAD252090u, 0x1000FFFFu, 0x00000000u
+};
+
+#define LATER_RESULTS 7
+
+/* limit: the runs after which the routine asks for no more; 0: it is not
+ * left at all. save: a state is saved after so many frames, and the results
+ * are those of the run from it, loaded by the core started again */
+static int later_run(struct core *c, uint32_t limit, unsigned save,
+      uint32_t *res, unsigned *frames)
+{
+   uint8_t *ram, *st = NULL;
+   size_t size = 0;
+   unsigned i;
+   int ok = 1;
+
+   opt_value = lane_on;
+   if (!load(c, "pm_patched.cue"))
+      return 0;
+   ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+   if (!ram)
+      return 0;
+   c->run();
+   wr32(ram, 0x404, limit != 0);
+   wr32(ram, 0x408, limit);
+   wr32(ram, 0x400, 1);
+   for (i = 0; i < 400 && !rd32(ram, 0x418); i++)
+   {
+      if (save && i == save)
+      {
+         size = c->serialize_size();
+         st   = (uint8_t *)malloc(size ? size : 1);
+         ok   = st && size && c->serialize(st, size);
+         unload(c);
+         if (!ok || !load(c, "pm_patched.cue"))
+         {
+            free(st);
+            return 0;
+         }
+         ram = (uint8_t *)c->get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+         c->run();
+         ok = c->unserialize(st, size);
+         free(st);
+      }
+      c->run();
+   }
+   *frames = i;
+   for (i = 0; i < LATER_RESULTS; i++)
+      res[i] = rd32(ram, 0x500 + 4 * i);
+   ok = ok && rd32(ram, 0x418) == 1;
+   unload(c);
+   return ok;
+}
+
+static void later_test(struct core *c)
+{
+   uint32_t without[LATER_RESULTS], with[LATER_RESULTS];
+   unsigned frames = 0, n = 0;
+   int ok;
+
+   write_bios(later_program,
+         sizeof(later_program) / sizeof(later_program[0]));
+   ok = later_run(c, 0, 0, without, &n);
+   check(ok && n > 12 && !without[6], "the loop runs for a while by itself");
+   ok = later_run(c, 1000, 0, with, &frames);
+   if (getenv("PM_VERBOSE"))
+      printf("  free work left: %u runs in %u frames, time %u and %u\n",
+            (unsigned)with[6], frames, (unsigned)with[5],
+            (unsigned)without[5]);
+   check(ok && frames == n && with[6] + 2 >= frames && with[6] <= frames,
+         "free work left for the presents to come is run once in each");
+   check(ok && !memcmp(with, without, 5 * sizeof(with[0])),
+         "and the program's registers and memory are as without it");
+   check(ok && with[5] == without[5], "and so is its time");
+   ok = later_run(c, 3, 0, with, &frames);
+   check(ok && with[6] == 3, "it is run no more once it says so");
+   check(ok && !memcmp(with, without, 6 * sizeof(with[0])),
+         "the program goes on as without it");
+   ok = later_run(c, 12, 8, with, &frames);
+   check(ok && with[6] == 12, "a state has the work that is left");
+   write_bios(idle_loop, sizeof(idle_loop) / sizeof(idle_loop[0]));
+}
+
 static int free_mode(const char *core_path, const char *serial,
       const char *dynarec)
 {
@@ -5851,6 +5956,7 @@ static int free_mode(const char *core_path, const char *serial,
    keep_store_test(&c);
    lane_quad_test(&c);
    nest_test(&c);
+   later_test(&c);
    section_test(&c, dynarec);
    section_code_test(&c);
    fault_test(&c, dynarec);

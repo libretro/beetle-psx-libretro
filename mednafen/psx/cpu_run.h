@@ -92,6 +92,20 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
    CPU_PollArm(PC);
 
 #endif
+#if CPU_RUN_FREE
+  if(MDFN_UNLIKELY(cpu_later_due) && !pipeline_ready && !cpu_free_on
+        && cpu_later_ready(PC))
+  {
+   /* (the load lands in the free work's registers, and the program's as it
+    * goes on: the fetch that leaves free code) */
+   cpu_later_new_pc  = new_PC;
+   cpu_later_bdbt    = BDBT;
+   cpu_later_ldvalue = LDValue;
+   PC                = cpu_later_begin(s_cpu.GPR_full, PC, timestamp);
+   new_PC            = PC + 4;
+   BDBT              = 0;
+  }
+#endif
   /* Drain a restored native pipeline before entering Lightrec. The
    * emulated event queue retains its own deadline while the CPU slices. */
   if (pipeline_ready)
@@ -2119,6 +2133,19 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
     // Mednafen special instruction
     //
     BEGIN_OPF(INTERRUPT)
+#if CPU_RUN_FREE
+	if(MDFN_UNLIKELY(cpu_later_over))
+	{
+	 /* (a load of the free work's in flight is nobody's) */
+	 PC      = cpu_later_end(s_cpu.GPR_full);
+	 new_PC  = cpu_later_new_pc;
+	 BDBT    = cpu_later_bdbt;
+	 LDWhich = 0x22;
+	 cpu_later_ld = true;
+	 CPU_RecalcIPCache();
+	 goto SkipNPCStuff;
+	}
+#endif
 	if(cpu_Idle)
 	{
 	 /* Nothing can change before the next event: on to it, and the

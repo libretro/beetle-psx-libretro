@@ -211,6 +211,16 @@ void CPU_LightrecClear(uint32_t addr, uint32_t size);
  * next event passes without the processor running through it */
 void CPU_Idle(void);
 
+/* Free work at the presents to come (PATCH_MANAGER_LATER_PORT). From free
+ * code v is the routine, or 0 for none any more. At the
+ * start of each present (CPU_LaterPresent) it is run where the program's
+ * code next stands with interrupts on and none waiting, in a section
+ * opened with 2; the write of v that ends it, 0 for no more or 1 for the
+ * next present's too, has the program go on there, its registers as they
+ * were and no time gone by */
+void CPU_Later(uint32_t v);
+void CPU_LaterPresent(void);
+
 /* Words of code at address were changed from outside the machine: what
  * the instruction cache and the recompiler hold of them is dropped */
 void CPU_CodeWritten(uint32_t address, uint32_t words);

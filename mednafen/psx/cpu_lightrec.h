@@ -346,6 +346,11 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
 #if LR_FREE
       /* time passed by a wait, which free code may be in */
       bool passed = false;
+
+      if (MDFN_UNLIKELY(cpu_later_over))
+         PC = cpu_later_end(lightrec_regs->gpr);
+      else if (MDFN_UNLIKELY(cpu_later_due) && cpu_later_ready(PC))
+         PC = cpu_later_begin(lightrec_regs->gpr, PC, timestamp);
 #endif
       /* An interrupt the events just run raised is taken before the next
        * instruction, as the interpreter takes it, and not at the stop

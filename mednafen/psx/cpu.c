@@ -407,6 +407,21 @@ static void     cpu_keep_end(void);
 bool cpu_free_capable;
 /* The time a section was opened at: its time, on either CPU core */
 static int32_t  cpu_free_section_ts;
+/* Free work at presents to come (CPU_Later): its routine, 0 for none;
+ * whether this present's is yet to run; and while it does, what the
+ * program's own code had */
+static uint32_t cpu_later;
+static bool     cpu_later_due;
+static bool     cpu_later_on;
+static bool     cpu_later_over;
+static uint32_t cpu_later_pc;
+static uint32_t cpu_later_regs[34];
+/* and the interpreter's pipeline: where the code goes next, the branch and
+ * the load half done */
+static uint32_t cpu_later_new_pc;
+static uint32_t cpu_later_ldvalue;
+static uint8_t  cpu_later_bdbt;
+static bool     cpu_later_ld;
 #ifdef HAVE_LIGHTREC
 /* lightrec: free code is being run (a free range's block, or a section),
  * and the time it is run at */
@@ -540,7 +555,7 @@ static INLINE void CPU_RecalcIPCache(void)
    if ((CP0.SR & CP0.CAUSE & 0xFF00) && (CP0.SR & 1))
       IPCache = 0x80;
 
-   if (Halted || cpu_Idle || cpu_poll_armed)
+   if (Halted || cpu_Idle || cpu_poll_armed || cpu_later_over)
       IPCache = 0x80;
 }
 
@@ -555,6 +570,38 @@ void CPU_Idle(void)
       lightrec_set_exit_flags(lightrec_state, LIGHTREC_EXIT_CHECK_INTERRUPT);
 #endif
    CPU_RecalcIPCache();
+}
+
+void CPU_Later(uint32_t v)
+{
+   if (!cpu_later_on)
+   {
+      if (CPU_InFree())
+         cpu_later = v & ~3u;
+      return;
+   }
+   if (!v)
+      cpu_later = 0;
+   cpu_later_over = true;
+#ifdef HAVE_LIGHTREC
+   if (lightrec_state && psx_dynarec != DYNAREC_DISABLED)
+      lightrec_set_exit_flags(lightrec_state, LIGHTREC_EXIT_CHECK_INTERRUPT);
+#endif
+   CPU_RecalcIPCache();
+}
+
+void CPU_LaterPresent(void)
+{
+   cpu_later_due = cpu_later != 0;
+}
+
+static void cpu_later_drop(void)
+{
+   cpu_later      = 0;
+   cpu_later_due  = false;
+   cpu_later_on   = false;
+   cpu_later_over = false;
+   cpu_later_ld   = false;
 }
 
 void CPU_SetKeepRAM(uint8_t *ram)
@@ -583,6 +630,8 @@ void CPU_SetFreeCapable(bool capable)
    /* everything that looks at free code is chosen here: without a patch
     * in the console's own paths run, with no test */
    cpu_free_capable = capable;
+   if (!capable)
+      cpu_later_drop();
    CPU_Run          = capable ? CPU_RunFree : CPU_RunGame;
    GPU_SetFreeCapable(capable);
    DMA_SetFreeCapable(capable);
@@ -1032,6 +1081,7 @@ void CPU_Power(PS_CPU *self)
    cpu_keep         = false;
    cpu_keep_end();
    cpu_keep_arm     = false;
+   cpu_later_drop();
    cpu_free_watch   = cpu_free_n != 0;
 
    CP0.SR |= (1 << 22); /* BEV */
@@ -1094,6 +1144,11 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
       SFVAR(cpu_free_ldabsorb),
       SFEND
    };
+   SFORMAT LaterRegs[] =
+   {
+      SFVAR(cpu_later),
+      SFEND
+   };
    SFORMAT KeepRAM[] =
    {
       SFARRAY(cpu_keep_ram, MainRAM->size),
@@ -1120,9 +1175,15 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
                "CPUKEEPR");
       else
          cpu_keep = false;
+      cpu_later_drop();
+      ret &= MDFNSS_StateActionOptional(sm, load, data_only, LaterRegs,
+            "CPULATER");
       cpu_free_watch = cpu_free_n || cpu_free_section || cpu_free_on;
+      return ret;
    }
-   else if (cpu_free_on || cpu_free_section || sm->sizing)
+   if (cpu_later || sm->sizing)
+      ret &= MDFNSS_StateAction(sm, load, data_only, LaterRegs, "CPULATER");
+   if (cpu_free_on || cpu_free_section || sm->sizing)
    {
       ret &= MDFNSS_StateAction(sm, load, data_only, FreeRegs, "CPUFREE");
       if (cpu_keep_ram && (cpu_keep || sm->sizing))
@@ -1707,7 +1768,10 @@ static uint32_t NO_INLINE CPU_Exception(uint32_t code, uint32_t PC, const uint32
     * The section closes, what it kept back in place, and the console's
     * time goes on with the exception */
    if (cpu_free_section && code != EXCEPTION_INT && code != EXCEPTION_SYSCALL)
+   {
+      cpu_later_drop();
       CPU_FreeSection(0, 0);
+   }
 
    if (CP0.SR & (1 << 22)) /* BEV */
       handler = 0xBFC00180;
@@ -2594,6 +2658,44 @@ static int32_t cpu_free_read_ts(uint32_t address, unsigned bytes)
       - PSX_ReadCost(address, bytes);
 }
 
+/* The present's free work is to begin, and the program's code is where it
+ * can: with nothing open, no interrupt waiting, and not in a handler or a
+ * stretch that keeps interrupts out */
+static INLINE bool cpu_later_ready(uint32_t pc)
+{
+   return cpu_later_due && !cpu_later_on
+      && !cpu_free_section && !cpu_keep && !cpu_is_free(pc)
+      && !Halted && !cpu_Idle && (CP0.SR & 0x10001) == 1
+      && !(CP0.SR & CP0.CAUSE & 0xFF00);
+}
+
+/* It begins: the program's registers kept, the section opened, and where
+ * the processor goes on */
+static uint32_t cpu_later_begin(const uint32_t *regs, uint32_t pc,
+      int32_t timestamp)
+{
+   memcpy(cpu_later_regs, regs, sizeof(cpu_later_regs));
+   cpu_later_pc   = pc;
+   cpu_later_due  = false;
+   cpu_later_on   = true;
+   cpu_later_over = false;
+   if (cpu_poll_armed)
+      poll_disarm();
+   CPU_FreeSection(2, timestamp);
+   return cpu_later;
+}
+
+/* And is over: all of it as it was, and the program goes on where it was */
+static uint32_t cpu_later_end(uint32_t *regs)
+{
+   cpu_later_on   = false;
+   cpu_later_over = false;
+   cpu_free_depth = 0;
+   CPU_FreeSection(0, cpu_free_section_ts);
+   memcpy(regs, cpu_later_regs, sizeof(cpu_later_regs));
+   return cpu_later_pc;
+}
+
 #define CPU_RUN_NAME CPU_RunReal
 #define CPU_RUN_FREE 0
 #define CPU_RUN_WATCH 0
@@ -2648,7 +2750,9 @@ static int32_t cpu_free_read_ts(uint32_t address, unsigned bytes)
              * would without the free code */ \
             s_cpu.GPR_full[LDWhich] = LDValue; \
             LDWhich         = cpu_free_ldwhich; \
-            LDValue         = s_cpu.GPR_full[LDWhich]; \
+            LDValue         = cpu_later_ld ? cpu_later_ldvalue \
+               : s_cpu.GPR_full[LDWhich]; \
+            cpu_later_ld    = false; \
             LDAbsorb        = cpu_free_ldabsorb; \
             if (cpu_free_hold) \
             { \
@@ -2659,7 +2763,7 @@ static int32_t cpu_free_read_ts(uint32_t address, unsigned bytes)
          /* no interrupt is taken in a section (it waits for the close), \
           * nor in free code before time passes in it */ \
          if ((cpu_free_section || (free_ && cpu_free_hold)) \
-               && !Halted && !cpu_Idle) \
+               && !Halted && !cpu_Idle && !cpu_later_over) \
             IPCache = 0; \
          cpu_free_on    = free_; \
          cpu_free_watch = cpu_free_n || cpu_free_section || free_; \

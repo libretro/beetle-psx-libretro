@@ -41,6 +41,20 @@ RETRO_BEGIN_DECLS
  * has patches. */
 #define PATCH_MANAGER_FREE_PORT 0x1F802068u
 
+/* Free work left for the presents to come, for a patch whose work at one
+ * place in a game's frame would make that present the long one. A patch's
+ * code writes here the address of a routine; 0 takes it back. From the next present on, at each one's start, the core
+ * runs the routine where the game's code next stands with interrupts on
+ * and none waiting, as if in a section opened with 2
+ * (PATCH_MANAGER_FREE_PORT), $sp and the other registers the game's. The
+ * routine ends by writing 1 here, for the next present's start too, or 0,
+ * for no more, and then staying in a loop: the game's code goes on where it
+ * was, with no time gone by and its registers, RAM, scratchpad and GTE as
+ * they were. What the routine keeps is in patch memory. Where the game is
+ * by then is the routine's to look at: it may have left the wait the work
+ * was for. Only with a disc that has patches. */
+#define PATCH_MANAGER_LATER_PORT 0x1F802090u
+
 /* Pictures of a patch's own that the core presents. A patch that leaves
  * the game the console's time (PATCH_MANAGER_STOCK_TIME) shows more
  * pictures than the game draws: in a free section it has the game's own
