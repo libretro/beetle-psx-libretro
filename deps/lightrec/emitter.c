@@ -43,6 +43,16 @@ static void rec_cp2_do_mfc2(struct lightrec_cstate *state,
 			    const struct block *block, u16 offset,
 			    u8 reg, u8 out_reg);
 
+/* A move from a coprocessor that the next opcode does not see yet, or never:
+ * the wrapper keeps its value apart from the register (rec_mfc()) */
+static bool rec_mfc_is_delayed(const struct lightrec_cstate *state,
+			       const struct opcode *op)
+{
+	return opcode_is_mfc(op->c) &&
+		(op_flag_load_discard(op->flags) ||
+		 (op_flag_load_delay(op->flags) && !state->no_load_delay));
+}
+
 static void
 lightrec_jump_to_fn(jit_state_t *_jit, void (*fn)(void))
 {
@@ -3808,6 +3818,11 @@ rec_mfc0(struct lightrec_cstate *state, const struct block *block, u16 offset)
 
 	jit_note(__FILE__, __LINE__);
 
+	if (rec_mfc_is_delayed(state, &block->opcode_list[offset])) {
+		rec_mfc(state, block, offset);
+		return;
+	}
+
 	rt = lightrec_alloc_reg_out(reg_cache, _jit, c.i.rt, REG_EXT);
 
 	jit_ldxi_i(rt, LIGHTREC_REG_STATE, lightrec_offset(regs.cp0[c.r.rd]));
@@ -3985,7 +4000,8 @@ static void rec_cp2_do_mfc2(struct lightrec_cstate *state,
 
 	_jit_name(block->_jit, __func__);
 
-	if (rec_cop2_notified(state, reg)) {
+	if (rec_cop2_notified(state, reg) ||
+	    rec_mfc_is_delayed(state, &block->opcode_list[offset])) {
 		/* We must call cop2_notify, handle that in C. */
 		rec_mfc(state, block, offset);
 		return;
@@ -4070,7 +4086,8 @@ static void rec_cp2_basic_CFC2(struct lightrec_cstate *state,
 
 	_jit_name(block->_jit, __func__);
 
-	if (rec_cop2_notified(state, 0)) {
+	if (rec_cop2_notified(state, 0) ||
+	    rec_mfc_is_delayed(state, &block->opcode_list[offset])) {
 		/* We must call cop2_notify, handle that in C. */
 		rec_mfc(state, block, offset);
 		return;

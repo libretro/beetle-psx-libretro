@@ -1442,7 +1442,7 @@ static int lightrec_switch_delay_slots(struct lightrec_state *state, struct bloc
 		if (op_flag_sync(next->flags))
 			continue;
 
-		if (op_flag_load_delay(next->flags) && opcode_is_load(next_op))
+		if (op_flag_load_delay(next->flags) && opcode_has_load_delay(next_op))
 			continue;
 
 		if (!lightrec_can_switch_delay_slot(list->c, next_op))
@@ -1540,6 +1540,24 @@ static bool opcode_needs_load_delay(union code op, u8 reg)
 		(opcode_has_load_delay(op) && op.i.rt == reg);
 }
 
+/* The same of a load in a delay slot, for the opcode at the given offset where
+ * the branch leads or falls through to. That may load to the register again,
+ * as the code after a loop does: if the one after it neither reads nor loads
+ * it, nothing sees what was there before. */
+static bool load_delay_is_seen(const struct block *block, unsigned int offset,
+			       u8 reg)
+{
+	const struct opcode *op = &block->opcode_list[offset];
+
+	if (!opcode_needs_load_delay(op->c, reg))
+		return false;
+
+	return opcode_reads_register(op->c, reg) ||
+		op->c.i.op == OP_LWL || op->c.i.op == OP_LWR ||
+		offset + 1 >= block->nb_ops ||
+		opcode_needs_load_delay(op[1].c, reg);
+}
+
 static int lightrec_handle_load_delays(struct lightrec_state *state,
 				       struct block *block)
 {
@@ -1571,7 +1589,7 @@ static int lightrec_handle_load_delays(struct lightrec_state *state,
 		/* The branch may fall through to an opcode that reads the
 		 * register: that is for the interpreter */
 		if (OPT_DETECT_IMPOSSIBLE_BRANCHES && i + 1 < block->nb_ops &&
-		    opcode_needs_load_delay(list[i + 1].c, op->c.i.rt)) {
+		    load_delay_is_seen(block, i + 1, op->c.i.rt)) {
 			list[i - 1].flags |= LIGHTREC_EMULATE_BRANCH;
 			list[i + 1].flags |= LIGHTREC_SYNC;
 		}
@@ -1586,7 +1604,7 @@ static int lightrec_handle_load_delays(struct lightrec_state *state,
 				tgt = i + imm;
 			}
 
-			if (!opcode_needs_load_delay(list[tgt].c, op->c.i.rt)) {
+			if (!load_delay_is_seen(block, tgt, op->c.i.rt)) {
 				/* The target opcode of the branch is inside
 				 * the block, and it does not use the register
 				 * written to by the load opcode; we can ignore
@@ -1733,7 +1751,7 @@ static int lightrec_local_branches(struct lightrec_state *state, struct block *b
 		pr_debug("Found local branch to offset 0x%"PRIx32"\n", offset << 2);
 
 		ds = get_delay_slot(block->opcode_list, i);
-		if (op_flag_load_delay(ds->flags) && opcode_is_load(ds->c)) {
+		if (op_flag_load_delay(ds->flags) && opcode_has_load_delay(ds->c)) {
 			pr_debug("Branch delay slot has a load delay - skip\n");
 			continue;
 		}
@@ -1905,7 +1923,7 @@ static int lightrec_early_unload(struct lightrec_state *state, struct block *blo
 		mask_r = opcode_read_mask(op->c);
 		mask_w = opcode_effective_write_mask(op);
 
-		if (op_flag_load_delay(op->flags) && opcode_is_load(op->c)) {
+		if (op_flag_load_delay(op->flags) && opcode_has_load_delay(op->c)) {
 			/* If we have a load opcode in a delay slot, its target
 			 * register is actually not written there but at a
 			 * later point, in the dispatcher. Prevent the algorithm

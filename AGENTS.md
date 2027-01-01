@@ -447,6 +447,9 @@ options only while a disc that has patches is loaded.
 - `sh tools/lightrec/table.sh` - ordering tables DMA clears and lists of
   mostly empty packets it sends take the time, and leave what, they do word
   by word; the sums are pinned. Needs a built core.
+- `sh tools/lightrec/slot.sh [core]` - a load, or a move from the GTE, in a
+  branch's delay slot, and every pair of opcodes after it: the same in
+  lightrec as in Beetle's interpreter. Needs a built core.
 - `sh tools/lightrec/wait.sh` - a loop that only waits ends at the very
   turn it would have, though compiled code passes most of its turns; the
   sums are pinned. Needs a built core.
