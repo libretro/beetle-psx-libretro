@@ -4370,9 +4370,9 @@ static void CDEject(void)
 
 /* The Sony kernels call the shell at 6990h. OpenBIOS moves the call with
  * every build, so it is found by its shape: startShell(7) as
- * "li a0,7; jal startShell", startShell being the function that jumps to
- * the shell at 80030000h. Anything else, or more than one match, leaves
- * the BIOS unpatched. */
+ * "li a0,7; jal startShell" or with the li in the jal's delay slot,
+ * startShell being the function that jumps to the shell at 80030000h.
+ * Anything else, or more than one match, leaves the BIOS unpatched. */
 static uint32_t find_bios_shell_call(void)
 {
    static const char banner[] = "PS-X Realtime Kernel OpenBios";
@@ -4387,13 +4387,15 @@ static uint32_t find_bios_shell_call(void)
    if (off + blen > bios_mapped_size)
       return 0x6990;
 
-   for (off = 0; off + 8 <= bios_mapped_size; off += 4)
+   for (off = 0; off + 12 <= bios_mapped_size; off += 4)
    {
       uint32_t jal = MASMEM_ReadU32(BIOSROM, off + 4);
       uint32_t fn, i;
       bool to_shell = false;
 
-      if (MASMEM_ReadU32(BIOSROM, off) != 0x24040007 || (jal >> 26) != 3)
+      if ((jal >> 26) != 3
+            || (MASMEM_ReadU32(BIOSROM, off) != 0x24040007
+             && MASMEM_ReadU32(BIOSROM, off + 8) != 0x24040007))
          continue;
       fn = ((jal & 0x03FFFFFF) << 2) - (0xBFC00000 & 0x0FFFFFFF);
       if (fn >= bios_mapped_size)

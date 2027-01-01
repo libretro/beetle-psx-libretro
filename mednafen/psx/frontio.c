@@ -788,6 +788,10 @@ static void FrontIO_CheckStartStopPending(FrontIO *self_, int32_t timestamp, boo
    /* const bool prior_TransmitInProgress = TransmitInProgress; */
    bool trigger_condition = false;
 
+   /* With /CS low (DTR) a byte comes in for every byte sent, RXEN or not. */
+   if(self->TransmitPending && (self->Control & 0x3) == 0x3)
+      self->ReceivePending = true;
+
    trigger_condition = (self->ReceivePending && (self->Control & 0x4)) || (self->TransmitPending && (self->Control & 0x1));
 
    if(trigger_condition)
