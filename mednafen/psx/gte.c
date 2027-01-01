@@ -1672,7 +1672,9 @@ static int32_t RTPT(uint32_t instr)
  int i;
  DECODE_FIELDS;
 
- if (ProjectVertices(instr, 3))
+ /* (an extended draw's X is TransformXY's to place) */
+ if (     (instr != PATCH_MANAGER_RTPT_FAR || !patch_manager_project_far())
+       && ProjectVertices(instr, 3))
   return(23);
 
  for(i = 0; i < 3; i++)

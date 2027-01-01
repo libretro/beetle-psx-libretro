@@ -123,6 +123,47 @@ static int far_projection(uint32_t mode)
    return failed;
 }
 
+/* The screen X of the same triangles with PGXP off, where a command's
+ * vertices are projected together */
+static int far_projection_native(void)
+{
+   extern int test_far_draw;
+   static const struct
+   {
+      uint32_t op;
+      int active;
+      uint32_t x;
+   } cases[] = {
+      {PATCH_MANAGER_RTPT_FAR, 0, 255},
+      {0x4a280030u,            1, 255},
+      {PATCH_MANAGER_RTPT_FAR, 1, 320},
+      {PATCH_MANAGER_RTPT_FAR, 0, 255}
+   };
+   unsigned i, j;
+   int failed = 0;
+
+   PGXP_SetModes(0);
+   for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+   {
+      test_far_draw = cases[i].active;
+      configure_fractional(256, 32768);
+      GTE_WriteCR(5, 40960);
+      for (j = 0; j < 3; j++)
+         set_input(j, 0, 0, 0);
+      GTE_Instruction(cases[i].op);
+      for (j = 12; j < 15; j++)
+         if (GTE_ReadDR(j) != cases[i].x || GTE_ReadDR(9) != 32767)
+         {
+            fprintf(stderr, "Far projection without PGXP failed at step %u, "
+                  "register %u, word %08x, wanted %08x\n", i, j,
+                  (unsigned)GTE_ReadDR(j), (unsigned)cases[i].x);
+            failed = 1;
+         }
+   }
+   test_far_draw = 0;
+   return failed;
+}
+
 static int fractional_projection(unsigned cpu_mode)
 {
    OGLVertex a, b, c, far, saturated, invalid, near, zero;
@@ -539,6 +580,7 @@ int main(void)
    }
    failed |= far_projection(0);
    failed |= far_projection(PGXP_PRECISE_PROJECTION);
+   failed |= far_projection_native();
    failed |= fractional_projection(0);
    failed |= fractional_projection(PGXP_MODE_CPU);
    failed |= fractional_projection(PGXP_DEPTH_BUFFER);
