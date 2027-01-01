@@ -40,7 +40,8 @@ trap 'rm -rf "$WORK"' EXIT
 HOST="$(pwd)/$HOST"
 
 fail=0
-for res in 1x 2x 4x 8x 16x "1x weave" "2x weave" "1x off" "2x off"; do
+for res in 1x 2x 4x 8x 16x "1x weave" "2x weave" "1x off" "2x off" \
+   "1x moves" "2x moves" "4x moves" "8x moves" "16x moves"; do
    (cd "$WORK" && ${RUN:-} "$HOST" "$CORE" $res) || fail=1
 done
 

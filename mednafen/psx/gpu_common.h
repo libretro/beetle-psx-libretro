@@ -110,6 +110,138 @@ static INLINE void gpu_fill_span(uint16_t *dest, unsigned count, uint16_t color)
       *dest++ = color;
 }
 
+#if defined(__SSE2__) || defined(GPU_HAVE_NEON)
+/* n native pixels of a row at an upscale, those that wrote has, each over its
+ * whole block */
+static NO_INLINE void gpu_native_row_put(const PS_GPU *gpu, uint16_t *dest,
+      const uint16_t *pix, const uint8_t *wrote, int n)
+{
+   const unsigned scale = gpu->upscale_factor;
+   int i = 0;
+   /* eight at a time to both rows of a block of four, those not written
+    * with what is there */
+   for (; scale == 2 && n - i >= 8; i += 8)
+   {
+      uint16_t *at    = dest + (unsigned)i * 2;
+      uint16_t *under = at + gpu->vram_pitch;
+#if defined(__SSE2__)
+      const __m128i eight = _mm_loadu_si128((const __m128i*)&pix[i]);
+      const __m128i none  = _mm_cmpeq_epi8(_mm_loadl_epi64(
+               (const __m128i*)&wrote[i]), _mm_setzero_si128());
+      const __m128i no    = _mm_unpacklo_epi8(none, none);
+      const int     kept  = _mm_movemask_epi8(no);
+      __m128i       lo    = _mm_unpacklo_epi16(eight, eight);
+      __m128i       hi    = _mm_unpackhi_epi16(eight, eight);
+      if (kept == 0xFFFF)
+         continue;
+      if (kept)
+      {
+         const __m128i nl = _mm_unpacklo_epi16(no, no);
+         const __m128i nh = _mm_unpackhi_epi16(no, no);
+         const __m128i l1 = _mm_and_si128(nl, _mm_loadu_si128((const __m128i*)under));
+         const __m128i h1 = _mm_and_si128(nh, _mm_loadu_si128((const __m128i*)(under + 8)));
+         const __m128i l0 = _mm_and_si128(nl, _mm_loadu_si128((const __m128i*)at));
+         const __m128i h0 = _mm_and_si128(nh, _mm_loadu_si128((const __m128i*)(at + 8)));
+         lo = _mm_andnot_si128(nl, lo);
+         hi = _mm_andnot_si128(nh, hi);
+         _mm_storeu_si128((__m128i*)under, _mm_or_si128(lo, l1));
+         _mm_storeu_si128((__m128i*)(under + 8), _mm_or_si128(hi, h1));
+         lo = _mm_or_si128(lo, l0);
+         hi = _mm_or_si128(hi, h0);
+      }
+      else
+      {
+         _mm_storeu_si128((__m128i*)under, lo);
+         _mm_storeu_si128((__m128i*)(under + 8), hi);
+      }
+      _mm_storeu_si128((__m128i*)at, lo);
+      _mm_storeu_si128((__m128i*)(at + 8), hi);
+#else
+      const uint16x8_t   eight = vld1q_u16(&pix[i]);
+      const uint8x8_t    w8    = vld1_u8(&wrote[i]);
+      const uint16x8_t   wr    = vtstq_u16(vmovl_u8(w8), vmovl_u8(w8));
+      const uint16x8x2_t two   = vzipq_u16(eight, eight);
+      const uint16x8x2_t mask  = vzipq_u16(wr, wr);
+      vst1q_u16(under, vbslq_u16(mask.val[0], two.val[0], vld1q_u16(under)));
+      vst1q_u16(under + 8, vbslq_u16(mask.val[1], two.val[1], vld1q_u16(under + 8)));
+      vst1q_u16(at, vbslq_u16(mask.val[0], two.val[0], vld1q_u16(at)));
+      vst1q_u16(at + 8, vbslq_u16(mask.val[1], two.val[1], vld1q_u16(at + 8)));
+#endif
+   }
+   /* Each colour to all the rows of its block, and no row copied to the next:
+    * that reads in wide pieces what was just written in narrow ones */
+   if (scale == 2)
+   {
+      for (; i < n; i++)
+         if (wrote[i])
+         {
+            const uint32_t two = pix[i] * 0x10001u;
+            uint16_t *at = dest + (unsigned)i * 2;
+            memcpy(at, &two, sizeof(two));
+            memcpy(at + gpu->vram_pitch, &two, sizeof(two));
+         }
+      return;
+   }
+   for (; i < n; i++)
+   {
+      uint16_t *at = dest + (unsigned)i * scale;
+      unsigned  dx, dy;
+#if defined(__SSE2__)
+      const __m128i all = _mm_set1_epi16((short)pix[i]);
+#else
+      const uint16x8_t all = vdupq_n_u16(pix[i]);
+#endif
+      if (!wrote[i])
+         continue;
+      if (scale == 4)
+      {
+         /* two of them in a register, most often */
+         if (i + 1 < n && wrote[i + 1])
+         {
+#if defined(__SSE2__)
+            const __m128i both = _mm_unpacklo_epi64(all, _mm_set1_epi16((short)pix[i + 1]));
+            for (dy = 0; dy < 4; dy++, at += gpu->vram_pitch)
+               _mm_storeu_si128((__m128i*)at, both);
+#else
+            const uint16x8_t both = vcombine_u16(vget_low_u16(all), vdup_n_u16(pix[i + 1]));
+            for (dy = 0; dy < 4; dy++, at += gpu->vram_pitch)
+               vst1q_u16(at, both);
+#endif
+            i++;
+         }
+         else
+            for (dy = 0; dy < 4; dy++, at += gpu->vram_pitch)
+#if defined(__SSE2__)
+               _mm_storel_epi64((__m128i*)at, all);
+#else
+               vst1_u16(at, vget_low_u16(all));
+#endif
+      }
+      else
+         for (dy = 0; dy < scale; dy++, at += gpu->vram_pitch)
+            for (dx = 0; dx < scale; dx += 8)
+#if defined(__SSE2__)
+               _mm_storeu_si128((__m128i*)(at + dx), all);
+#else
+               vst1q_u16(at + dx, all);
+#endif
+   }
+}
+#else
+static void gpu_native_row_put(const PS_GPU *gpu, uint16_t *dest,
+      const uint16_t *pix, const uint8_t *wrote, int n)
+{
+   const unsigned scale = gpu->upscale_factor;
+   unsigned dx, dy;
+   int      i;
+   for (dy = 0; dy < scale; dy++, dest += gpu->vram_pitch)
+      for (i = 0; i < n; i++)
+         if (wrote[i])
+            for (dx = 0; dx < scale; dx++)
+               dest[(unsigned)i * scale + dx] = pix[i];
+}
+#endif
+
 #define DitherEnabled(gpu)    (psx_gpu_dither_mode != DITHER_OFF && (gpu)->dtd)
 
 /*

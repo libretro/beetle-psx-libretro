@@ -18,10 +18,12 @@
  * the probe counts how long it waited for the GPU each frame: that hash is
  * the same at every resolution, as emulated GPU timing must be.
  *
- * usage: gpu_span_test <core> <1x|2x|4x|8x|16x> [deinterlacer]
+ * usage: gpu_span_test <core> <1x|2x|4x|8x|16x> [deinterlacer|moves]
  * With a deinterlacer's name the picture is an interlaced one of 480 lines
  * and one of 240 by turns, changing while the list is drawn,
  * and the list ends with polygons that skip the lines of the field shown.
+ * With "moves" the list is another: copies in VRAM, uploads to it and lines,
+ * over each other, past the ends of VRAM and under the mask test.
  * Runs in the current directory: it writes the probe EXE and an all-zero
  * BIOS image there. */
 #include <stdio.h>
@@ -46,6 +48,7 @@
 #define PLAIN_PRIMS 240
 #define AREA_PRIMS  400
 #define ROW_PRIMS   500
+#define MOVE_PRIMS  500
 
 #ifdef _WIN32
 typedef HMODULE core_handle;
@@ -90,6 +93,7 @@ struct pinned
  * off the lines the hardware skips are drawn, and take no time). */
 #define PINNED_RAM       0x5c73d533u
 #define PINNED_RAM_INTER 0x3000dfa8u
+#define PINNED_RAM_MOVES 0x50db5d88u
 
 /* From the scalar renderer (an ARMv7 build without NEON), FRAMES frames. */
 static const struct pinned pins[] =
@@ -102,13 +106,20 @@ static const struct pinned pins[] =
    { "1x", "weave", 0x86860ddbu, 0x39607d35u, PINNED_RAM_INTER },
    { "2x", "weave", 0x8b7a7b10u, 0xeeababc5u, PINNED_RAM_INTER },
    { "1x", "off",   0xee1ee741u, 0x7c385525u, PINNED_RAM_INTER },
-   { "2x", "off",   0x8d1ccc08u, 0xf72d2e75u, PINNED_RAM_INTER }
+   { "2x", "off",   0x8d1ccc08u, 0xf72d2e75u, PINNED_RAM_INTER },
+   /* (from a renderer that moved each pixel by itself) */
+   { "1x", "moves", 0xc521cd5cu, 0x237569b5u, PINNED_RAM_MOVES },
+   { "2x", "moves", 0xc521cd5cu, 0x8f56c7c5u, PINNED_RAM_MOVES },
+   { "4x", "moves", 0xc521cd5cu, 0x2174f3c5u, PINNED_RAM_MOVES },
+   { "8x", "moves", 0xc521cd5cu, 0x2c6725c5u, PINNED_RAM_MOVES },
+   { "16x", "moves", 0xc521cd5cu, 0x8e6b1dc5u, PINNED_RAM_MOVES }
 };
 
 
 static const char *resolution = "1x";
 /* A 480-line interlaced picture now and then: its deinterlacer, or NULL */
 static const char *interlaced;
+static int         moves;
 static uint32_t    video_hash;
 
 /* --- probe EXE ------------------------------------------------------ */
@@ -484,6 +495,98 @@ static void build_list(void)
    w[0] = 0xE6000000u; node(w, 1);
 }
 
+/* Copies, uploads and lines */
+static void build_moves(void)
+{
+   uint32_t w[256];
+   unsigned i, j, n;
+
+   list_len = 0;
+   w[0] = 0xE1000600u;                    node(w, 1);   /* dithered */
+   w[0] = 0xE3000000u;                    node(w, 1);
+   w[0] = 0xE4000000u | (511u << 10) | 1023u; node(w, 1);
+   w[0] = 0xE5000000u;                    node(w, 1);
+   w[0] = 0xE2000000u;                    node(w, 1);
+   for (i = 0; i < MOVE_PRIMS; i++)
+   {
+      /* most of them on the screen or near it, or near the ends of VRAM */
+      int      x = (int)rnd(340), y = (int)rnd(250);
+      uint32_t kind = rnd(8);
+      if (!rnd(4))
+      {
+         x = 1024 - (int)rnd(150);
+         y = 512 - (int)rnd(40);
+      }
+      if (!rnd(4))
+      {
+         w[0] = 0xE6000000u | rnd(4);
+         node(w, 1);
+      }
+      if (!rnd(40))
+      {
+         /* some of what is there is without the mask bit again */
+         w[0] = 0x02000000u | rcol(); w[1] = xy(0, (int)rnd(200));
+         w[2] = (60u << 16) | 0x3F0u;
+         node(w, 3);
+      }
+      if (kind < 3)
+      {
+         const uint32_t cw = 1 + rnd(rnd(4) ? 90 : 700);
+         const uint32_t ch = 1 + rnd(30);
+         int sx = (int)rnd(1024), sy = (int)rnd(512);
+         if (rnd(2))
+         {
+            /* over itself, a little to any side */
+            sx = x + (int)rnd(41) - 20;
+            sy = y + (int)rnd(3) - 1;
+         }
+         w[0] = 0x80000000u;
+         w[1] = ((uint32_t)(sy & 511) << 16) | (uint32_t)(sx & 1023);
+         w[2] = ((uint32_t)(y & 511) << 16) | (uint32_t)(x & 1023);
+         w[3] = (ch << 16) | cw;
+         node(w, 4);
+      }
+      else if (kind < 6)
+      {
+         /* in nodes that end anywhere in a row */
+         const uint32_t tw    = 1 + rnd(rnd(3) ? 20 : 300);
+         const uint32_t th    = 1 + rnd(tw > 40 ? 3 : 12);
+         uint32_t       words = (tw * th + 1) / 2;
+         w[0] = 0xA0000000u;
+         w[1] = ((uint32_t)(y & 511) << 16) | (uint32_t)(x & 1023);
+         w[2] = (th << 16) | tw;
+         node(w, 3);
+         while (words)
+         {
+            n = 1 + rnd(200);
+            if (n > words)
+               n = words;
+            for (j = 0; j < n; j++)
+               w[j] = rnd(0);
+            node(w, n);
+            words -= n;
+         }
+      }
+      else
+      {
+         /* lines, flat and shaded, blended or not */
+         w[0] = 0xE1000000u | (rnd(4) << 5) | (rnd(2) << 9) | 0x400u;
+         node(w, 1);
+         w[0] = 0x40000000u | (rnd(2) << 25) | rcol();
+         w[1] = pt(x, y); w[2] = pt(x, y);
+         n = 3;
+         if (rnd(2))
+         {
+            w[0] |= 0x10000000u;
+            w[3] = w[2]; w[2] = rcol();
+            n = 4;
+         }
+         node(w, n);
+      }
+   }
+   w[0] = 0xE6000000u; node(w, 1);
+}
+
 static size_t emit(uint32_t *code, size_t n, uint32_t word)
 {
    code[n] = word;
@@ -509,7 +612,10 @@ static int write_probe(void)
    size_t        n = 0, i, frame, wait, vb, image;
    FILE         *f;
 
-   build_list();
+   if (moves)
+      build_moves();
+   else
+      build_list();
    if (interlaced)
       gp1[1] = 0x08000025u;               /* 480 lines, interlaced */
 
@@ -732,16 +838,18 @@ int main(int argc, char **argv)
 
    if (argc < 3)
    {
-      fprintf(stderr, "usage: %s <core> <1x|2x|4x|8x|16x> [deinterlacer]\n", argv[0]);
+      fprintf(stderr, "usage: %s <core> <1x|2x|4x|8x|16x> [deinterlacer|moves]\n", argv[0]);
       return 2;
    }
    resolution = argv[2];
-   if (argc > 3)
+   if (argc > 3 && !strcmp(argv[3], "moves"))
+      moves = 1;
+   else if (argc > 3)
       interlaced = argv[3];
    for (i = 0; i < sizeof(pins) / sizeof(pins[0]); i++)
       if (!strcmp(pins[i].res, resolution)
             && !strcmp(pins[i].deinterlacer ? pins[i].deinterlacer : "",
-               interlaced ? interlaced : ""))
+               argc > 3 ? argv[3] : ""))
          pin = &pins[i];
    if (!pin || !write_probe())
    {
@@ -824,7 +932,7 @@ int main(int argc, char **argv)
    if (vram_hash != pin->vram || video_hash != pin->video || ram_hash != pin->ram)
       fail = 1;
    fprintf(stderr, "[gpu_span] %s%s%s vram %08lx (want %08lx) video %08lx (want %08lx) ram %08lx waits %lu %s\n",
-         resolution, interlaced ? " " : "", interlaced ? interlaced : "",
+         resolution, argc > 3 ? " " : "", argc > 3 ? argv[3] : "",
          (unsigned long)vram_hash, (unsigned long)pin->vram,
          (unsigned long)video_hash, (unsigned long)pin->video,
          (unsigned long)ram_hash, (unsigned long)waits, fail ? "FAIL" : "OK");

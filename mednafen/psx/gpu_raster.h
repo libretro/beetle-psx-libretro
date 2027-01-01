@@ -252,12 +252,81 @@ static void texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v)
       *row = v;
       return;
    }
-   for (dy = 0; dy < scale; dy++)
+   if (scale == 2)
    {
-      uint16_t *dest = row + dy * g->vram_pitch;
-      for (dx = 0; dx < scale; dx++)
-         dest[dx] = v;
+      const uint32_t two = v * 0x10001u;
+      memcpy(row, &two, sizeof(two));
+      memcpy(row + g->vram_pitch, &two, sizeof(two));
+      return;
    }
+   {
+      const uint64_t four = v * UINT64_C(0x0001000100010001);
+      for (dy = 0; dy < scale; dy++, row += g->vram_pitch)
+         for (dx = 0; dx < scale; dx += 4)
+            memcpy(row + dx, &four, sizeof(four));
+   }
+}
+
+/* A transfer's pixels are written so many at a time at most */
+#define GPU_MOVE_PIXELS 128
+
+/* n native pixels to VRAM from (x, y) on, no further than the row's end, as
+ * transfers write them: with MaskSetOR, and not where eval, MaskEvalAND or
+ * 0, finds its bit */
+static INLINE void gpu_move_pixels_to(PS_GPU *g, const uint32_t x,
+      const uint32_t y, const uint16_t *pix, const uint32_t n,
+      const uint16_t eval)
+{
+   const unsigned scale = g->upscale_factor;
+   const uint16_t set   = g->MaskSetOR;
+   uint16_t *row        = g->vram + y * g->native_row_stride + x * scale;
+   uint32_t  i;
+
+   if (MDFN_UNLIKELY(g->ov_view))
+   {
+      for (i = 0; i < n; i++)
+         if (!(texel_fetch(g, x + i, y) & eval))
+            ov_texel_put(g, x + i, y, pix[i] | set);
+   }
+   else if (scale > 1)
+   {
+      uint16_t out[GPU_MOVE_PIXELS];
+      uint8_t  wrote[GPU_MOVE_PIXELS];
+      for (i = 0; i < n; i++)
+         out[i] = pix[i] | set;
+      if (eval)
+         for (i = 0; i < n; i++)
+            wrote[i] = !(row[i * scale] & eval);
+      else
+         memset(wrote, 1, n);
+      gpu_native_row_put(g, row, out, wrote, (int)n);
+   }
+   else if (eval)
+   {
+      for (i = 0; i < n; i++)
+         row[i] = (row[i] & eval) ? row[i] : (uint16_t)(pix[i] | set);
+   }
+   else
+      for (i = 0; i < n; i++)
+         row[i] = pix[i] | set;
+}
+
+/* The same number of them out of VRAM */
+static INLINE void gpu_move_pixels_from(PS_GPU *g, const uint32_t x,
+      const uint32_t y, uint16_t *pix, const uint32_t n)
+{
+   const unsigned scale = g->upscale_factor;
+   const uint16_t *row  = g->vram + y * g->native_row_stride + x * scale;
+   uint32_t i;
+
+   if (MDFN_UNLIKELY(g->ov_view))
+      for (i = 0; i < n; i++)
+         pix[i] = texel_fetch(g, x + i, y);
+   else if (scale == 1)
+      memcpy(pix, row, n * sizeof(*pix));
+   else
+      for (i = 0; i < n; i++)
+         pix[i] = row[i * scale];
 }
 
 #ifndef GPU_DRAW_PART
@@ -560,32 +629,30 @@ static void Command_FBCopy(PS_GPU* g, const uint32_t *cb)
       unsigned y;
       for(y = 0; y < (unsigned)height; y++)
       {
+         const uint32_t s_y = (y + sourceY) & 511;
+         const uint32_t d_y = (y + destY) & 511;
          unsigned x;
 
-         for(x = 0; x < (unsigned)width; x += 128)
+         /* Each so many are read before they are written, which counts where
+          * the one rectangle is over the other.
+          * TODO: Check and see if the GPU is actually (ab)using the CLUT or
+          * texture cache. */
+         for (x = 0; x < (unsigned)width; x += GPU_MOVE_PIXELS)
          {
-            int32_t chunk_x;
-            int32_t chunk_x_max = (int32_t)(width - x);
-            uint16_t tmpbuf[128]; /* TODO: Check and see if the GPU is actually (ab)using the CLUT or texture cache. */
-            if (chunk_x_max > 128) chunk_x_max = 128;
+            const uint32_t n   = MIN((unsigned)width - x, GPU_MOVE_PIXELS);
+            const uint32_t s_x = (x + sourceX) & 1023;
+            const uint32_t d_x = (x + destX) & 1023;
+            const uint32_t s_n = MIN(n, 1024 - s_x); /* to the row's end */
+            const uint32_t d_n = MIN(n, 1024 - d_x);
+            uint16_t pix[GPU_MOVE_PIXELS];
 
-            for(chunk_x = 0; chunk_x < chunk_x_max; chunk_x++)
-            {
-               int32_t s_y = (y + sourceY) & 511;
-               int32_t s_x = (x + chunk_x + sourceX) & 1023;
-
-               /* XXX make upscaling-friendly, as it is we copy at 1x */
-               tmpbuf[chunk_x] = texel_fetch(g, s_x, s_y);
-            }
-
-            for(chunk_x = 0; chunk_x < chunk_x_max; chunk_x++)
-            {
-               int32_t d_y = (y + destY) & 511;
-               int32_t d_x = (x + chunk_x + destX) & 1023;
-
-               if(!(texel_fetch(g, d_x, d_y) & g->MaskEvalAND))
-                  texel_put(g, d_x, d_y, tmpbuf[chunk_x] | g->MaskSetOR);
-            }
+            /* XXX make upscaling-friendly, as it is we copy at 1x */
+            gpu_move_pixels_from(g, s_x, s_y, pix, s_n);
+            if (s_n < n)
+               gpu_move_pixels_from(g, 0, s_y, pix + s_n, n - s_n);
+            gpu_move_pixels_to(g, d_x, d_y, pix, d_n, g->MaskEvalAND);
+            if (d_n < n)
+               gpu_move_pixels_to(g, 0, d_y, pix + d_n, n - d_n, g->MaskEvalAND);
          }
       }
    }
@@ -1075,10 +1142,10 @@ static INLINE bool gpu_fbwrite_word(PS_GPU *g, uint32_t InData)
 /* n words of one, as many as there are left: true when it is complete */
 static INLINE bool gpu_fbwrite_words(PS_GPU *g, const uint32_t *src, uint32_t n)
 {
+   const bool     store = GPU_TOUCHES_VRAM(g);
+   const uint16_t eval  = GPU_HAS_SW(g) ? g->MaskEvalAND : 0;
    /* Native pixels in a row, with no test of the ones there: copied */
-   const bool store = GPU_TOUCHES_VRAM(g);
-   const bool plain = !store || (g->upscale_factor == 1
-      && !g->ov_view && !(g->MaskEvalAND && GPU_HAS_SW(g)));
+   const bool     plain = g->upscale_factor == 1 && !g->ov_view && !eval;
 
    while (n)
    {
@@ -1088,7 +1155,7 @@ static INLINE bool gpu_fbwrite_words(PS_GPU *g, const uint32_t *src, uint32_t n)
 
       if (run > n)
          run = n;
-      if (!plain || !run)
+      if (!run)
       {
          if (gpu_fbwrite_word(g, *src++))
             return true;
@@ -1096,7 +1163,22 @@ static INLINE bool gpu_fbwrite_words(PS_GPU *g, const uint32_t *src, uint32_t n)
          continue;
       }
 
-      if (store && GPU_ROW_MINE(g, g->FBRW_CurY))
+      if (store && !plain && GPU_ROW_MINE(g, g->FBRW_CurY))
+      {
+         uint32_t at, i;
+         for (at = 0; at < run; at += GPU_MOVE_PIXELS / 2)
+         {
+            const uint32_t k = MIN(run - at, GPU_MOVE_PIXELS / 2);
+            uint16_t pix[GPU_MOVE_PIXELS];
+            for (i = 0; i < k; i++)
+            {
+               pix[i * 2 + 0] = (uint16_t)src[at + i];
+               pix[i * 2 + 1] = (uint16_t)(src[at + i] >> 16);
+            }
+            gpu_move_pixels_to(g, x + at * 2, g->FBRW_CurY & 511, pix, k * 2, eval);
+         }
+      }
+      else if (store && GPU_ROW_MINE(g, g->FBRW_CurY))
       {
          uint16_t *dst       = &g->vram[(g->FBRW_CurY & 511) * 1024 + x];
          const uint32_t mask = (uint32_t)g->MaskSetOR * 0x10001u;
