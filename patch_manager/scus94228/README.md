@@ -140,28 +140,52 @@ Spyro packs screen coordinates with clipping flags, copies them through
 CPU registers, and projects some corners more than once. The patch uses
 PGXP memory and CPU tracking so vertices on the same pixel can keep
 different depths. It requests fractional projection of all three axes.
-It uses both the rotation matrix and stored depth scale. A marked RTPS
-supplies a new screen position at 16 times the original scale. Its
-depth is converted back to the first projection's units.
 
-On a hardware renderer the perspective flag lets the game keep projected
-face centers and skip splits that hide affine texture distortion. Close
-to a wall, even a partly visible triangle can exceed the GPU's size
-limits. Keep the game's split if any triangle edge spans at least 1024
-pixels horizontally or 512 vertically. The test uses the native screen
-coordinates and the same diagonal the GPU uses for quads. Also keep
-the split if a corner reaches the GTE's screen limits (-1024 or 1023).
-Clamping a corner can fold an otherwise valid face back onto the screen.
+The game drops two bits of camera position for the detailed mesh
+and four for the distant mesh. Packing a negative horizontal component
+can also borrow one unit from the vertical component. At the marked
+terrain projections, rotate the lost translation back into the PGXP
+coordinates. The integer screen positions and clipping tests stay intact.
+The close terrain loops mark scaled inputs and convert their depth
+back to the original units. PGXP only divides depth by 16 when the
+main pass projects the same corner again at the larger scale.
 
-Keep the game's subdivisions for the first draw priority above zero.
-The pieces then sort at their own depths. One depth for the whole
-face can put a lower tile over a raised platform as the camera rises.
-Higher priorities retain the usual size checks to avoid drawing
-objects through ledges. The game's no-split flag still wins.
+On hardware renderers, keep the projected face centers and the game's
+nearby terrain subdivisions. Each piece can have its own 32 × 32 texture.
+Drawing one larger polygon instead reduces detail on floors and walls.
+The game's distance, clipping and no-split tests still apply.
 
-During the in-engine movie draw, the game also uses those splits to
-sort the floor around the actors. Keep the splits there so a whole
-floor tile cannot cover a dragon's ankle.
+For splits needed only for texture detail, reserve the original face's
+place in the ordering table with an empty DMA tag. Link the pieces and
+their edge triangles just before that tag. Using only the same depth
+bucket can reverse the order of a wall and a stair that share it.
+The temporary links occupy the gap between the two drawing buffers.
+They are indexed by the game's face status byte and used only during
+the current terrain pass.
+
+Keep local depths for the first draw priority above zero so a lower
+tile cannot cover a raised platform. Also keep them when a corner
+reaches the GTE screen limits (-1024 or 1023) or a triangle edge spans
+at least 1024 pixels horizontally or 512 vertically. These faces already
+needed subdivision to prevent folding or GPU rejection.
+
+On a split quad at the first priority, an open step edge can sort
+behind the next riser or the adjoining wall. Use the pieces' own
+depths there, without the whole face's four-bucket offset. Check the
+first open edge. A vertical edge identifies a riser. For a level edge,
+require a lower vertex at one end and a higher one at the other in
+the same sector. Keep the offset on treads at or below Spyro's ground
+height so the floor cannot cover his shadow when he jumps.
+
+Rescue platforms are separate models. A large ground face can sort
+in front of part of a platform as the camera turns. In both model
+lists, give the platform the crystal dragon's usual ordering offset
+of four. Sort the crystal one step ahead so its feet stay visible.
+A larger platform offset can hide Spyro's feet. Only the unblended
+draw records change. The objects themselves stay untouched.
+
+During in-engine movies, sort the floor pieces individually around
+the actors so a whole tile cannot cover a dragon's ankle.
 
 The solid sky behind a portal fills a convex opening. Clipping two
 screen triangles against each rounded edge moves the silhouette as
@@ -195,7 +219,7 @@ the same way at the boundary between the close and main passes.
 ## Recovering thin faces
 
 NCLIP tests which way a face points. The game also uses it for clipping
-and logic. Only the 31 drawing sites in scus94228_geometry_writes carry
+and logic. Only the 31 drawing sites in each region's geometry table carry
 the marker for corrected winding. They use the wrapped screen positions
 the GPU sees and require three distinct projections. A correction keeps
 the native magnitude, using one for a triangle that rounded to zero.

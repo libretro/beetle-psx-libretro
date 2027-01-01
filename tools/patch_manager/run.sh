@@ -43,6 +43,13 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/wo_xram_test tools/patch_manager/wo_xram_test.c
 ${RUN:-} tools/patch_manager/wo_xram_test
 
+# The order split terrain and its objects are drawn in, the patch's own
+# R3000 code for every version, run on the host
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -Ilibretro-common/include \
+   -o tools/patch_manager/terrain_order_test \
+   tools/patch_manager/terrain_order_test.c
+${RUN:-} tools/patch_manager/terrain_order_test
+
 # The packed formats PATCH_MANAGER_UNPACK_PORT unpacks, on the host; the
 # inflater is libretro-common's, its files built as the core builds them
 # (POSIX, not C89)

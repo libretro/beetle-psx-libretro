@@ -1316,9 +1316,8 @@ int32_t GTE_ScreenAspect(void)
    return gte_screen_aspect();
 }
 
-static INLINE void TransformXY(int64_t h_div_sz, const int64_t acc[3], uint32_t instr)
+static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
 {
-   int64_t  z_acc      = acc[2];
    int32_t  aspect_q16 = gte_screen_aspect();
    bool     widescreen = aspect_q16 != 0;
    int16_t  tmp;
@@ -1360,7 +1359,6 @@ static INLINE void TransformXY(int64_t h_div_sz, const int64_t acc[3], uint32_t 
     * but relying on that is relying on a coincidence not happening. */
    if (PGXP_GetModes())
    {
-      float precise_z  = pgxp_precise_z(z_acc);
       /* Normally screen placement uses the quantized IR and SZ values.
        * A renderer tracking fractional positions can project all three
        * accumulators together. Keep the original result on any axis
@@ -1368,26 +1366,29 @@ static INLINE void TransformXY(int64_t h_div_sz, const int64_t acc[3], uint32_t 
       bool precise = (instr & (1u << 19)) && (PGXP_GetModes() & PGXP_PRECISE_PROJECTION);
       bool use_x = precise && (acc[0] >> 12) == IR1;
       bool use_y = precise && (acc[1] >> 12) == IR2;
-      float ratio = precise ? pgxp_precise_h_div_sz(precise_z) : 0.f;
-      float screen = use_x && use_y ? ratio : pgxp_screen_h_div_sz(z_acc, precise_z);
+      float precise_z, ratio, screen, x, y, precise_x, precise_y;
       float fofx       = ((float)OFX / (float)(1 << 16));
       float fofy       = ((float)OFY / (float)(1 << 16));
-      /* Same ratio as the integer path above, recovered from the Q16
-       * constant (exact: aspect_q16 * 2^-16).  The PGXP shadow stays
-       * float because the divisor is float; only the ratio source
-       * is shared so the two paths cannot drift apart. */
+      /* Use the same Q16 aspect as the native projection. */
       float aspect     = widescreen ? (float)aspect_q16 / 65536.0f : 1.0f;
+      uint32_t value;
 
-      float x = use_x ? (float)acc[0] * (1.f / 4096.f) * ratio : (float)IR1 * screen;
-      float y = use_y ? (float)acc[1] * (1.f / 4096.f) * ratio : (float)IR2 * screen;
-      float precise_x = fofx + x * aspect;
-      float precise_y = fofy + y;
+      if (use_x && use_y && (instr & 0x1c0u) &&
+            (instr & ~0x1c0u) == 0x4a180001u && MainRAM)
+         patch_manager_project_terrain(MainRAM->data8, instr, Vectors(0, 0), CR, acc);
+
+      precise_z = pgxp_precise_z(acc[2]);
+      ratio = precise ? pgxp_precise_h_div_sz(precise_z) : 0.f;
+      screen = use_x && use_y ? ratio : pgxp_screen_h_div_sz(acc[2], precise_z);
+      x = use_x ? (float)acc[0] * (1.f / 4096.f) * ratio : (float)IR1 * screen;
+      y = use_y ? (float)acc[1] * (1.f / 4096.f) * ratio : (float)IR2 * screen;
+      precise_x = fofx + x * aspect;
+      precise_y = fofy + y;
 
       /* Pack the freshly-written XY_FIFO[3] into a u32 for PGXP. The
        * previous code did `*((uint32*)&XY_FIFO[3])` which is a strict
        * aliasing violation; memcpy is well-defined and modern compilers
        * fold it into a single mov. */
-      uint32_t value;
       memcpy(&value, &XY_FIFO(3), sizeof(value));
 
       /* A marked repeat supplies a new screen position in sixteenth
@@ -1408,7 +1409,7 @@ static INLINE void TransformXY(int64_t h_div_sz, const int64_t acc[3], uint32_t 
           * 0xffff, up to many pixels from there, and a game can rely on
           * that (a sky's corners). The vertex the picture gets is the
           * console's, with that depth for its perspective as well */
-         if (z_acc >= (INT64_C(65536) << 12))
+         if (acc[2] >= (INT64_C(65536) << 12))
          {
             float clamp_h_div_sz = pgxp_precise_h_div_sz(65535.0f);
             precise_z = 65535.0f;
