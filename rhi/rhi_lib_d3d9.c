@@ -173,6 +173,7 @@ struct rhi_d3d9_reuse { struct rhi_d3d9_area reuse_of, reuse_made; };
 #define RHI_D3D9_MAX_STRIPS   16         /* of a copy down over itself */
 #define RHI_D3D9_MOVIE_W      (MEDNAFEN_CORE_GEOMETRY_MAX_W + 2)   /* what the filter reads past the last */
 #define RHI_D3D9_MOVIE_H      (MEDNAFEN_CORE_GEOMETRY_MAX_H + 2)
+#define RHI_D3D9_MAX_INTACT   128
 #define RHI_D3D9_MARGIN       8          /* around what has samples */
 #define RHI_D3D9_HALVES       4          /* Adaptive Smoothing at 16x */
 #define RHI_D3D9_MAX_REUSES   64
@@ -367,6 +368,14 @@ static struct
    /* The last upload: whether all its words are kept from the first, and
     * whether they may still be coming */
    struct rhi_d3d9_area d3d9_upload_area;
+   /* Uploads nothing has been written on since, so that the words kept of
+    * them are what VRAM has: games send the same again, and that is no
+    * write. Their blocks; and of the last upload whether it is to be one of
+    * them, and whether it is on one and is to be compared with it. */
+   struct rhi_d3d9_area d3d9_intact[RHI_D3D9_MAX_INTACT];
+   unsigned d3d9_intact_count, d3d9_intact_next;
+   uint32_t d3d9_intact_blocks[RHI_D3D9_BLOCK_ROWS];
+   bool     d3d9_upload_remembered, d3d9_upload_compared;
    bool     d3d9_upload_tested, d3d9_upload_mask_bit, d3d9_upload_known, d3d9_upload_open;
    /* The device blends the mask bit apart from the colour */
    bool     d3d9_blends;
@@ -837,6 +846,62 @@ static void rhi_d3d9_palette_loaded(const PS_GPU *g)
    }
 }
 
+static void rhi_d3d9_intact_add(const struct rhi_d3d9_area *a)
+{
+   const uint32_t columns = rhi_d3d9_block_columns(a->area_x0, a->area_x1);
+   int row;
+   for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
+      rhi_d3d9.d3d9_intact_blocks[row] |= columns;
+}
+
+/* The whole of the last upload's words are in VRAM. */
+static void rhi_d3d9_remember_upload(void)
+{
+   unsigned at = rhi_d3d9.d3d9_intact_count;
+   if (at < RHI_D3D9_MAX_INTACT)
+      rhi_d3d9.d3d9_intact_count++;
+   else
+   {
+      at = rhi_d3d9.d3d9_intact_next;
+      rhi_d3d9.d3d9_intact_next = (at + 1) % RHI_D3D9_MAX_INTACT;
+   }
+   rhi_d3d9.d3d9_intact[at] = rhi_d3d9.d3d9_upload_area;
+   /* (the blocks of the one it replaces stay: they are only looked at first) */
+   rhi_d3d9_intact_add(&rhi_d3d9.d3d9_upload_area);
+}
+
+/* Whether the last upload goes where all is another's */
+static bool rhi_d3d9_upload_on_intact(void)
+{
+   const struct rhi_d3d9_area *a = &rhi_d3d9.d3d9_upload_area;
+   unsigned i;
+   for (i = 0; i < rhi_d3d9.d3d9_intact_count; i++)
+      if (     a->area_x0 >= rhi_d3d9.d3d9_intact[i].area_x0 && a->area_x1 <= rhi_d3d9.d3d9_intact[i].area_x1
+            && a->area_y0 >= rhi_d3d9.d3d9_intact[i].area_y0 && a->area_y1 <= rhi_d3d9.d3d9_intact[i].area_y1)
+         return true;
+   return false;
+}
+
+static void rhi_d3d9_intact_written(const struct rhi_d3d9_area *a)
+{
+   const uint32_t columns = rhi_d3d9_block_columns(a->area_x0, a->area_x1);
+   uint32_t any = 0;
+   unsigned i;
+   int row;
+   if (!rhi_d3d9.d3d9_intact_count)
+      return;
+   for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
+      any |= rhi_d3d9.d3d9_intact_blocks[row];
+   if (!(any & columns))
+      return;
+   for (i = 0; i < rhi_d3d9.d3d9_intact_count; i++)
+      if (rhi_d3d9_overlap(&rhi_d3d9.d3d9_intact[i], a))
+         rhi_d3d9.d3d9_intact[i--] = rhi_d3d9.d3d9_intact[--rhi_d3d9.d3d9_intact_count];
+   memset(rhi_d3d9.d3d9_intact_blocks, 0, sizeof(rhi_d3d9.d3d9_intact_blocks));
+   for (i = 0; i < rhi_d3d9.d3d9_intact_count; i++)
+      rhi_d3d9_intact_add(&rhi_d3d9.d3d9_intact[i]);
+}
+
 /* A command is to write in the area, inside VRAM. The device samples a
  * texture as it is at the frame's end; if one drawn from already is about
  * to be written, what was drawn with it is brought over instead, and what
@@ -847,6 +912,7 @@ static void rhi_d3d9_before_write(const struct rhi_d3d9_area *a)
    int            row;
    rhi_d3d9_snapshot_written(a);
    rhi_d3d9_palette_written(a);
+   rhi_d3d9_intact_written(a);
    if (rhi_d3d9.d3d9_any_uploaded && !rhi_d3d9.d3d9_upload_overdrawn)
       for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
          if (rhi_d3d9.d3d9_uploaded[row] & columns)
@@ -2197,9 +2263,28 @@ static void rhi_d3d9_list_upload(void)
 }
 
 /* The next command, or the end of the list, has come: an upload that
- * does not have all its words is what it has written so far. */
+ * does not have all its words is what it has written so far, and one that
+ * is what was there has written nothing. */
 static void rhi_d3d9_end_upload(void)
 {
+   if (rhi_d3d9.d3d9_upload_compared)
+   {
+      rhi_d3d9.d3d9_upload_compared = false;
+      if (!GPU_UploadMissing() && !GPU_UploadChanged())
+      {
+         int row;
+         for (row = rhi_d3d9.d3d9_upload_area.area_y0; row < rhi_d3d9.d3d9_upload_area.area_y1; row++)
+            rhi_d3d9.d3d9_rows_listed[row] = 1;
+         rhi_d3d9.d3d9_upload_remembered = false;
+         return;
+      }
+      rhi_d3d9_list_upload();
+   }
+   if (rhi_d3d9.d3d9_upload_remembered && !GPU_UploadMissing())
+   {
+      rhi_d3d9.d3d9_upload_remembered = false;
+      rhi_d3d9_remember_upload();
+   }
    if (!rhi_d3d9.d3d9_upload_open)
       return;
    rhi_d3d9.d3d9_upload_open = false;
@@ -2245,7 +2330,15 @@ static void rhi_d3d9_upload(const PS_GPU *g, const uint32_t *cb)
    rhi_d3d9.d3d9_upload_known    = rhi_d3d9_transfer_area(cb[1], cb[2], &rhi_d3d9.d3d9_upload_area);
    rhi_d3d9.d3d9_upload_tested   = g->MaskEvalAND != 0;
    rhi_d3d9.d3d9_upload_mask_bit = g->MaskSetOR != 0;
-   if (rhi_d3d9.d3d9_upload_known)
+   /* (the words kept are what is written without a mask alone) */
+   rhi_d3d9.d3d9_upload_remembered = rhi_d3d9.d3d9_upload_known && !g->MaskEvalAND && !g->MaskSetOR;
+   if (rhi_d3d9.d3d9_upload_remembered && rhi_d3d9_upload_on_intact())
+   {
+      /* (listed once its words are there, if they are not the same) */
+      rhi_d3d9_end_depth_group();
+      rhi_d3d9.d3d9_upload_compared = true;
+   }
+   else if (rhi_d3d9.d3d9_upload_known)
       rhi_d3d9_list_upload();
    else
       rhi_d3d9_left_transfer(cb[1], cb[2]);
@@ -2329,6 +2422,7 @@ static void rhi_d3d9_rows_changed(int y0, int y1, int first, int last)
    for (row = y0 >> 4; row <= (y1 - 1) >> 4; row++)
       rhi_d3d9.d3d9_marked[row] |= rhi_d3d9_block_columns(a.area_x0, a.area_x1);
    rhi_d3d9.d3d9_any_marked = true;
+   rhi_d3d9_intact_written(&a);
    rhi_d3d9_list_area(&a);
 }
 
@@ -2346,11 +2440,14 @@ static void rhi_d3d9_loaded(const PS_GPU *g)
    rhi_d3d9.d3d9_track_uploading = false;
 #endif
    /* (of an upload it is half way through the first words are not kept) */
-   rhi_d3d9.d3d9_upload_known = false;
-   rhi_d3d9.d3d9_upload_open  = false;
+   rhi_d3d9.d3d9_upload_known      = false;
+   rhi_d3d9.d3d9_upload_open       = false;
+   rhi_d3d9.d3d9_upload_remembered = false;
+   rhi_d3d9.d3d9_upload_compared   = false;
    if (!changed || rhi_d3d9.d3d9_picture_whole || !rhi_d3d9.d3d9_scale)
    {
       rhi_d3d9_mark_all();
+      rhi_d3d9.d3d9_intact_count = 0;
 #if defined(TEXTURE_DUMPING_ENABLED)
       rhi_d3d9.d3d9_track_row0 = 0;
       rhi_d3d9.d3d9_track_row1 = RHI_D3D9_VRAM_H;

@@ -1134,6 +1134,11 @@ two lane9gl d3d9-replaced "$R9" pack9/hd 4
 two lane9gl d3d9-replaced-4x "$R9;${P}_internal_resolution=4x" pack9/hd 8
 two lane9gl d3d9-replaced-page-4x "$R9;${P}_internal_resolution=4x" page9/hd 8
 two lane9gl d3d9-replaced-reset "$R9;${P}_internal_resolution=4x" page9/hd 8 D3D9HOST_RESET_AT=17
+# Textures and a CLUT sent again as they are, after sprites were drawn from
+# them: those stay as they were drawn. (Right of what the content clears
+# it blends over the same pixels each time, and roundings add up.)
+mix9 mix9again tex+rects+semi+again 5
+two lane9gl d3d9-sent-again-4x "$Q;${P}_internal_resolution=4x;${P}_depth=32bpp;${P}_filter=bilinear" mix9again 8
 # A copy down over itself has the rows it has just made copied again, at the
 # internal resolution.
 mix9 mix9copies gouraud+copy 5

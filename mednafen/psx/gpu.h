@@ -474,9 +474,11 @@ extern gpu_polygon_watch_t gpu_polygon_watch;
  * into @words, 1024 by 512 of them, where they go in VRAM: neither the
  * mask test nor the mask bit set changes them, and drawing does not touch
  * them. NULL ends it. GPU_UploadMissing: how many of the last transfer's
- * have not come. */
+ * have not come. GPU_UploadChanged: whether one that has is not the one
+ * kept there before. */
 void GPU_KeepUploads(uint16_t *words);
 unsigned GPU_UploadMissing(void);
+bool GPU_UploadChanged(void);
 bool GPU_vram_upload_pending(void);
 void     GPU_RestoreStateP1(bool load, bool sizing);
 /* An upload to VRAM has begun and not had all its words. */

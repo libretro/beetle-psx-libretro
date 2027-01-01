@@ -693,6 +693,8 @@ static gpu_command_watch_t gpu_command_watch;
 gpu_polygon_watch_t gpu_polygon_watch;
 static uint16_t *gpu_uploads_kept;
 static unsigned  gpu_uploads_missing;
+/* Bits that were not in the last transfer's words where they went */
+static uint16_t  gpu_uploads_changed;
 static uint8_t gpu_rows_written[512];
 static bool    gpu_rows_any;
 /* A CPU to VRAM transfer whose words are still coming in, or came in
@@ -760,6 +762,7 @@ static void sw_vram_note(const PS_GPU *g, uint32_t cc, bool cont,
       sw_vram_mark((cb[1] >> 16) & 511, h ? h : 512);
       gpu_uploads_missing = h ? h : 512;
       gpu_uploads_missing *= (cb[2] & 0x3FF) ? (cb[2] & 0x3FF) : 1024;
+      gpu_uploads_changed = 0;
       gpu_rows_transfer   = gpu_rows_watched;
       gpu_rows_transfer_y = (cb[1] >> 16) & 511;
       gpu_rows_transfer_h = h ? h : 512;
@@ -1801,8 +1804,10 @@ void GPU_ResetTS(void)
 /* A word of a CPU to VRAM transfer, before it is written (GPU_KeepUploads) */
 static void gpu_keep_upload_word(uint32_t word)
 {
-   uint32_t x = GPU.FBRW_CurX, y = GPU.FBRW_CurY;
-   gpu_uploads_kept[(y & 511) * 1024 + (x & 1023)] = (uint16_t)word;
+   uint32_t  x    = GPU.FBRW_CurX, y = GPU.FBRW_CurY;
+   uint16_t *kept = &gpu_uploads_kept[(y & 511) * 1024 + (x & 1023)];
+   gpu_uploads_changed |= *kept ^ (uint16_t)word;
+   *kept = (uint16_t)word;
    if (gpu_uploads_missing <= 1)
    {
       gpu_uploads_missing = 0;
@@ -1814,7 +1819,9 @@ static void gpu_keep_upload_word(uint32_t word)
       x = GPU.FBRW_X;
       y++;
    }
-   gpu_uploads_kept[(y & 511) * 1024 + (x & 1023)] = (uint16_t)(word >> 16);
+   kept  = &gpu_uploads_kept[(y & 511) * 1024 + (x & 1023)];
+   gpu_uploads_changed |= *kept ^ (uint16_t)(word >> 16);
+   *kept = (uint16_t)(word >> 16);
 }
 
 /* Run one GP0 command on instance g: a textured polygon's in-band texture
@@ -5832,6 +5839,11 @@ void GPU_KeepUploads(uint16_t *words)
 const uint16_t *GPU_LoadedVRAM(void)
 {
    return state_vram_diffed ? state_vram_rows : NULL;
+}
+
+bool GPU_UploadChanged(void)
+{
+   return gpu_uploads_changed != 0;
 }
 
 unsigned GPU_UploadMissing(void)
