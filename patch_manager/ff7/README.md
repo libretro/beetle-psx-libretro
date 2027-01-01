@@ -236,6 +236,10 @@ patch_scus94163_gfx is in 7.3. The FPS values:
   leftovers (verified: with the patch's stack the second and third
   in-between drew the player's model as one huge polygon, the window without
   its background, and wrote VRAM in the other draw area).
+- While the battle's pictures are built (bt_face_on) the hooks of the draws
+  keep no registers: those with nothing to do return at once, with `$gp`
+  alone, and the one before a bone's RotMatrix keeps `$a0`, `$a1`, `$sp` and
+  `$ra`. Its callers are C and the section's close puts back the rest.
 - Registers the game keeps in `$k0/$k1`: the kernel's exception handler
   leaves them changed after a syscall the section's game routines make. The
   hook must not return to the game with them: the next interrupt saves

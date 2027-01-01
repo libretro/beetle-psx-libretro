@@ -153,6 +153,16 @@ bt_entry_emit:
 	lui	$gp, GP_HI; \
 	ori	$gp, $gp, GP_LO
 
+/* In a build the draws are the pictures': the hooks that have nothing to
+ * keep of them, or only a bone's turn to put, leave by l at once. With $gp
+ * alone, whose upper half is set again on the way */
+#define IN_BUILD(l) \
+	lui	$gp, %hi(bt_face_on); \
+	lw	$gp, %lo(bt_face_on)($gp); \
+	nop; \
+	bnez	$gp, l; \
+	lui	$gp, GP_HI
+
 /* Before a draw: bt_pre(n), then the game's routine with every register
  * as the site's jal left it ($ra the site's return address): it returns
  * to the game */
@@ -170,14 +180,15 @@ bt_pre##n: \
 /* After it, at its return: bt_post(kind), then the return */
 #define POST(k) \
 bt_post##k: \
+	IN_BUILD(9f); \
 	KEEP_GP; \
 	lui	$sp, %hi(bt_stack); \
 	addiu	$sp, $sp, %lo(bt_stack); \
 	jal	bt_post; \
 	ori	$a0, $zero, k; \
 	PUT_GP; \
-	jr	$ra; \
-	nop
+9:	jr	$ra; \
+	ori	$gp, $gp, GP_LO
 
 PRE(0, FA_B_FN_STAGE)
 PRE(1, FA_B_FN_ACTOR)
@@ -232,8 +243,35 @@ bt_emit0:
 	j	FA_B_EMIT_RET
 	ori	$at, $at, (FA_B_EMIT_SKIP & 0xffff)
 
-PRE(5, FA_ROTMATRIX)
-PRE(6, FA_ROTMATRIX)
+/* Before a RotMatrix: in a build, bt_rot_put($a0, $a1) and no more. Its
+ * callers are C, which keeps nothing over the call but $s0..$fp and $sp */
+bt_pre5:
+bt_pre6:
+	IN_BUILD(1f)
+	KEEP_GP
+	lui	$sp, %hi(bt_stack)
+	addiu	$sp, $sp, %lo(bt_stack)
+	jal	bt_rot_keep
+	nop
+	PUT_GP
+	j	FA_ROTMATRIX
+	nop
+1:	ori	$gp, $gp, GP_LO
+	lui	$t0, %hi(bt_stack)
+	addiu	$t0, $t0, %lo(bt_stack)
+	sw	$sp, -4($t0)
+	sw	$ra, -8($t0)
+	sw	$a0, -12($t0)
+	sw	$a1, -16($t0)
+	jal	bt_rot_put
+	addiu	$sp, $t0, -32
+	lw	$a1, 16($sp)
+	lw	$a0, 20($sp)
+	lw	$ra, 24($sp)
+	lw	$sp, 28($sp)
+	j	FA_ROTMATRIX
+	nop
+
 POST(0)
 POST(1)
 POST(2)

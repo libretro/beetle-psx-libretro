@@ -240,13 +240,25 @@ RETRO_BEGIN_DECLS
  *   CLEAR: a table's words each linked to the one after, or before it for
  *   one that goes backwards, but for the one the chain leaves it by (the
  *   last, or the first), which stays. Their top bytes stay.
- *     1 the table's first word  2 its words  3 nonzero: backwards */
+ *     1 the table's first word  2 its words  3 nonzero: backwards
+ *
+ *   SPLICE: a MOVE for each word of n tables that a list (HEADS') names:
+ *   of the nodes from its link on, into the list from the word as far from
+ *   it as asked. The first node's bound and place are kept for the word, in
+ *   three arrays by its index over the tables, and are there for it while
+ *   the first of them has the key.
+ *     1 list  2 its words  3 tables  4 n  5 how far (a table's word to the
+ *     other list's)  6 lo  7 hi  8 stop start  9 stop bytes  10 ordered lo
+ *     11 ordered hi  12 starts  13 bounds  14 their n  15 keys  16 bounds
+ *     kept  17 places kept  18 the key
+ *     -> 19 nodes moved */
 #define PATCH_MANAGER_CHAIN_PORT  0x1F802084u
 #define PATCH_MANAGER_CHAIN_MOVE  2u
 #define PATCH_MANAGER_CHAIN_DROP  3u
 #define PATCH_MANAGER_CHAIN_MARK  4u
 #define PATCH_MANAGER_CHAIN_HEADS 5u
 #define PATCH_MANAGER_CHAIN_CLEAR 6u
+#define PATCH_MANAGER_CHAIN_SPLICE 7u
 
 /* The land of Final Fantasy VII's world map drawn far out, from its file
  * on the disc, by the host (patch_manager_terrain.c), for a patch in the

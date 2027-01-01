@@ -425,45 +425,45 @@ static u32 bt_ways(const struct bt_rec *rpp, const struct bt_rec *rp,
 }
 
 /* An actor's RotMatrix (bt_fps.S hooks 5 and 6: the root's and each
- * bone's, inside the actor's draw, after its animation has set them): the
- * bone's angles and place (+0x20 .. +0x2f of its struct, $a1) kept in the
- * frame's record as the build draws, or put between frame k-1's and frame
- * k's while a picture is drawn */
-static void bt_rot(void)
+ * bone's, inside the actor's draw, after its animation has set them). While
+ * a picture is drawn: the bone's angles and place (+0x20 .. +0x2f of its
+ * struct, at) put between frame k-1's and frame k's */
+void bt_rot_put(u32 angles, u32 at)
 {
-   volatile u32 *o = (volatile u32 *)(bt_regs2[5] + 0x20u);
-   if (bt.in_build)
-   {
-      const struct bt_rec *rp = (const struct bt_rec *)bt.rot_rp;
-      const struct bt_rec *rk = (const struct bt_rec *)bt.rot_rk;
-      const struct bt_draw *p = (const struct bt_draw *)bt.rot_p;
-      const struct bt_draw *d = (const struct bt_draw *)bt.rot_d;
-      u32 i = bt.rot_i++;
-      const u32 *a, *b;
-      const struct bt_way *w;
-      struct bt_way one;
-      if (!d || i >= d->nrot)
-      {
-         return;
-      }
-      b = &rk->snap[d->snap + 5 * i];
-      if (b[0] != bt_regs2[5])
-         return;
-      w = &bt.work.way[bt.rot_way + i];
-      if (bt.rot_way == BT_NONE)
-      {
-         const struct bt_rec  *rz = (const struct bt_rec *)bt.rot_rpp;
-         const struct bt_draw *q  = (const struct bt_draw *)bt.rot_pp;
-         w = &one;
-         a = p ? bt_rot_of(rp, p, i, b[0]) : 0;
-         one.move = 0;
-         if (a)
-            bt_way_make(&one, rz && q ? bt_rot_of(rz, q, i, b[0]) : 0, a, b);
-      }
-      bt_way_put(o, w, b, bt.rot_f,
-            bt.rot_cut ? w->move & ~BT_WAY_TURNS : w->move);
+   const struct bt_rec *rp = (const struct bt_rec *)bt.rot_rp;
+   const struct bt_rec *rk = (const struct bt_rec *)bt.rot_rk;
+   const struct bt_draw *p = (const struct bt_draw *)bt.rot_p;
+   const struct bt_draw *d = (const struct bt_draw *)bt.rot_d;
+   u32 i = bt.rot_i++;
+   const u32 *a, *b;
+   const struct bt_way *w;
+   struct bt_way one;
+   (void)angles;
+   if (!d || i >= d->nrot)
       return;
+   b = &rk->snap[d->snap + 5 * i];
+   if (b[0] != at)
+      return;
+   w = &bt.work.way[bt.rot_way + i];
+   if (bt.rot_way == BT_NONE)
+   {
+      const struct bt_rec  *rz = (const struct bt_rec *)bt.rot_rpp;
+      const struct bt_draw *q  = (const struct bt_draw *)bt.rot_pp;
+      w = &one;
+      a = p ? bt_rot_of(rp, p, i, b[0]) : 0;
+      one.move = 0;
+      if (a)
+         bt_way_make(&one, rz && q ? bt_rot_of(rz, q, i, b[0]) : 0, a, b);
    }
+   bt_way_put((volatile u32 *)(at + 0x20u), w, b, bt.rot_f,
+         bt.rot_cut ? w->move & ~BT_WAY_TURNS : w->move);
+}
+
+/* And as the build draws, kept in the frame's record */
+void bt_rot_keep(void)
+{
+   const volatile u32 *o = (const volatile u32 *)(bt_regs2[5] + 0x20u);
+   bt_init();
    if (bt.pending && (bt.pending_kind == 1 || bt.pending_kind == 2))
    {
       struct bt_rec *r = &bt.rec[bt.cur];
@@ -636,11 +636,6 @@ void bt_pre(u32 n)
    u32 c = B_COUNTER, kind, a0 = bt_regs2[4];
 
    bt_init();
-   if (n == 5 || n == 6)
-   {
-      bt_rot();
-      return;
-   }
    if (bt.in_build)
       return;
    kind = bt_kinds[n];
@@ -996,11 +991,11 @@ static void bt_dma(u32 head)
 /* PATCH_MANAGER_CHAIN_PORT (patch_manager.h): the core walks and links
  * the lists on the host. Its request is bt.creq; what it writes there and
  * into the arrays named is read after the port's write */
-#define BT_CHAIN_MOVE  2u
 #define BT_CHAIN_DROP  3u
 #define BT_CHAIN_MARK  4u
 #define BT_CHAIN_HEADS 5u
 #define BT_CHAIN_CLEAR 6u
+#define BT_CHAIN_SPLICE 7u
 #define CREQ ((volatile u32 *)bt.creq)
 static void bt_chain(void)
 {
@@ -1164,58 +1159,19 @@ static void bt_clear(u32 s)
    }
 }
 
-/* The scratch struct's table word of entry g (the seven tables in turn) */
-static u32 bt_entry_word(u32 s, u32 g, u32 *off)
-{
-   u32 t;
-   for (t = 0; t < 6 && g >= bt_tables[t][1]; t++)
-      g -= bt_tables[t][1];
-   *off = bt_tables[t][0] + 4 * g;
-   return s + *off;
-}
-
-/* The new packets of an entry of the scratch struct s put into the frame's
- * struct b at the place of the draw that made them: past the packets
- * made later than the draw (the pool's beyond its own, and those outside
- * the pool: effects' own buffers), up to the entry's end (a table of the
- * struct). Frame k's chain is the same for every picture (put back
- * between them): the first place in an entry is found once */
-static void bt_splice_entry(const struct bt_rec *rk, u32 g, u32 h, u32 cur,
-      u32 tlo, u32 nlo, u32 nhi, u32 klo, u32 khi)
-{
-   CREQ[0] = BT_CHAIN_MOVE;
-   CREQ[1] = h;
-   CREQ[2] = nlo;
-   CREQ[3] = nhi;
-   CREQ[4] = cur;
-   CREQ[5] = tlo;
-   CREQ[6] = B_SSIZE;
-   CREQ[7] = klo;
-   CREQ[8] = khi;
-   CREQ[9] = (u32)bt.nl;
-   CREQ[10] = (u32)bt.kb;
-   CREQ[11] = rk->ndraws;
-   CREQ[12] = bt.sc_key[g];
-   CREQ[13] = bt.sc_cur[g];
-   CREQ[14] = bt.sc_build[g] == bt.builds;
-   bt_chain();
-   if (CREQ[18])
-   {
-      bt.sc_build[g] = bt.builds;
-      bt.sc_key[g] = CREQ[15];
-      bt.sc_cur[g] = CREQ[16];
-   }
-}
-
 /* The pictures' new packets, nlo..nhi: the entries of the scratch
  * struct s they went into are those whose head is one of them (its
- * tables were cleared for the draws), and each of those is spliced. 0 if
- * there are more such entries than the list holds (then nothing is
- * spliced) */
+ * tables were cleared for the draws), and each of those is put into the
+ * frame's struct b at the place of the draw that made them: past the
+ * packets made later than the draw (the pool's beyond its own, and those
+ * outside the pool: effects' own buffers), up to the entry's end (a table
+ * of the struct). Frame k's chain is the same for every picture (put back
+ * between them): the first place in an entry is found once. 0 if there are
+ * more such entries than the list holds (then nothing is spliced) */
 static u32 bt_splice(const struct bt_rec *rk, u32 s, u32 b, u32 nlo, u32 nhi,
       u32 klo, u32 khi)
 {
-   u32 n, i, tlo = b & 0xffffffu;
+   u32 i;
    for (i = 0; i < 7; i++)
    {
       bt.tabs[2 * i]     = (s + bt_tables[i][0]) & 0xffffffu;
@@ -1229,7 +1185,6 @@ static u32 bt_splice(const struct bt_rec *rk, u32 s, u32 b, u32 nlo, u32 nhi,
    CREQ[5] = (u32)bt.touch;
    CREQ[6] = BT_TOUCH;
    bt_chain();
-   n = CREQ[7];
    if (!CREQ[8])
    {
       bt.walk_fail++;
@@ -1237,13 +1192,26 @@ static u32 bt_splice(const struct bt_rec *rk, u32 s, u32 b, u32 nlo, u32 nhi,
    }
    for (i = 0; i < rk->ndraws; i++)
       bt.kb[i] = rk->d[i].hi & 0xffffffu;
-   for (i = 0; i < n; i++)
-   {
-      u32 g = bt.touch[i], off,
-          h = LINK(bt_entry_word(s, g, &off) & 0xffffffu) & 0xffffffu;
-      bt_splice_entry(rk, g, h, (b + off) & 0xffffffu, tlo, nlo, nhi, klo,
-            khi);
-   }
+   CREQ[0] = BT_CHAIN_SPLICE;
+   CREQ[1] = (u32)bt.touch;
+   CREQ[2] = CREQ[7];
+   CREQ[3] = (u32)bt.tabs;
+   CREQ[4] = 7;
+   CREQ[5] = b - s;
+   CREQ[6] = nlo;
+   CREQ[7] = nhi;
+   CREQ[8] = b;
+   CREQ[9] = B_SSIZE;
+   CREQ[10] = klo;
+   CREQ[11] = khi;
+   CREQ[12] = (u32)bt.nl;
+   CREQ[13] = (u32)bt.kb;
+   CREQ[14] = rk->ndraws;
+   CREQ[15] = (u32)bt.sc_build;
+   CREQ[16] = (u32)bt.sc_key;
+   CREQ[17] = (u32)bt.sc_cur;
+   CREQ[18] = bt.builds;
+   bt_chain();
    return 1;
 }
 

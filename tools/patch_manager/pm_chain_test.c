@@ -14,6 +14,8 @@
  *    words that are no node's); a list with no room is not whole;
  *  - CLEAR: a table linked either way, its last word and the words about it
  *    as they were;
+ *  - SPLICE: on tables and lists made at random, twice over with what it
+ *    kept the first time, all of memory as a MOVE for each word leaves it;
  *  - an op there is not does nothing;
  *  - all of it the same with part of the memory lent, which is then read
  *    where it lies and not asked for, and with the rest lent as patch
@@ -195,6 +197,132 @@ static void test_move(void)
    check(R(15) == 0x2200 && (W(0x2000) & END) == 0x1000
          && (W(0x1000) & END) == 0x1030 && (W(0x1030) & END) == 0x2140,
          "move: the second node's bound looked for from the first's");
+   node(0x2000, 0, 0x2140);
+   node(0x2110, 0, END);
+   node(0x2140, 0, 0x2110);
+   node(0x1030, 0, 0x7000);
+   w[1] = 0x1030;
+   req(w, 15);
+   pm_chain_run(&m, REQ);
+   check(R(15) == 0x2120 && (W(0x2140) & END) == 0x1030
+         && (W(0x1030) & END) == 0x2110, "move: the last start's bound");
+}
+
+static uint32_t seed = 1;
+static uint32_t rnd(uint32_t n)
+{
+   seed ^= seed << 13;
+   seed ^= seed >> 17;
+   seed ^= seed << 5;
+   return (seed >> 8) % n;
+}
+
+/* Two structs of two tables each, 0x2000 and 0x4000 (the same way apart as
+ * their tables), the frame's packets at 0x6000 .. 0x7000 hung in the one and
+ * the new ones, 0x7000 .. 0x7800, in the other */
+#define SP_ENTRIES 24u
+#define SP_ENTRY(s, g) ((s) + ((g) < 16 ? 4 * (g) : 0x100 + 4 * ((g) - 16)))
+static void splice_lists(uint32_t at, uint32_t from, uint32_t n)
+{
+   uint32_t i, g;
+   for (g = 0; g < SP_ENTRIES; g++)
+      W(SP_ENTRY(at, g)) = g + 1 < SP_ENTRIES ? SP_ENTRY(at, g + 1) : END;
+   for (i = 0; i < n; i++)
+   {
+      const uint32_t e = SP_ENTRY(at, rnd(SP_ENTRIES)), a = from + 16 * i;
+      node(a, 3, W(e) & END);
+      W(e) = (W(e) & 0xFF000000u) | a;
+   }
+}
+
+static void test_splice(void)
+{
+   static uint32_t was[MEM_WORDS], want[MEM_WORDS];
+   uint32_t w[19], round, pass, i, n, moved, all = 0, kept = 0;
+   for (round = 0; round < 200; round++)
+   {
+      memset(mem, 0, sizeof(mem));
+      W(0x8800) = 0x2000; W(0x8804) = 16;
+      W(0x8808) = 0x2100; W(0x880C) = 8;
+      /* the draws' new packets, and how far the frame's own had come */
+      n = 1 + rnd(4);
+      for (i = 0; i < n; i++)
+      {
+         W(0x8900 + 4 * i) = 0x7000 + 0x800 / n * i;
+         W(0x8940 + 4 * i) = 0x6000 + 16 * rnd(0x100);
+      }
+      for (pass = 0; pass < 2; pass++)
+      {
+         splice_lists(0x4000, 0x6000, 1 + rnd(0x100));
+         splice_lists(0x2000, 0x7000, 1 + rnd(0x80));
+         /* (the first places stand for the same lists only) */
+         if (pass)
+         {
+            memcpy(mem + 0x4000 / 4, was + 0x4000 / 4, 0x3000);
+            /* some of them another place, which is then the one taken */
+            for (i = 0; i < SP_ENTRIES; i++)
+               if (W(0x8A00 + 4 * i) == round + 7 && rnd(2))
+               {
+                  W(0x8C00 + 4 * i) = SP_ENTRY(0x4000, i);
+                  kept = 1;
+               }
+         }
+         else
+            memcpy(was, mem, sizeof(mem));
+         w[0] = PATCH_MANAGER_CHAIN_HEADS; w[1] = 0x7000; w[2] = 0x7800;
+         w[3] = 0x8800; w[4] = 2; w[5] = 0x8980; w[6] = SP_ENTRIES;
+         req(w, 7);
+         pm_chain_run(&m, REQ);
+         n = R(7);
+         {
+            uint32_t k[19];
+            k[0] = PATCH_MANAGER_CHAIN_SPLICE; k[1] = 0x8980; k[2] = n;
+            k[3] = 0x8800; k[4] = 2; k[5] = 0x2000;
+            k[6] = 0x7000; k[7] = 0x7800; k[8] = 0x4000; k[9] = 0x200;
+            k[10] = 0x6000; k[11] = 0x7000; k[12] = 0x8900; k[13] = 0x8940;
+            k[14] = 4; k[15] = 0x8A00; k[16] = 0x8B00; k[17] = 0x8C00;
+            k[18] = round + 7;
+            while (k[14] > 1 && !W(0x8900 + 4 * (k[14] - 1)))
+               k[14]--;
+            /* a MOVE each */
+            memcpy(want, mem, sizeof(mem));
+            moved = 0;
+            for (i = 0; i < n; i++)
+            {
+               const uint32_t g = W(0x8980 + 4 * i);
+               w[0] = PATCH_MANAGER_CHAIN_MOVE;
+               w[1] = W(SP_ENTRY(0x2000, g)) & END;
+               w[2] = k[6]; w[3] = k[7]; w[4] = SP_ENTRY(0x4000, g);
+               w[5] = k[8]; w[6] = k[9]; w[7] = k[10]; w[8] = k[11];
+               w[9] = k[12]; w[10] = k[13]; w[11] = k[14];
+               w[12] = W(0x8B00 + 4 * g); w[13] = W(0x8C00 + 4 * g);
+               w[14] = W(0x8A00 + 4 * g) == k[18];
+               req(w, 15);
+               pm_chain_run(&m, REQ);
+               moved += R(17);
+               if (R(18))
+               {
+                  W(0x8A00 + 4 * g) = k[18];
+                  W(0x8B00 + 4 * g) = R(15);
+                  W(0x8C00 + 4 * g) = R(16);
+               }
+            }
+            {
+               static uint32_t t[MEM_WORDS];
+               memcpy(t, mem, sizeof(mem));
+               memcpy(mem, want, sizeof(mem));
+               memcpy(want, t, sizeof(mem));
+            }
+            req(k, 19);
+            check(pm_chain_run(&m, REQ) == PATCH_MANAGER_CHAIN_SPLICE,
+                  "splice: run");
+         }
+         check(R(19) == moved, "splice: as many moved as by a MOVE each");
+         all += moved;
+         check(!memcmp(mem, want, REQ), "splice: the lists as by a MOVE each");
+      }
+   }
+   check(all > 10000 && kept, "splice: lists were spliced");
 }
 
 static void test_drop(void)
@@ -289,6 +417,7 @@ static void test_all(void)
    memset(mem, 0, sizeof(mem));
    test_heads();
    test_move();
+   test_splice();
    test_drop();
    test_mark();
    test_clear();
@@ -297,7 +426,7 @@ static void test_all(void)
    req(w, 1);
    check(pm_chain_run(&m, REQ) == 0 && R(5) == 0 && R(8) == 0,
          "an op there is not does nothing");
-   check(pm_chain_ops() == 0x7Cu, "the ops there are");
+   check(pm_chain_ops() == 0xFCu, "the ops there are");
 }
 
 int main(void)

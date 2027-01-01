@@ -49,7 +49,7 @@ uint32_t pm_chain_ops(void)
 {
    return (1u << PATCH_MANAGER_CHAIN_MOVE) | (1u << PATCH_MANAGER_CHAIN_DROP)
       | (1u << PATCH_MANAGER_CHAIN_MARK) | (1u << PATCH_MANAGER_CHAIN_HEADS)
-      | (1u << PATCH_MANAGER_CHAIN_CLEAR);
+      | (1u << PATCH_MANAGER_CHAIN_CLEAR) | (1u << PATCH_MANAGER_CHAIN_SPLICE);
 }
 
 /* a lies in one of the n ranges lo[i] .. hi[i], in address order and
@@ -98,28 +98,36 @@ static void ch_heads(const pm_chain_mem_t *m, uint32_t req)
    OUT(8, whole);
 }
 
+/* Where a list's nodes go (MOVE's words 2, 3 and 5 to 11) */
+typedef struct ch_into
+{
+   uint32_t lo, hi, slo, ssz, olo, ohi, starts, bounds, n;
+} ch_into_t;
+
+/* The first node's bound and its place in the other list */
+typedef struct ch_first
+{
+   uint32_t bound, cur;
+   uint32_t kept;    /* they are there */
+   uint32_t walked;  /* they were walked to */
+} ch_first_t;
+
 /* The nodes from h that lie in lo .. hi, in the list's order, each put
  * into another list after cur, past that list's nodes that come before
- * it (see patch_manager.h) */
-static void ch_move(const pm_chain_mem_t *m, uint32_t req)
+ * it (see patch_manager.h). Returns how many */
+static uint32_t ch_put(const pm_chain_mem_t *m, const ch_into_t *in,
+      uint32_t h, uint32_t cur, ch_first_t *f)
 {
-   uint32_t h = ARG(1) & CH_ADDR, lo = ARG(2) & CH_ADDR, hi = ARG(3) & CH_ADDR,
-            cur = ARG(4) & CH_ADDR, slo = ARG(5) & CH_ADDR, ssz = ARG(6),
-            olo = ARG(7) & CH_ADDR, ohi = ARG(8) & CH_ADDR, starts = ARG(9),
-            bounds = ARG(10), d = ARG(11), kbound = ARG(12),
-            kcur = ARG(13) & CH_ADDR, kept = ARG(14);
-   uint32_t moved = 0, walked = 0, steps = 0, first = 1;
-   OUT(15, 0);
-   OUT(16, 0);
-   while (h - lo < hi - lo)
+   uint32_t moved = 0, steps = 0, first = 1, d = in->n;
+   while (h - in->lo < in->hi - in->lo)
    {
-      uint32_t nxt = NEXT(h), bound, c;
-      while (d && RD(starts + 4u * (d - 1u)) > h)
+      uint32_t w = RD(h), bound, c;
+      while (d && RD(in->starts + 4u * (d - 1u)) > h)
          d--;
-      bound = d ? RD(bounds + 4u * (d - 1u)) & CH_ADDR : 0;
-      if (first && kept && kbound == bound)
+      bound = d ? RD(in->bounds + 4u * (d - 1u)) & CH_ADDR : 0;
+      if (first && f->kept && f->bound == bound)
       {
-         cur = kcur;
+         cur = f->cur;
          c   = NEXT(cur);
       }
       else
@@ -127,30 +135,104 @@ static void ch_move(const pm_chain_mem_t *m, uint32_t req)
          for (;;)
          {
             c = NEXT(cur);
-            if (c == CH_END || c - slo < ssz
-                  || (c - olo < ohi - olo && c < bound))
+            if (c == CH_END || c - in->slo < in->ssz
+                  || (c - in->olo < in->ohi - in->olo && c < bound))
                break;
             if (++steps > CH_STEPS)
-               goto done;
+               return moved;
             cur = c;
          }
          if (first)
          {
-            OUT(15, bound);
-            OUT(16, cur);
-            walked = 1;
+            f->bound  = bound;
+            f->cur    = cur;
+            f->walked = 1;
          }
       }
       first = 0;
-      WR(h, (RD(h) & 0xFF000000u) | c);
+      WR(h, (w & 0xFF000000u) | c);
       WR(cur, (RD(cur) & 0xFF000000u) | h);
       cur = h;
-      h   = nxt;
+      h   = w & CH_ADDR;
       moved++;
    }
-done:
+   return moved;
+}
+
+static void ch_move(const pm_chain_mem_t *m, uint32_t req)
+{
+   ch_into_t in;
+   ch_first_t f;
+   uint32_t moved;
+   in.lo     = ARG(2) & CH_ADDR;
+   in.hi     = ARG(3) & CH_ADDR;
+   in.slo    = ARG(5) & CH_ADDR;
+   in.ssz    = ARG(6);
+   in.olo    = ARG(7) & CH_ADDR;
+   in.ohi    = ARG(8) & CH_ADDR;
+   in.starts = ARG(9);
+   in.bounds = ARG(10);
+   in.n      = ARG(11);
+   f.bound   = ARG(12);
+   f.cur     = ARG(13) & CH_ADDR;
+   f.kept    = ARG(14);
+   f.walked  = 0;
+   OUT(15, 0);
+   OUT(16, 0);
+   moved = ch_put(m, &in, ARG(1) & CH_ADDR, ARG(4) & CH_ADDR, &f);
+   if (f.walked)
+   {
+      OUT(15, f.bound);
+      OUT(16, f.cur);
+   }
    OUT(17, moved);
-   OUT(18, walked);
+   OUT(18, f.walked);
+}
+
+/* The lists of the tables' words that are named, each as ch_move() does
+ * one */
+static void ch_splice(const pm_chain_mem_t *m, uint32_t req)
+{
+   const uint32_t list = ARG(1), n = ARG(2), tabs = ARG(3), nt = ARG(4),
+         far = ARG(5), keys = ARG(15), kbounds = ARG(16), kcurs = ARG(17),
+         key = ARG(18);
+   uint32_t moved = 0, i;
+   ch_into_t in;
+   in.lo     = ARG(6) & CH_ADDR;
+   in.hi     = ARG(7) & CH_ADDR;
+   in.slo    = ARG(8) & CH_ADDR;
+   in.ssz    = ARG(9);
+   in.olo    = ARG(10) & CH_ADDR;
+   in.ohi    = ARG(11) & CH_ADDR;
+   in.starts = ARG(12);
+   in.bounds = ARG(13);
+   in.n      = ARG(14);
+   for (i = 0; i < n && i < CH_STEPS; i++)
+   {
+      const uint32_t g = RD(list + 4u * i);
+      uint32_t w = g, t = 0, a;
+      ch_first_t f;
+      while (t < nt && w >= RD(tabs + 8u * t + 4u))
+      {
+         w -= RD(tabs + 8u * t + 4u);
+         t++;
+      }
+      if (t == nt)
+         continue;
+      a        = RD(tabs + 8u * t) + 4u * w;
+      f.bound  = RD(kbounds + 4u * g);
+      f.cur    = RD(kcurs + 4u * g) & CH_ADDR;
+      f.kept   = RD(keys + 4u * g) == key;
+      f.walked = 0;
+      moved   += ch_put(m, &in, NEXT(a), (a + far) & CH_ADDR, &f);
+      if (f.walked)
+      {
+         WR(keys + 4u * g, key);
+         WR(kbounds + 4u * g, f.bound);
+         WR(kcurs + 4u * g, f.cur);
+      }
+   }
+   OUT(19, moved);
 }
 
 /* The list from head with every node that lies in one of the ranges
@@ -252,6 +334,7 @@ uint32_t pm_chain_run(const pm_chain_mem_t *m, uint32_t req)
       case PATCH_MANAGER_CHAIN_MARK:  ch_mark(m, req);  break;
       case PATCH_MANAGER_CHAIN_HEADS: ch_heads(m, req); break;
       case PATCH_MANAGER_CHAIN_CLEAR: ch_clear(m, req); break;
+      case PATCH_MANAGER_CHAIN_SPLICE: ch_splice(m, req); break;
       default: return 0;
    }
    return op;
