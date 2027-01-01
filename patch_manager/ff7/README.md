@@ -273,7 +273,7 @@ holds a patch in patch memory to that. The core's side is in 9.1.
 | 0x80860000..0x8086BDFF | minigames | mg_code (limit 0x8086BE00) |
 | 0x8086BE00..0x8086BEFF | minigames | mg_regs; mg_game_sp 0x8086BF00, mg_call_fn/sp/ra 0x8086BF04/08/0C |
 | 0x8086C000.. | minigames | the running module's state: mg_gb, mg_ch, mg_sb, mg_cd all at 0x8086C000 (a module at a time; each has its own magic word); limit 0x8087E000 for the G-bike's |
-| 0x80880000.. | battle | code (limit 0x8088AE00); bt_regs 0x8088AE00, bt_regs2 0x8088AF00 (34 words each); state bt at 0x8088B000; stack top 0x808FF000 |
+| 0x80880000.. | battle | code (limit 0x8088B000); bt_regs 0x8088B000, bt_regs2 0x8088B100 (34 words each); state bt at 0x8088B200; stack top 0x808FF000 |
 | 0x80810100..0x8081FFFF, 0x8086C040..0x8087BF3F, 0x80850040..0x8085803F | battle, while it runs | two frames' model faces (`bt_face_at`, 16 bytes each, 5104 a frame): the work areas of the field, the minigames and the world map, whose magic words (0x80810024, 0x8086C000, 0x80850000) are put to 0 every frame, so that each begins anew |
 | 0x80858040..0x8085C133 | battle, while it runs | frame k-1's struct where its list is still to be drawn (`BT_BEFORE`) |
 | 0x8085C140..0x8085FFFF | battle, while it runs | faces only frame k-1 shows (`BT_GONE`) |
@@ -319,6 +319,7 @@ the final ones; the notes' earlier trees used others (see 15).
 | 0x1F802080 | PATCH_MANAGER_UNPACK_PORT | Fast I/O's unpacking on the host: the modules' gzip, the streamed files' LZSS (4.12) |
 | 0x1F802088 | PATCH_MANAGER_TERRAIN_PORT | the world map's land drawn far out on the host (7.3) |
 | 0x1F802084 | PATCH_MANAGER_CHAIN_PORT | the battle's walks of its ordering tables on the host: frame k's draws taken out, the other packets found, the pictures' packets spliced into frame k's entries, the tables they are drawn into cleared (6.3) |
+| 0x1F802090 | PATCH_MANAGER_LATER_PORT | the battle's pictures between left for the presents to come: the routine the core runs at each one's start (6.1) |
 | 0x1F80208C | PATCH_MANAGER_FACES_PORT | in the battle's pictures, the faces of a model turned and put into the table on the host, in the place of the parts draw's loops (0x800D2AB4 to 0x800D3274): patch_manager/patch_manager_faces.c. Not done with PGXP's "memory + CPU": the game's loops run then (6.3) |
 
 Idle loops of the game's own are not part of this tree's FF7 patch (11).
@@ -497,7 +498,7 @@ Hz). The game sees 59.826 vertical blanks a second whatever the setting.
 | ff_build.c | the field builder (in-betweens), C89 |
 | ff_fps.ld | field link script: state 0x80800000, code 0x80800040 (assert < 0x80808000), fb_regs 0x8080F000, fb 0x80810000, stacks 0x80830000 and 0x80838000 (tops) |
 | ff_fps_code.h | generated: FF_FPS_STATE, FF_FPS_STATE_WORDS (16), FF_FPS_CODE, the word array |
-| bt_fps.S, bt_build.c, bt_fps.ld, bt_fps_code.h | the battle's stubs, builder, link script (code 0x80880000, limit 0x80889E00; state 0x8088A000; stack top 0x808FF000) and generated block (BT_FPS_CODE, BT_FPS_STATE) |
+| bt_fps.S, bt_build.c, bt_fps.ld, bt_fps_code.h | the battle's stubs, builder, link script (code 0x80880000, limit 0x8088B000; state 0x8088B200; stack top 0x808FF000) and generated block (BT_FPS_CODE, BT_FPS_STATE) |
 | mg_fps.S, mg_gbike.c, mg_choco.c, mg_snow.c, mg_condor.c, mg_jet.c, mg_sub.c, mg.ld, mg_code.h | the six minigames' stubs and builders, one shared link script (code 0x80860000, limit 0x80868000, state 0x8086C000 for each module) and generated block (MG_CODE, MG_GB_STATE, MG_CH_STATE, MG_SB_STATE, MG_CD_STATE, MG_JT_STATE, MG_SM_STATE) |
 | wm_fps.S, wm_build.c, wm.ld, wm_code.h | the world map's (code 0x80840000, limit 0x8084C000; state 0x80850000) |
 | wm_gfx.S, wm_gfx.c, wm_gfx.ld, wm_gfx_code.h | the world map's Graphics Enhancements (code 0x80900000, 7.3); the drawing is the core's, patch_manager/patch_manager_terrain.c |
@@ -1611,6 +1612,17 @@ Commit d90298e4. 18 site words in `scus94163_battle_writes`:
 
 The build runs at the wait AFTER the game's DrawSync(0) and before the game's
 VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
+- The pictures between are not all made there. What is found once for all of
+  them is, with the frame's own picture; then each picture is a piece of work
+  of its own (`bt_pictures`): RAM as the wait found it, the tables linked and
+  the record's edits put in again. Those the wait has presents for are left
+  to them (`bt_later`, PATCH_MANAGER_LATER_PORT): the core runs them at each
+  present's start, the game's registers, RAM and time as they were. A picture
+  is made by the present before its own at the latest, and all by the present
+  before the field the wait ends at (`lt_end`), so the game's memory is the
+  wait's for each. The pictures are the same, bit for bit, as made at once
+  (checked at 59.83 to 120 on both CPU cores). A frame that draws off the
+  screen (`bt_off_screen`), or the one after it, has them all made at once.
 - The hooks record each draw: the pool range it wrote, `sp`, the camera, the
   bone and RotMatrix words.
 - In one free section: unlink frame k's packets of the recorded draws; per

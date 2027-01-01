@@ -282,17 +282,29 @@ struct bt_state
    /* bt_ways: each draw's first way, or BT_NONE: no room, found again for
     * every picture; whether its pose is cut; rot_d's */
    u32 nways, way_of[BT_DRAWS], way_cut[BT_DRAWS], rot_way;
+   /* The pictures between left for the presents of the wait (bt_later):
+    * the next one and where they end, what bt_build_frame had for them,
+    * the present the wait is over by, the library's word of its last wait
+    * as this one began, and the frame's counter */
+   u32 lt_j, lt_ni, lt_at, lt_klo, lt_khi, lt_prev, lt_end, lt_last, lt_count;
+   u32 lt_lost;        /* pictures the wait was over before */
 };
 
 extern struct bt_state bt;
 /* the state and the stack below 0x808ff000 (bt_fps.ld) keep to the
- * battle's patch memory: 0x8088b000 .. 0x80900000 */
-typedef char bt_state_fits[sizeof(struct bt_state) <= 0x808f9000u - 0x8088b000u
+ * battle's patch memory: 0x8088b200 .. 0x80900000 */
+typedef char bt_state_fits[sizeof(struct bt_state) <= 0x808f9000u - 0x8088b200u
    ? 1 : -1];
 
 u32 bt_game_call(u32 a0, u32 a1, u32 a2, u32 a3);
 #define GAME(f_, a0, a1, a2, a3) \
    (bt.fn = (f_), bt_game_call((u32)(a0), (u32)(a1), (u32)(a2), (u32)(a3)))
+
+/* (the code has its memory's end to keep to: bt_fps.ld) */
+#define BT_ONCE __attribute__((noinline))
+/* and what runs once a frame, with no loop to speak of */
+#define BT_SMALL __attribute__((noinline, \
+      optimize("Os", "no-tree-loop-distribute-patterns")))
 
 static void bt_zero(u32 *p, u32 words)
 {
@@ -910,7 +922,7 @@ static s32 bt_slot(u32 now)
 
 /* ---- the GPU's drawing settings, put back as they were -------------- */
 
-static void bt_estate_keep(void)
+static BT_ONCE void bt_estate_keep(void)
 {
    u32 s = GPUSTAT, i;
    bt.estate[0] = 0xe1000000u | (s & 0x7ffu) | ((s >> 4) & 0x800u);
@@ -923,7 +935,7 @@ static void bt_estate_keep(void)
    bt.estate[5] = 0xe6000000u | ((s >> 11) & 3u);
 }
 
-static void bt_estate_put(void)
+static BT_ONCE void bt_estate_put(void)
 {
    u32 i;
    for (i = 0; i < 6; i++)
@@ -1081,7 +1093,7 @@ static void bt_ranges_add(const struct bt_rec *r, u32 *n, u32 *rl, u32 *rh)
 }
 
 /* The tables linked as the callback links them after the flip */
-static void bt_link(void)
+static BT_ONCE void bt_link(void)
 {
    B_IDX ^= 1;
    GAME(FN_LINKOT, 0, 0, 0, 0);
@@ -1105,7 +1117,7 @@ static void bt_unlink(u32 head)
    bt.edits_full += CREQ[10];
 }
 
-static void bt_relink(void)
+static BT_ONCE void bt_relink(void)
 {
    u32 i;
    for (i = 0; i < bt.nedits; i++)
@@ -1137,7 +1149,7 @@ static u32 bt_table_word(u32 s, u32 a)
  * entry finds only the pictures' own there, never the frame before's,
  * and the entries the pictures' packets went into are those whose head is
  * one of them */
-static void bt_clear(u32 s)
+static BT_ONCE void bt_clear(u32 s)
 {
    u32 t;
    for (t = 0; t < 7; t++)
@@ -1319,7 +1331,7 @@ static u32 bt_turned(const u32 *z, const u32 *a, const u32 *b)
 
 /* Whether frame k's view (b) is another than frame k-1's (a): a fast turn
  * that goes on from frame k-2's (z, or 0) is the same */
-static u32 bt_cut(const u32 *z, const u32 *a, const u32 *b)
+static BT_SMALL u32 bt_cut(const u32 *z, const u32 *a, const u32 *b)
 {
    bt.turned = bt.fast = 0;
    if (!bt_cut_from(a, b, BT_CUT_ROT))
@@ -2507,7 +2519,7 @@ static u32 bt_between(const struct bt_rec *rpp, const struct bt_rec *rp,
  * place is read from the callback's code, where it clears the table:
  * li a1, 2 / lui a0 / lw a0 (the index) / lui s1 / addiu s1 (the tables)
  * / sll a0, a0, 4. Not found: no early pictures (bt_build_frame). */
-static void bt_hand_find(void)
+static BT_SMALL void bt_hand_find(void)
 {
    const volatile u32 *c = (const volatile u32 *)FA_B_WAIT_RET;
    u32 i;
@@ -2603,7 +2615,7 @@ static u32 bt_own(const struct bt_rec *rk, u32 slot, u32 present, u32 hold)
  * corner past them), as Odin's cut keeps what it then slides apart, or
  * copies what it drew to there, as the heat after Ifrit's fire does for the
  * next frame to draw over itself */
-static u32 bt_off_screen(const struct bt_rec *r)
+static BT_SMALL u32 bt_off_screen(const struct bt_rec *r)
 {
    u32 i, k;
    for (i = 0; i < r->nol + r->noo; i++)
@@ -2631,7 +2643,7 @@ static u32 bt_off_screen(const struct bt_rec *r)
  * screen, for frame k to use, is not there then: each picture draws it
  * first, as the callback will. Its struct is linked and kept here, before
  * the pictures take its tables */
-static void bt_before_keep(const struct bt_rec *rp, u32 s)
+static BT_SMALL void bt_before_keep(const struct bt_rec *rp, u32 s)
 {
    volatile u32 *to = (volatile u32 *)BT_BEFORE;
    const volatile u32 *from = (const volatile u32 *)s;
@@ -2665,12 +2677,103 @@ static void bt_before(u32 s, u32 b)
    bt_dma(s + B_HEAD);
 }
 
+/* The pictures between from bt.lt_j on, in a section whose RAM is the
+ * game's: those due by the next present, and of the rest so many that the
+ * presents of the wait still to come have the same. drawn: the section has
+ * had a picture drawn in it. Leaves bt.lt_j at the first not made, or at
+ * the end */
+static void bt_pictures(u32 p, u32 drawn)
+{
+   const struct bt_rec *rk = &bt.rec[bt.cur];
+   const struct bt_rec *rp = &bt.rec[bt.cur == 0 ? 2 : bt.cur - 1];
+   const struct bt_rec *rpp = bt.lt_prev
+      ? &bt.rec[bt.cur == 2 ? 0 : bt.cur + 1] : 0;
+   const u32 b = rk->ptr, s = b == B_S0 ? B_S0 + B_SSIZE : B_S0;
+   /* the presents whose start is in the wait yet, this one with them */
+   const u32 left = (bt.lt_end - p) & 0xffffffu;
+   u32 j = bt.lt_j, most = bt.lt_ni - j;
+   if (left > 1 && left < 0x800000u)
+   {
+      /* (the build's own present has the frame's picture too, and what is
+       * found once for all: two pictures' worth) */
+      const u32 own = drawn ? 0 : 2;
+      most = (most + own + left - 1) / left;
+      most = most > own ? most - own : 0;
+   }
+   for (; j < bt.lt_ni; j++)
+   {
+      const u32 at = (bt.lt_at + j) & 0xffffffu, far = (at - p) & 0xffffffu;
+      s32 slot;
+      if (far >= 0x800000u)
+      {
+         bt.late++;
+         continue;
+      }
+      if (!most && far > 1)
+         break;
+      if (most)
+         most--;
+      slot = bt_slot(p);
+      if (slot < 0)
+      {
+         bt.no_slot++;
+         j = bt.lt_ni;
+         break;
+      }
+      if (drawn)
+      {
+         BT_RESTORE();
+         GPU_QUEUE_OUT = GPU_QUEUE_IN;
+         bt.gsp = bt.wsp;
+         bt_link();
+         bt_relink();
+         bt_clear(s);
+      }
+      drawn = 1;
+      if (!bt_between(rpp, rp, rk, bt.test_frac ? bt.test_frac
+               : (j << 12) / bt.lt_ni, (u32)slot, at, bt.lt_klo, bt.lt_khi))
+      {
+         j = bt.lt_ni;
+         break;
+      }
+   }
+   bt.lt_j = j;
+}
+
+/* ---- from bt_fps.S at the start of a present after that of the build, in
+ * a section opened with 2: the next of the pictures left. Whether there are
+ * more to make */
+u32 bt_later(void)
+{
+   u32 more = 0;
+   if (bt.magic != BT_MAGIC || bt.lt_j >= bt.lt_ni)
+      return 0;
+   if (*(volatile u32 *)FA_VSYNC_LAST != bt.lt_last
+         || B_COUNTER != bt.lt_count || B_PTR != bt.rec[bt.cur].ptr)
+   {
+      bt.lt_lost += bt.lt_ni - bt.lt_j;
+      bt.lt_j     = bt.lt_ni;
+      return 0;
+   }
+   bt.in_build = 1;
+   bt_face_on  = 1;
+   bt_estate_keep();
+   GPU_QUEUE_OUT = GPU_QUEUE_IN;
+   bt.gsp = bt.wsp;
+   bt_pictures(PICTURE_PORT & 0xffffffu, 1);
+   more = bt.lt_j < bt.lt_ni;
+   bt_estate_put();
+   bt_face_on  = 0;
+   bt.in_build = 0;
+   return more;
+}
+
 /* ---- from bt_fps.S at the start of the frame's wait, in a section opened
  * with 2, on patch memory's stack */
-static void bt_build_frame(void)
+static BT_SMALL void bt_build_frame(void)
 {
    const struct bt_rec *rk, *rp, *rpp;
-   u32 r, p, np, nf, n, flip, base, j, len, klo, khi, b, ni, shift, drawn = 0;
+   u32 r, p, np, nf, n, flip, base, j, len, klo, khi, b, ni, shift;
    u32 first = 1, cut;
    s32 v = VCOUNT;
 
@@ -2716,6 +2819,10 @@ static void bt_build_frame(void)
       if (until - v < 1)
          until = v + 1;
       flip = (bt.present_base + FF_PRESENT_AT(until + 1, np, nf)) & 0xffffffu;
+      /* (one sooner than that field's: the vertical blank at a present's
+       * start may have the wait over before the core finds its place) */
+      bt.lt_end = (bt.present_base + FF_PRESENT_AT(until, np, nf) - 1)
+         & 0xffffffu;
    }
    ni = (flip - bt.last_flip) & 0xffffffu;
    bt.last_flip = flip;
@@ -2916,45 +3023,32 @@ static void bt_build_frame(void)
             && (rk->d[j].kind == 1 || rk->d[j].kind == 2)
          ? bt_ways(rpp, rp, rk, j) : 0;
    bt_clear(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
-   for (j = first; j < ni; j++)
-   {
-      s32 slot;
-      u32 f, at = (flip + j - shift) & 0xffffffu;
-      if (((at - p) & 0xffffffu) >= 0x800000u)
-      {
-         bt.late++;
-         continue;
-      }
-      slot = bt_slot(p);
-      if (slot < 0)
-      {
-         bt.no_slot++;
-         break;
-      }
-      if (drawn)
-      {
-         BT_RESTORE();
-         GPU_QUEUE_OUT = GPU_QUEUE_IN;
-         bt.gsp = bt.wsp;
-         bt_link();
-         bt_relink();
-         bt_clear(b == B_S0 ? B_S0 + B_SSIZE : B_S0);
-      }
-      drawn = 1;
-      f = bt.test_frac ? bt.test_frac : (j << 12) / ni;
-      if (!bt_between(rpp, rp, rk, f, (u32)slot, at, klo, khi))
-         break;
-   }
+   bt.lt_j    = first;
+   bt.lt_ni   = ni;
+   bt.lt_at   = (flip - shift) & 0xffffffu;
+   bt.lt_klo  = klo;
+   bt.lt_khi  = khi;
+   bt.lt_prev = rpp != 0;
+   /* (what a frame draws off the screen is there for the next, and is the
+    * callback's by then) */
+   if (bt.before || bt_off_screen(rk) || bt_off_screen(rp))
+      bt.lt_end = p;
+   bt_pictures(p, 0);
 out:
    bt_estate_put();
 }
 
-void bt_build(void)
+/* whether pictures are left for bt_later */
+u32 bt_build(void)
 {
    bt_init();
    bt.in_build = 1;
    bt_face_on = 1;
+   bt.lt_j     = bt.lt_ni = 0;
+   bt.lt_last  = *(volatile u32 *)FA_VSYNC_LAST;
+   bt.lt_count = B_COUNTER;
    bt_build_frame();
    bt_face_on = 0;
    bt.in_build = 0;
+   return bt.lt_j < bt.lt_ni;
 }

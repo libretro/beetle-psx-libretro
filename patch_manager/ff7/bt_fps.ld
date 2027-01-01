@@ -8,12 +8,12 @@ SECTIONS
     * patch's (ff_xram.ld) */
    . = 0x80880000;
    .text : { *(.text.entry) *(.text) *(.text.*) *(.rodata) *(.rodata.*) }
-   ASSERT(. <= 0x8088ae00, "the code is past its memory")
-   bt_regs = 0x8088ae00;   /* 34 words each */
-   bt_face_req = 0x8088ae90;   /* PATCH_MANAGER_FACES_PORT's */
-   bt_regs2 = 0x8088af00;
-   bt_face_on = 0x8088af90;    /* nonzero while a build runs */
-   bt = 0x8088b000;
+   ASSERT(. <= 0x8088b000, "the code is past its memory")
+   bt_regs = 0x8088b000;   /* 34 words each */
+   bt_face_req = 0x8088b090;   /* PATCH_MANAGER_FACES_PORT's */
+   bt_regs2 = 0x8088b100;
+   bt_face_on = 0x8088b190;    /* nonzero while a build runs */
+   bt = 0x8088b200;
    bt_stack = 0x808ff000;
    /* the frame's build runs below the hooks' stack: a redraw's hooks
     * (bt_pre) start their own at bt_stack while the build's frames are

@@ -296,12 +296,28 @@ bt_wait:
 	jal	bt_build
 	nop
 	lui	$t2, 0x1f80
-	sw	$zero, 0x2068($t2)	/* close: the RAM as the wait found it */
+	beqz	$v0, 2f
+	lui	$t1, %hi(bt_present)
+	addiu	$t1, $t1, %lo(bt_present)
+	sw	$t1, 0x2090($t2)	/* PATCH_MANAGER_LATER_PORT */
+2:	sw	$zero, 0x2068($t2)	/* close: the RAM as the wait found it */
 9:	PUT_ALL
 	lui	$ra, (FA_B_WAIT_RET >> 16)
 	ori	$ra, $ra, (FA_B_WAIT_RET & 0xffff)
 	j	VSYNC
 	lw	$at, 4($at)
+
+/* The start of a present while pictures are left (PATCH_MANAGER_LATER_PORT,
+ * which keeps the game's registers and has the section open): on the
+ * build's stack */
+bt_present:
+	lui	$sp, %hi(bt_build_stack)
+	jal	bt_later
+	addiu	$sp, $sp, %lo(bt_build_stack)
+	lui	$t2, 0x1f80
+	sw	$v0, 0x2090($t2)
+1:	b	1b
+	nop
 
 /* From bt_build.c: the game's routine bt.fn with $a0..$a3 at the stack
  * pointer bt.gsp (one a draw had in the build) */
