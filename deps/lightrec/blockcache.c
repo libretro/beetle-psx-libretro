@@ -257,15 +257,38 @@ static bool lightrec_range_has_code(struct lightrec_state *state,
 	return false;
 }
 
+/* Clear the code LUT over the whole range of every block of a bucket that
+ * overlaps RAM from start to end */
+static void lightrec_clear_bucket(struct blockcache *cache, u32 bucket,
+				  u32 start, u32 end)
+{
+	struct lightrec_state *state = cache->state;
+	struct block *block;
+	u32 block_start, block_end;
+
+	for (block = cache->lut[bucket]; block; block = block->next) {
+		/* A RAM write cannot reach patch memory's code */
+		if (state->patch_code_map && is_patch_mem(kunseg(block->pc)))
+			continue;
+		block_start = kunseg(block->pc);
+		if (block_start >= RAM_WINDOW_SIZE)
+			continue;
+		block_start &= state->ram_size - 1;
+		block_end = block_start + (block->nb_ops << 2);
+
+		if (block_start < end && start < block_end)
+			memset(lut_address(state, lut_offset(state, block->pc)),
+			       0, block->nb_ops * lut_elm_size(state));
+	}
+}
+
 void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 					 u32 start, u32 len)
 {
-	struct block *block;
 	struct lightrec_state *state = cache->state;
 	u32 end;
-	u32 block_start, block_end, page, first_page, last_page, w;
+	u32 page, first_page, last_page, lookback, w;
 	bool has_code = false;
-	unsigned int i;
 
 	/* The bitmap and page counters cover physical RAM only. */
 	if (!len || start >= state->ram_size)
@@ -313,9 +336,6 @@ void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 	start = first_page << CODE_PAGE_SHIFT;
 	end = ((last_page + 1) << CODE_PAGE_SHIFT);
 
-	for (w = start >> 2; w < (end >> 2); w += 32)
-		*lightrec_walk_word(state, w >> 5) = 0;
-
 	/* A block whose entry point precedes the written range will not be
 	 * caught by clearing the LUT entries of the written words; its
 	 * staleness check only looks at the entry-point LUT slot. Clear the
@@ -332,38 +352,32 @@ void lightrec_invalidate_blocks_in_range(struct blockcache *cache,
 	 * (modulo wrap-around) index range; blocks starting earlier cannot
 	 * reach the written range. Walking that bucket range instead of
 	 * the whole table makes invalidation cost proportional to the
-	 * written size, not to the number of cached blocks. */
-	{
-		u32 lookback = cache->max_block_ops << 2;
-		u32 wstart = start - lookback;
-		u32 nb_buckets = ((end - wstart) >> 2) + 1;
-		u32 base = (wstart >> 2) & (LUT_SIZE - 1);
-		u32 j;
+	 * written size, not to the number of cached blocks.
+	 *
+	 * Of those, a block with anything in the code LUT has the bits of all
+	 * of its words set, its first one's too: the buckets of the others
+	 * are passed by, 32 at a time where none has its own. */
+	lookback = cache->max_block_ops << 2;
+	lookback = lookback < start ? start - lookback : 0;
 
-		if (nb_buckets > LUT_SIZE)
-			nb_buckets = LUT_SIZE;
+	if ((end - lookback) >> 2 >= LUT_SIZE) {
+		for (w = 0; w < LUT_SIZE; w++)
+			lightrec_clear_bucket(cache, w, start, end);
+	} else {
+		for (w = lookback >> 2; w < (end >> 2); w++) {
+			u32 bits = *lightrec_walk_word(state, w >> 5)
+				>> (w & 0x1f);
 
-		for (j = 0; j < nb_buckets; j++) {
-			i = (base + j) & (LUT_SIZE - 1);
-
-			for (block = cache->lut[i]; block; block = block->next) {
-				/* A RAM write cannot reach patch memory's code */
-				if (state->patch_code_map
-				    && is_patch_mem(kunseg(block->pc)))
-					continue;
-				block_start = kunseg(block->pc);
-				if (block_start >= RAM_WINDOW_SIZE)
-					continue;
-				block_start &= state->ram_size - 1;
-				block_end = block_start + (block->nb_ops << 2);
-
-				if (block_start < end && start < block_end)
-					memset(lut_address(state,
-							   lut_offset(state, block->pc)), 0,
-					       block->nb_ops * lut_elm_size(state));
-			}
+			if (!bits)
+				w |= 0x1f;
+			else if (bits & 1)
+				lightrec_clear_bucket(cache, w & (LUT_SIZE - 1),
+						      start, end);
 		}
 	}
+
+	for (w = start >> 2; w < (end >> 2); w += 32)
+		*lightrec_walk_word(state, w >> 5) = 0;
 }
 
 void lightrec_remove_outdated_blocks(struct blockcache *cache,

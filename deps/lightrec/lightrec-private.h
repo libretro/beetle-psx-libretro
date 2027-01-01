@@ -147,6 +147,11 @@ struct block {
 	u8 flags;
 #endif
 	u8 reap_queued;	/* emulation thread only */
+	/* (emulation thread only) How many times in a row the code there was
+	 * written over soon after it was new, and the runs this one is
+	 * interpreted for, where that is many, before it is compiled */
+	u8 rewrites;
+	u8 defer;
 };
 
 struct lightrec_branch {
@@ -281,6 +286,12 @@ struct lightrec_cstate {
 
 
 #define CODE_PAGE_SHIFT	12
+
+/* Code written over this often, within this many cycles of when it was new
+ * (an eighth of a second), runs this often before it is compiled */
+#define REWRITES_MANY	4
+#define REWRITE_SOON	(1u << 22)
+#define REWRITE_DEFER	48
 
 /* Dispatcher argument bit alongside the delayed load's GPR index. */
 #define LIGHTREC_LOAD_FROM_FREE BIT(5)

@@ -1531,7 +1531,7 @@ static bool lightrec_pc_is_open_bus(struct lightrec_state *state, u32 pc)
 static struct block * lightrec_get_block(struct lightrec_state *state, u32 pc)
 {
 	struct block *block;
-	u8 old_flags;
+	u8 old_flags, rewrites = 0;
 
 	if (unlikely(pc & 3)) {
 		/* An address error, which the host makes of it */
@@ -1542,6 +1542,9 @@ static struct block * lightrec_get_block(struct lightrec_state *state, u32 pc)
 	block = lightrec_find_block(state->block_cache, pc);
 	if (block && lightrec_block_is_outdated(state, block)) {
 		pr_debug("Block at "PC_FMT" is outdated!\n", block->pc);
+
+		if (state->current_cycle - block->precompile_date < REWRITE_SOON)
+			rewrites = block->rewrites + (block->rewrites < REWRITES_MANY);
 
 		old_flags = block_set_flags(block, BLOCK_IS_DEAD);
 		if (!(old_flags & BLOCK_IS_DEAD)) {
@@ -1576,6 +1579,10 @@ static struct block * lightrec_get_block(struct lightrec_state *state, u32 pc)
 			lightrec_set_exit_flags(state, LIGHTREC_EXIT_SEGFAULT);
 			return NULL;
 		}
+
+		block->rewrites = rewrites;
+		if (rewrites >= REWRITES_MANY)
+			block->defer = REWRITE_DEFER;
 
 		state->register_block(state->block_cache, block);
 	}
@@ -1612,6 +1619,15 @@ static void * get_next_block_func(struct lightrec_state *state, u32 pc)
 		    block_has_flag(block, BLOCK_IS_MEMSET)) {
 			func = state->memset_func;
 			break;
+		}
+
+		/* Code that may be gone before it was worth compiling */
+		if (unlikely(block->defer) && !block->function &&
+		    !block_has_flag(block, BLOCK_NEVER_COMPILE | BLOCK_IS_DEAD)) {
+			block->defer--;
+			func = NULL;
+			pc = state->emulate_block(state, block, pc);
+			continue;
 		}
 
 		/* The first interpreter pass can tag a block before it has
@@ -1953,6 +1969,8 @@ static struct block * generate_wrapper(struct lightrec_state *state, bool live_a
 	block->opcode_list = NULL;
 	block->flags = BLOCK_NO_OPCODE_LIST;
 	block->reap_queued = 0;
+	block->rewrites = 0;
+	block->defer = 0;
 	block->nb_ops = 0;
 
 	block->function = lightrec_emit_code(state, block, _jit,
@@ -2305,6 +2323,8 @@ static struct block * generate_dispatcher(struct lightrec_state *state)
 	block->opcode_list = NULL;
 	block->flags = BLOCK_NO_OPCODE_LIST;
 	block->reap_queued = 0;
+	block->rewrites = 0;
+	block->defer = 0;
 	block->nb_ops = 0;
 
 	block->function = lightrec_emit_code(state, block, _jit,
@@ -2523,6 +2543,8 @@ static struct block * lightrec_precompile_block(struct lightrec_state *state,
 	block->next = NULL;
 	block->flags = 0;
 	block->reap_queued = 0;
+	block->rewrites = 0;
+	block->defer = 0;
 	block->code_size = 0;
 	block->precompile_date = state->current_cycle;
 	block->nb_ops = length / sizeof(u32);
