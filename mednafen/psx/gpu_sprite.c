@@ -638,7 +638,10 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
                   fill_color, (BM_VAL), (ME_LIT)); \
             x = x_start + _vn; \
          } \
-         if ((T_LIT) && x_bound > x_start && gpu_reads_itself(gpu, y, \
+         /* (all its texels are of one row) */ \
+         if ((T_LIT) && x_bound > x_start \
+               && (uint32_t)(y & 511) == (v & gpu->SUCV.TWY_AND) + gpu->SUCV.TWY_ADD \
+               && gpu_reads_itself(gpu, y, \
                   x_start, x_bound - x_start, (MO_LIT))) \
          { \
             DrawSpriteRowHeld(gpu, x_start, y, x_bound - x_start, u, u_inc, \

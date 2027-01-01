@@ -14,6 +14,7 @@
 #include "psx_mem.h"
 
 #include <retro_endianness.h>
+#include <compat/intrinsics.h>
 #include <retro_miscellaneous.h>
 #include <features/features_cpu.h>
 
