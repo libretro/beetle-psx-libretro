@@ -57,8 +57,8 @@ PGXP_value* GTE_ctrl_reg = GTE_ctrl_reg_mem;
  * entry 0 of its FIFO. */
 static PGXP_value sxy_ring[3];
 static PGXP_value rgb_ring[3];
-static unsigned sxy_head;
-static unsigned rgb_head;
+static uint32_t sxy_head;
+static uint32_t rgb_head;
 static const uint8_t ring_mod3[5] = { 0, 1, 2, 0, 1 };
 
 static INLINE PGXP_value *gte_data(uint32_t reg)
@@ -71,7 +71,7 @@ static INLINE PGXP_value *gte_data(uint32_t reg)
 }
 
 /* The oldest slot becomes entry 2. */
-static INLINE PGXP_value *ring_push(PGXP_value *ring, unsigned *head)
+static INLINE PGXP_value *ring_push(PGXP_value *ring, uint32_t *head)
 {
 	PGXP_value *slot = &ring[*head];
 	*head = ring_mod3[*head + 1];
@@ -81,6 +81,15 @@ static INLINE PGXP_value *ring_push(PGXP_value *ring, unsigned *head)
 PGXP_value *PGXP_GTE_DataReg(uint32_t reg)
 {
 	return gte_data(reg);
+}
+
+void PGXP_GTE_Rings(void **sxy, const uint32_t **sxy_first, void **rgb,
+		const uint32_t **rgb_first)
+{
+	*sxy       = sxy_ring;
+	*sxy_first = &sxy_head;
+	*rgb       = rgb_ring;
+	*rgb_first = &rgb_head;
 }
 
 void PGXP_InitGTE()

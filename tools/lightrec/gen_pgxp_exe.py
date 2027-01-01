@@ -3,12 +3,14 @@
 and by moves to the GTE's registers and back.
 
 Every frame projects corners with the GTE, moves them between registers, its
-own and the GTE's, RAM and the scratchpad as words and as halves, among plain numbers, bytes and
-zeros that are moved and stored over them the same way, and draws triangles
-of the words that hold a corner's two halves in the end, whichever they are.
-(Not 0: Lightrec stores $zero for a register it knows to be 0, whose places
-PGXP has.) What PGXP has for each such word shows in where the triangle's edges are at a
-higher resolution. The camera moves by one unit a frame.
+own and the GTE's, RAM and the scratchpad as words and as halves, among plain
+numbers, bytes and zeros that are moved and stored over them the same way, and
+draws triangles of the words that hold a corner's two halves in the end,
+whichever they are. (Not 0: Lightrec stores $zero for a register it knows to
+be 0, whose places PGXP has.) What PGXP has for each such word shows in where
+the triangle's edges are at a higher resolution. The camera moves by one unit
+a frame. The last corners are left for the next frame to draw, in parts of RAM
+and the scratchpad that nothing else is stored in: what a state has to keep.
 
 usage: gen_pgxp_exe.py out.exe [seed]"""
 import random
@@ -20,9 +22,11 @@ RAM = 0x80060000
 SCRATCH = 0x1f800000
 rnd = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
 WORDS = 12                      # in either
+KEPT = 0x200                    # from there on, three words in either
 REGS = list(range(8, 16))       # what is moved about
-# Of the GTE's: words the projection leaves alone, and a half of one
-DATA = [2, 4, 6, 3]
+# Of the GTE's: words the projection leaves alone, one of them of a FIFO, and
+# a half of one
+DATA = [2, 4, 6, 20, 3]
 CONTROL = [8, 9, 16, 17]
 GPU, AT_RAM, AT_SCRATCH, TICK, T = 16, 17, 18, 19, 24
 code = []
@@ -69,6 +73,7 @@ def place(half):
 regs = {n: (OTHER, OTHER) for n in REGS}
 mem = {}
 data = {n: (OTHER, OTHER) for n in DATA}
+fifo = [(OTHER, OTHER)] * 3
 control = {n: (OTHER, OTHER) for n in CONTROL}
 
 def where():
@@ -80,9 +85,10 @@ def project():
        | rnd.randrange(-400, 400) & 0xffff)
     emit(cop2(4, T, 0), i(9, 0, T, rnd.randrange(700, 1500)), cop2(4, T, 1),
          0, 0x4a180001, 0, 0)
+    fifo[:] = fifo[1:] + [(X, Y)]
 
 def step():
-    kind = rnd.randrange(34)
+    kind = rnd.randrange(38)
     n, base, at = where()
     r = rnd.choice(REGS)
     half = rnd.randrange(2)
@@ -162,6 +168,14 @@ def step():
         number = SMALL if place(mem[n][half]) else OTHER
         regs[other] = regs[last] = data[g] = control[c] = (mem[n][half], number)
         mem[n] = (regs[x][0], number)
+    elif kind < 36:                                     # SWC2 of a position
+        k = rnd.randrange(3)
+        emit(i(58, base, 12 + k, at))
+        mem[n] = fifo[k]
+    elif kind == 36:                                    # MTC2 to one
+        k = rnd.randrange(3)
+        emit(cop2(4, r, 12 + k), 0)
+        fifo[k] = regs[r]
     else:                                               # and zero
         emit(i(43, base, 0, at))
         mem[n] = (SMALL, SMALL)
@@ -196,6 +210,10 @@ ready()
 for value in (0x02202020, 0, 240 << 16 | 320):
     gp0(value)
 emit(i(12, TICK, T, 63), cop2(6, T, 5))                 # TRX
+for base in (AT_RAM, AT_SCRATCH):
+    gp0(0x20408040)
+    for n in range(3):
+        emit(i(35, base, T, KEPT + 4 * n), 0, i(43, GPU, T, 0))
 for n in range(2 * WORDS):
     emit(i(43, AT_RAM if n < WORDS else AT_SCRATCH, 0, 4 * (n % WORDS)))
     mem[n] = (SMALL, SMALL)
@@ -216,6 +234,11 @@ for _ in range(16):
     for n in rnd.sample(corners, 3):
         emit(i(35, AT_RAM if n < WORDS else AT_SCRATCH, T, 4 * (n % WORDS)),
              0, i(43, GPU, T, 0))
+for base in (AT_RAM, AT_SCRATCH):
+    for n in range(3):
+        project()
+    for n in range(3):
+        emit(i(58, base, 12 + n, KEPT + 4 * n))
 li(25, 0x1f801070)
 emit(i(43, 25, 0, 0))
 emit(i(35, 25, T, 0), 0, i(12, T, T, 1), i(4, T, 0, -4), 0)

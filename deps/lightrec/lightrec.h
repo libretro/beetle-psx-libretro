@@ -161,7 +161,14 @@ struct lightrec_pgxp_alu_ops {
  * the number, and what its upper half is, 0.0 or -1.0.
  *
  * A move between a register and the GTE's, and one from a register to
- * another, takes all there is along but the flags to drop. */
+ * another, takes all there is along but the flags to drop.
+ *
+ * SWC2 in RAM and the scratchpad leaves the register's value there: an entry
+ * of a register's size per word, in an order of its own in each, with the bit
+ * of words set, and entry_changed, a byte per 1 << changed_shift of those
+ * bits, 1 as for any change of one. The registers of the GTE's FIFOs are at
+ * sxy and rgb, three each, the first being the one that the word at sxy_first
+ * and rgb_first says. */
 struct lightrec_pgxp_plain {
 	const u32 *words;
 	u32 scratch, patch;	/* the first bits of these */
@@ -174,6 +181,11 @@ struct lightrec_pgxp_plain {
 					 * data registers not 12..15, 20..22,
 					 * nor those that are not storage */
 	u32 mfc2_drop, mtc2_drop;
+	void *ram_entries, *scratch_entries;
+	u8 *entry_changed;
+	u32 changed_shift;
+	void *sxy, *rgb;
+	const u32 *sxy_first, *rgb_first;
 };
 
 #define LIGHTREC_WAIT_NO_VALUE 0x10000

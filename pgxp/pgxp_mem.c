@@ -104,7 +104,8 @@ void PGXP_InvalidateIsolatedRAMWord(uint32_t addr)
 }
 #endif
 
-#define PGXP_MEMORY_WORDS 128
+#define PGXP_MEMORY_SHIFT 7
+#define PGXP_MEMORY_WORDS (1 << PGXP_MEMORY_SHIFT)
 #define PGXP_MEMORY_PAGES_MAX (PGXP_MEM_TOTAL_MAX / PGXP_MEMORY_WORDS)
 
 /* Shared pages hold one 128-entry stretch of the shadow with its
@@ -262,6 +263,19 @@ static inline PGXP_value* PtrFromPacked(uint32_t paddr)
 		MemBitSet(paddr);
 	}
 	return value;
+}
+
+/* For stores in compiled code (rec_pgxp_swc2): the entries from addr's on,
+ * and the bytes that say a page of them has changed, one per 1 << *shift */
+PGXP_value *PGXP_MemEntries(uint32_t addr)
+{
+	return MemSlot(pgxp_mem_convert_address(addr));
+}
+
+uint8_t *PGXP_MemChanged(uint32_t *shift)
+{
+	*shift = PGXP_MEMORY_SHIFT;
+	return memory_dirty;
 }
 
 static PGXP_value *pgxp_memory_page_address(unsigned page)

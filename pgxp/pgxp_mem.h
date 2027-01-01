@@ -77,6 +77,8 @@ extern "C" {
    void PGXP_InitMem(void);
 
    uint32_t		PGXP_ConvertAddress(uint32_t addr);
+   PGXP_value*	PGXP_MemEntries(uint32_t addr);
+   uint8_t*		PGXP_MemChanged(uint32_t *shift);
 
    PGXP_value* GetPtr(uint32_t addr);
    PGXP_value* ReadMem(uint32_t addr);

@@ -3748,6 +3748,11 @@ static int lightrec_plugin_init(PS_CPU *self)
       pgxp_plain.regs    = CPU_reg;
       pgxp_plain.gte_data = PGXP_GTE_DataReg(0);
       pgxp_plain.gte_ctrl = GTE_ctrl_reg;
+      pgxp_plain.ram_entries     = PGXP_MemEntries(0x80000000);
+      pgxp_plain.scratch_entries = PGXP_MemEntries(0x1F800000);
+      pgxp_plain.entry_changed   = PGXP_MemChanged(&pgxp_plain.changed_shift);
+      PGXP_GTE_Rings(&pgxp_plain.sxy, &pgxp_plain.sxy_first,
+            &pgxp_plain.rgb, &pgxp_plain.rgb_first);
       pgxp_ops.pgxp_plain = pgxp_ops.pgxp_addu_identity
             && PGXP_RAMWordCount * 4 == MainRAM->size ? &pgxp_plain : NULL;
 

@@ -37,6 +37,11 @@ extern "C" {
 
 /* GTE data register shadow; SXY0..2 and RGB0..2 are ring slots. */
 PGXP_value *PGXP_GTE_DataReg(uint32_t reg);
+
+/* The FIFOs of positions and colours, three values each, and which of them is
+ * the first */
+void PGXP_GTE_Rings(void **sxy, const uint32_t **sxy_first, void **rgb,
+		const uint32_t **rgb_first);
 extern PGXP_value* GTE_ctrl_reg;
 
 void PGXP_InitGTE();

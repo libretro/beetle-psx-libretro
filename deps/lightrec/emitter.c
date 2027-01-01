@@ -2872,6 +2872,7 @@ static void rec_load_once(struct lightrec_cstate *cstate,
 #define PGXP_GTE_NOT_PLAIN	0xf070f000
 
 static unsigned int cp2d_i_offset(u8 reg);
+static unsigned int cp2d_s_offset(u8 reg);
 
 static bool rec_pgxp_plain(const struct lightrec_cstate *cstate,
 			   const struct opcode *op)
@@ -3165,6 +3166,176 @@ static bool rec_pgxp_gte_move(struct lightrec_cstate *cstate,
 	}
 }
 
+/* The data registers whose word is not in one piece (rec_cp2_word_mfc2), and
+ * the last position once more, 15 */
+#define PGXP_GTE_NOT_STORED	0xf0808000
+
+/* SWC2 with PGXP on, inline in RAM and the scratchpad with all that PGXP has
+ * for the word. The others, a store that hits code and a value that is not the
+ * register's any more are the console's. */
+static bool rec_pgxp_swc2(struct lightrec_cstate *cstate,
+			  const struct block *block, u16 offset)
+{
+	const struct lightrec_state *state = cstate->state;
+	const struct lightrec_pgxp_plain *plain = state->ops.pgxp_plain;
+	struct regcache *reg_cache = cstate->reg_cache;
+	const struct opcode *op = &block->opcode_list[offset];
+	const union code c = op->c;
+	const u8 reg = c.i.rt;
+	const bool sxy = reg >= 12 && reg < 15, rgb = reg >= 20 && reg < 23;
+	jit_state_t *_jit = block->_jit;
+	struct regcache_snapshot entry_regs, join_regs;
+	jit_node_t *to_io[3], *to_other, *to_plain, *to_none, *to_end[2];
+	jit_node_t *skip, *common;
+	unsigned int i, nb_io = 0;
+	u8 rs, addr, val, src, dst, tmp;
+	u32 field;
+
+	if (!plain || !plain->ram_entries || is_big_endian()
+	    || NUM_REGS + NUM_TEMPS <= PGXP_PLAIN_REGS
+	    || !state->maps[PSX_MAP_KERNEL_USER_RAM].ops
+	    || LIGHTREC_FLAGS_GET_IO_MODE(op->flags) != LIGHTREC_IO_HW
+	    || (PGXP_GTE_NOT_STORED & BIT(reg)))
+		return false;
+
+	_jit_note(block->_jit, __FILE__, __LINE__);
+
+	rs   = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rs, 0);
+	addr = lightrec_alloc_reg_temp(reg_cache, _jit);
+	if (c.i.imm)
+		jit_addi(addr, rs, (s16)c.i.imm);
+	else
+		jit_movr(addr, rs);
+	lightrec_free_reg(reg_cache, rs);
+	jit_andi(addr, addr, 0x1fffffff);
+
+	val = lightrec_alloc_reg_temp(reg_cache, _jit);
+	src = lightrec_alloc_reg_temp(reg_cache, _jit);
+	dst = lightrec_alloc_reg_temp(reg_cache, _jit);
+	tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
+	lightrec_regcache_enter_branch(reg_cache, &entry_regs);
+
+	/* The word */
+	if (BIT(reg) & 0x00000f2a)
+		jit_ldxi_s(val, LIGHTREC_REG_STATE, cp2d_s_offset(reg));
+	else if (BIT(reg) & 0x000f0080)
+		jit_ldxi_us(val, LIGHTREC_REG_STATE, cp2d_s_offset(reg));
+	else
+		jit_ldxi_i(val, LIGHTREC_REG_STATE, cp2d_i_offset(reg));
+
+	/* What PGXP has for the register, and whether it is that word's */
+	if (sxy || rgb) {
+		jit_ldi_ui(src, (jit_pointer_t)(sxy ? plain->sxy_first
+						: plain->rgb_first));
+		i = reg - (sxy ? 12 : 20);
+		if (i) {
+			jit_addi(src, src, i);
+			skip = jit_blti_u(src, 3);
+			jit_subi(src, src, 3);
+			jit_patch(skip);
+		}
+		jit_muli(src, src, plain->stride);
+		jit_movi(tmp, (uintptr_t)(sxy ? plain->sxy : plain->rgb));
+		jit_addr(src, src, tmp);
+	} else {
+		jit_movi(src, (uintptr_t)plain->gte_data + reg * plain->stride);
+	}
+	jit_ldxi_ui(tmp, src, plain->flags);
+	to_plain = jit_beqi(tmp, 0);
+	jit_ldxi_i(tmp, src, plain->value);
+	to_io[nb_io++] = jit_bner(tmp, val);
+	jit_patch(to_plain);
+
+	/* Store it; then val is the word's place among PGXP's, and dst has the
+	 * entries from place 0 on */
+	to_other = jit_bgei_u(addr, state->ram_size);
+	if (!rec_store_untested(state, op->flags)) {
+		rec_code_flags(cstate, _jit, tmp, addr);
+		to_io[nb_io++] = jit_bnei(tmp, 0);
+	}
+	jit_movi(dst, state->offset_ram);
+	jit_stxr_i(dst, addr, val);
+	jit_movi(dst, (uintptr_t)plain->ram_entries);
+	jit_rshi_u(val, addr, 2);
+
+	common = jit_label();
+	jit_ldxi_ui(tmp, src, plain->flags);
+	to_plain = jit_beqi(tmp, 0);
+
+	jit_muli(addr, val, plain->stride);
+	jit_addr(dst, dst, addr);
+	/* By field: as rec_pgxp_move() */
+	for (field = 0; field < plain->stride; field += sizeof(u32)) {
+		jit_ldxi_i(tmp, src, field);
+		jit_stxi_i(field, dst, tmp);
+	}
+
+	jit_rshi_u(dst, val, 5);
+	jit_lshi(dst, dst, 2);
+	jit_ldxi_ui(tmp, dst, (jit_word_t)(uintptr_t)plain->words);
+	jit_andi(addr, val, 0x1f);
+	jit_movi(src, 1);
+	jit_lshr(src, src, addr);
+	jit_orr(tmp, tmp, src);
+	jit_stxi_i((jit_word_t)(uintptr_t)plain->words, dst, tmp);
+	jit_movi(tmp, 1);
+	jit_rshi_u(val, val, plain->changed_shift);
+	jit_stxi_c((jit_word_t)(uintptr_t)plain->entry_changed, val, tmp);
+	to_end[0] = jit_jmpi();
+
+	/* None: nor has the word one now */
+	jit_patch(to_plain);
+	jit_rshi_u(dst, val, 5);
+	jit_lshi(dst, dst, 2);
+	jit_ldxi_ui(tmp, dst, (jit_word_t)(uintptr_t)plain->words);
+	jit_andi(addr, val, 0x1f);
+	jit_rshr_u(src, tmp, addr);
+	jit_andi(src, src, 1);
+	to_none = jit_beqi(src, 0);
+	jit_lshr(src, src, addr);
+	jit_xorr(tmp, tmp, src);
+	jit_stxi_i((jit_word_t)(uintptr_t)plain->words, dst, tmp);
+	jit_movi(tmp, 1);
+	jit_rshi_u(val, val, plain->changed_shift);
+	jit_stxi_c((jit_word_t)(uintptr_t)plain->entry_changed, val, tmp);
+	jit_patch(to_none);
+	to_end[1] = jit_jmpi();
+
+	/* The scratchpad */
+	jit_patch(to_other);
+	jit_subi(addr, addr, 0x1f800000);
+	to_io[nb_io++] = jit_bgei_u(addr, 0x400);
+	jit_movi(dst, state->offset_scratch + 0x1f800000);
+	jit_stxr_i(dst, addr, val);
+	jit_movi(dst, (uintptr_t)plain->scratch_entries
+		 - (uintptr_t)plain->scratch * plain->stride);
+	jit_rshi_u(val, addr, 2);
+	jit_addi(val, val, plain->scratch);
+	jit_patch_at(jit_jmpi(), common);
+
+	lightrec_free_reg(reg_cache, tmp);
+	lightrec_free_reg(reg_cache, dst);
+	lightrec_free_reg(reg_cache, src);
+	lightrec_free_reg(reg_cache, val);
+	lightrec_free_reg(reg_cache, addr);
+	lightrec_regcache_enter_branch(reg_cache, &join_regs);
+
+	lightrec_regcache_leave_branch(reg_cache, &entry_regs);
+	for (i = 0; i < nb_io; i++)
+		jit_patch(to_io[i]);
+	lightrec_free_reg(reg_cache, tmp);
+	lightrec_free_reg(reg_cache, dst);
+	lightrec_free_reg(reg_cache, src);
+	lightrec_free_reg(reg_cache, val);
+	lightrec_free_reg(reg_cache, addr);
+	rec_io(cstate, block, offset, false, false);
+	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
+
+	jit_patch(to_end[0]);
+	jit_patch(to_end[1]);
+	return true;
+}
+
 static void rec_store_mode(struct lightrec_cstate *state,
 			   const struct block *block, u16 offset,
 			   jit_code_t code, jit_code_t swap_code)
@@ -3178,6 +3349,9 @@ static void rec_store_mode(struct lightrec_cstate *state,
 		rec_pgxp_plain_access(state, block, offset, code, false);
 		return;
 	}
+
+	if (c.i.op == OP_SWC2 && rec_pgxp_swc2(state, block, offset))
+		return;
 
 	if (c.i.op == OP_SWL || c.i.op == OP_SWR) {
 		rec_store_unaligned(state, block, offset);
