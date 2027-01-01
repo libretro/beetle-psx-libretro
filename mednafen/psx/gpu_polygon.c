@@ -111,6 +111,10 @@ struct i_deltas
    float pct_bias;
    /* (gpu_span_steps) */
    i_steps u, v, r, g, b;
+   /* How far on in VRAM, or back, the row drawn after this one is, in
+    * pixels. Above 1x it is in other pages of the processor's than this, so
+    * that no cache fetches it ahead: gpu_wide_span() asks for it. */
+   int32_t row_next;
 };
 typedef struct i_deltas i_deltas;
 
@@ -1591,6 +1595,7 @@ typedef struct
    const int16_t *dither;  /* for the first pixel, and on from there */
    uint32_t dither_at, dither_mask;
    uint16_t set;           /* MaskSetOR */
+   int32_t  row_next;      /* i_deltas' */
 } gpu_wide;
 
 typedef void (*gpu_wide_fn)(uint16_t *row, const uint16_t *texels, int32_t n,
@@ -1603,6 +1608,8 @@ GPU_DRAW_LOCAL void gpu_wide_walk_MO2(PS_GPU *gpu, gpu_texel_walk *t, uint16_t *
 static const int16_t gpu_wide_plain[16] = { 0 }; /* no dither */
 /* Texels are taken so many ahead of their pixels */
 #define GPU_WIDE_TEXELS 128
+/* (fewer pixels than that are drawn no sooner so) */
+#define GPU_WIDE_LEAST 9
 
 #ifndef GPU_DRAW_PART
 #define GPU_WIDE_AND(a, b) _mm256_and_si256(a, b)
@@ -1670,6 +1677,7 @@ GPU_WIDE_TARGET GPU_SPAN_INLINE void gpu_wide_span(uint16_t *row,
       const __m256i bg = _mm256_loadu_si256((const __m256i*)row);
       const __m256i d  = _mm256_loadu_si256((const __m256i*)&s->dither[at & s->dither_mask]);
       __m256i t = v8000, no = zero, pix, r, g, b;
+      _mm_prefetch((const char*)(row + s->row_next), _MM_HINT_T0);
 
       r = _mm256_packus_epi32(_mm256_srli_epi32(r0, 24), _mm256_srli_epi32(r1, 24));
       g = _mm256_packus_epi32(_mm256_srli_epi32(g0, 24), _mm256_srli_epi32(g1, 24));
@@ -1713,9 +1721,9 @@ GPU_WIDE_TARGET GPU_SPAN_INLINE void gpu_wide_span(uint16_t *row,
 }
 
 #ifdef GPU_TABLE_WALK
-/* gpu_texel_walk_table() and gpu_texel_walk_lines() for n texels, a multiple
- * of sixteen, of 4 bits or 16, as many at a time. What is not of three lines
- * those do. */
+/* gpu_texel_walk_table() and gpu_texel_walk_lines() for n texels of 4 bits or
+ * 16, sixteen at a time, with 0 for those past the n in the last of them.
+ * What is not of three lines those do. */
 GPU_WIDE_TARGET GPU_SPAN_INLINE void gpu_wide_walk(PS_GPU *gpu,
       gpu_texel_walk *t, uint16_t *out, int32_t n, const int MO_LIT)
 {
@@ -1739,6 +1747,7 @@ GPU_WIDE_TARGET GPU_SPAN_INLINE void gpu_wide_walk(PS_GPU *gpu,
       uint32_t line[16];
       uint32_t first, last;
       const struct TexCache_t *c0, *c1, *c2 = NULL;
+      __m256i  off = _mm256_setzero_si256(); /* past the n */
       unsigned left;
 
       u0 = _mm256_add_epi32(GPU_WIDE_AND(_mm256_srli_epi32(u0, 24), x_and), x_add);
@@ -1750,11 +1759,20 @@ GPU_WIDE_TARGET GPU_SPAN_INLINE void gpu_wide_walk(PS_GPU *gpu,
       l1 = _mm256_andnot_si256(three, _mm256_add_epi32(_mm256_slli_epi32(v1, 10),
                GPU_WIDE_AND(_mm256_srli_epi32(u1, 2 - MO_LIT), m10)));
       first = (uint32_t)_mm_cvtsi128_si32(_mm256_castsi256_si128(l0));
-      last  = (uint32_t)_mm_extract_epi32(_mm256_extracti128_si256(l1, 1), 3);
+      if (n >= 16)
+         last = (uint32_t)_mm_extract_epi32(_mm256_extracti128_si256(l1, 1), 3);
+      else
+      {
+         _mm256_storeu_si256((__m256i*)&line[0], l0);
+         _mm256_storeu_si256((__m256i*)&line[8], l1);
+         last = line[n - 1];
+         off  = _mm256_cmpgt_epi16(_mm256_setr_epi16(0, 1, 2, 3, 8, 9, 10, 11,
+                     4, 5, 6, 7, 12, 13, 14, 15), _mm256_set1_epi16((short)(n - 1)));
+      }
       w     = _mm256_set1_epi32((int)first);
       is0   = _mm256_packs_epi32(_mm256_cmpeq_epi32(l0, w), _mm256_cmpeq_epi32(l1, w));
       w     = _mm256_set1_epi32((int)last);
-      is2   = GPU_WIDE_OR(is0, _mm256_packs_epi32(_mm256_cmpeq_epi32(l0, w),
+      is2   = GPU_WIDE_OR(GPU_WIDE_OR(is0, off), _mm256_packs_epi32(_mm256_cmpeq_epi32(l0, w),
                _mm256_cmpeq_epi32(l1, w)));
       left  = ~(unsigned)_mm256_movemask_epi8(is2);
       c0    = NULL;
@@ -1780,8 +1798,12 @@ GPU_WIDE_TARGET GPU_SPAN_INLINE void gpu_wide_walk(PS_GPU *gpu,
       {
          int i;
          for (i = 0; i < 16; i += 8)
-            _mm_storeu_si128((__m128i*)&out[i], (MO_LIT == 0)
-                  ? gpu_texel_walk_steep(gpu, t, 8) : gpu_texel_walk_MO2(gpu, t, 8));
+         {
+            const int k = (n - i < 8) ? (int)(n - i) : 8;
+            _mm_storeu_si128((__m128i*)&out[i], (k <= 0) ? _mm_setzero_si128()
+                  : (MO_LIT == 0) ? gpu_texel_walk_steep(gpu, t, k)
+                  : gpu_texel_walk_MO2(gpu, t, k));
+         }
          continue;
       }
       c1 = (last != first) ? gpu_texel_line(gpu, last, MO_LIT, 0) : c0;
@@ -1832,7 +1854,8 @@ GPU_WIDE_TARGET GPU_SPAN_INLINE void gpu_wide_walk(PS_GPU *gpu,
                _mm256_slli_epi16(_mm256_shuffle_epi8(_mm256_broadcastsi128_si256(t->clut_hi),
                      GPU_WIDE_OR(at, high)), 8));
       }
-      _mm256_storeu_si256((__m256i*)out, _mm256_permute4x64_epi64(texel, 0xD8));
+      _mm256_storeu_si256((__m256i*)out, _mm256_permute4x64_epi64(
+               _mm256_andnot_si256(off, texel), 0xD8));
    }
    gpu->last_tex_c = NULL; /* its entry may hold another line now */
    _mm256_zeroupper();
@@ -1947,14 +1970,18 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
    if (!texels)
       gpu_texel_walk_row(walk, igp, idl);
 #ifdef GPU_WIDE_SPANS
-   if (TM_LIT && !plain && !texels && w >= 32 && gpu_has_wide)
+   if (TM_LIT && !plain && !texels && w >= GPU_WIDE_LEAST && gpu_has_wide)
    {
       const gpu_wide_fn draw = gpu_wide_fns[1][BM_VAL + 1][ME_LIT];
-      const int32_t     all  = w & ~15;
+      /* The last sixteen may be short: texels past the span's end are 0,
+       * and what is there is written back, where that may be (see whole) */
+      const int32_t     all  = (x + ((w + 15) & ~15) <= row_end)
+         ? (w + 15) & ~15 : w & ~15;
       uint16_t          t[GPU_WIDE_TEXELS];
       gpu_wide          s;
 
       s.set         = mso;
+      s.row_next    = idl->row_next;
       s.dither      = DITHER_ON ? dither_row : gpu_wide_plain;
       s.dither_mask = DITHER_ON ? (uint32_t)dither_at : 0;
       s.d[0]        = GOURAUD_LIT ? idl->dr_dx : 0;
@@ -1964,24 +1991,28 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
       {
          const int32_t n = (all - done < GPU_WIDE_TEXELS) ? all - done
             : GPU_WIDE_TEXELS;
-         int32_t       i;
+         const int32_t in = (w - done < n) ? w - done : n;
+         int32_t       i  = 0;
 #ifdef GPU_TABLE_WALK
          if (MO_LIT != 1 && !TRACK && walk->wide)
          {
             if (MO_LIT == 0)
-               gpu_wide_walk_MO0(gpu, walk, t, n);
+               gpu_wide_walk_MO0(gpu, walk, t, in);
             else
-               gpu_wide_walk_MO2(gpu, walk, t, n);
+               gpu_wide_walk_MO2(gpu, walk, t, in);
+            i = n;
          }
-         else
 #endif
-         for (i = 0; i < n; i += 8)
+         for (; i < in; i += 8)
          {
+            const int k = (in - i < 8) ? (int)(in - i) : 8;
             if (pct)
-               gpu_pct_next(igp, idl, 8, walk->pct_u, walk->pct_v);
+               gpu_pct_next(igp, idl, k, walk->pct_u, walk->pct_v);
             _mm_storeu_si128((__m128i*)&t[i],
-                  gpu_texel_walk_next(gpu, walk, 8, MO_LIT, TRACK));
+                  gpu_texel_walk_next(gpu, walk, k, MO_LIT, TRACK));
          }
+         if (i < n)
+            _mm_storeu_si128((__m128i*)&t[i], _mm_setzero_si128());
          s.c[0]      = igp->r + s.d[0] * (uint32_t)done;
          s.c[1]      = igp->g + s.d[1] * (uint32_t)done;
          s.c[2]      = igp->b + s.d[2] * (uint32_t)done;
@@ -1989,7 +2020,7 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
          draw(&row[x + done], t, n, &s);
          done += n;
       }
-      if (done == w)
+      if (done >= w)
          return w;
       igp->r += s.d[0] * (uint32_t)done;
       igp->g += s.d[1] * (uint32_t)done;
@@ -2230,6 +2261,7 @@ GPU_SPAN_INLINE void gpu_shaded_row(const PS_GPU *gpu, uint16_t *row,
       s.d[1]        = idl->dg_dx;
       s.d[2]        = idl->db_dx;
       s.set         = mso;
+      s.row_next    = idl->row_next;
       s.dither      = dither ? dither_row : gpu_wide_plain;
       s.dither_at   = (uint32_t)x;
       s.dither_mask = dither ? (uint32_t)dither_at : 0;
@@ -3045,6 +3077,8 @@ GPU_DRAW_LOCAL NO_INLINE void DrawTriangle_##SUFFIX(PS_GPU *gpu, tri_vertex *ver
       i_group at_row = ig; \
       if (yi != yb) \
          AddIDeltas_DY_g##GOURAUD_LIT##_t##TEXTURED_LIT(&at_row, &idl, yi); \
+      idl.row_next = tripart[i].dec_mode ? -(int32_t)gpu->vram_pitch \
+         : (int32_t)gpu->vram_pitch; \
       if (tripart[i].dec_mode) \
       { \
          while (MDFN_LIKELY(yi > yb)) \
