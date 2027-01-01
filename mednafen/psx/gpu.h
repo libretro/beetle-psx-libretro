@@ -399,6 +399,8 @@ bool     GPU_DMACanWrite(void);
  * last, taken at once as GPU_WriteDMA() takes them one by one: how many, 0
  * where it has to */
 uint32_t GPU_WriteDMAWords(const uint32_t *src, uint32_t n);
+/* GPU_ReadDMA() for up to n words at once, into dst: how many it read */
+uint32_t GPU_ReadDMAWords(uint32_t *dst, uint32_t n);
 int32_t  GPU_DrawPaidTS(void);
 /* Up to when the GPU's updates find it owing that time and nothing else to
  * do, in the line's part it is in: 0 where one may do more */

@@ -23,7 +23,8 @@
  * and one of 240 by turns, changing while the list is drawn,
  * and the list ends with polygons that skip the lines of the field shown.
  * With "moves" the list is another: copies in VRAM, uploads to it and lines,
- * over each other, past the ends of VRAM and under the mask test.
+ * over each other, past the ends of VRAM and under the mask test. After it
+ * the probe has some of VRAM read into main RAM by DMA.
  * Runs in the current directory: it writes the probe EXE and an all-zero
  * BIOS image there. */
 #include <stdio.h>
@@ -93,7 +94,7 @@ struct pinned
  * off the lines the hardware skips are drawn, and take no time). */
 #define PINNED_RAM       0x5c73d533u
 #define PINNED_RAM_INTER 0x3000dfa8u
-#define PINNED_RAM_MOVES 0x50db5d88u
+#define PINNED_RAM_MOVES 0x2801f519u
 
 /* From the scalar renderer (an ARMv7 build without NEON), FRAMES frames. */
 static const struct pinned pins[] =
@@ -108,11 +109,11 @@ static const struct pinned pins[] =
    { "1x", "off",   0xee1ee741u, 0x7c385525u, PINNED_RAM_INTER },
    { "2x", "off",   0x8d1ccc08u, 0xf72d2e75u, PINNED_RAM_INTER },
    /* (from a renderer that moved each pixel by itself) */
-   { "1x", "moves", 0xc521cd5cu, 0x237569b5u, PINNED_RAM_MOVES },
-   { "2x", "moves", 0xc521cd5cu, 0x8f56c7c5u, PINNED_RAM_MOVES },
-   { "4x", "moves", 0xc521cd5cu, 0x2174f3c5u, PINNED_RAM_MOVES },
-   { "8x", "moves", 0xc521cd5cu, 0x2c6725c5u, PINNED_RAM_MOVES },
-   { "16x", "moves", 0xc521cd5cu, 0x8e6b1dc5u, PINNED_RAM_MOVES }
+   { "1x", "moves", 0xc521cd5cu, 0x34f08e55u, PINNED_RAM_MOVES },
+   { "2x", "moves", 0xc521cd5cu, 0x96988d45u, PINNED_RAM_MOVES },
+   { "4x", "moves", 0xc521cd5cu, 0x18dc6bc5u, PINNED_RAM_MOVES },
+   { "8x", "moves", 0xc521cd5cu, 0x55322dc5u, PINNED_RAM_MOVES },
+   { "16x", "moves", 0xc521cd5cu, 0xd3cd7dc5u, PINNED_RAM_MOVES }
 };
 
 
@@ -600,6 +601,20 @@ static size_t emit_li(uint32_t *code, size_t n, uint32_t value)
    return emit(code, n, 0x35290000u | (value & 0xFFFFu));
 }
 
+/* What the DMA reads out of VRAM: a place and a size in VRAM, and the words
+ * of a block and the blocks, for all of it or less */
+static const uint32_t reads[][4] =
+{
+   { (10u << 16) | 3u,     (40u << 16) | 64u,  16u, 80u },
+   { (100u << 16) | 41u,   (21u << 16) | 33u,  7u,  49u },  /* odd rows */
+   { (60u << 16) | 1001u,  (16u << 16) | 64u,  16u, 32u },  /* past the right */
+   { (60u << 16) | 1000u,  (9u << 16) | 51u,   23u, 9u  },  /* and odd */
+   { (500u << 16) | 200u,  (30u << 16) | 128u, 32u, 60u },  /* past the last row */
+   { (30u << 16) | 77u,    (64u << 16) | 1u,   1u,  32u },  /* one wide */
+   { (200u << 16) | 0u,    (4u << 16) | 0u,    64u, 32u },  /* 1024 wide */
+   { (5u << 16) | 5u,      (64u << 16) | 64u,  16u, 30u }   /* cut short */
+};
+
 static int write_probe(void)
 {
    uint32_t gp1[] =
@@ -607,7 +622,7 @@ static int write_probe(void)
       0x00000000u, 0x08000001u, 0x05000000u, 0x06C60260u,
       0x07040010u, 0x03000000u, 0x04000002u
    };
-   uint32_t      code[128];
+   uint32_t      code[512];
    unsigned char hdr[0x800];
    size_t        n = 0, i, frame, wait, vb, image;
    FILE         *f;
@@ -657,6 +672,45 @@ static int write_probe(void)
    n = emit(code, n, 0x012A4824u);                        /* and t1,t1,t2 */
    n = emit(code, n, 0x15200000u | ((uint32_t)(wait - n - 1) & 0xFFFFu)); /* bnez t1 */
    n = emit(code, n, 0x00000000u);
+   if (moves)
+   {
+      uint32_t to = 0x100000u;
+      size_t   k, at;
+      n = emit_li(code, n, 0x04000003u);
+      n = emit(code, n, 0xAD091814u);                     /* GP1: GPU to CPU */
+      for (k = 0; k < sizeof(reads) / sizeof(reads[0]); k++)
+      {
+         n = emit_li(code, n, 0xC0000000u);
+         n = emit(code, n, 0xAD091810u);                  /* GP0 */
+         n = emit_li(code, n, reads[k][0]);
+         n = emit(code, n, 0xAD091810u);
+         n = emit_li(code, n, reads[k][1]);
+         n = emit(code, n, 0xAD091810u);
+         at = n;
+         n = emit(code, n, 0x8D091814u);                  /* lw t1,GPUSTAT */
+         n = emit(code, n, 0x3C0A0800u);                  /* lui t2,0x0800 */
+         n = emit(code, n, 0x012A4824u);                  /* and t1,t1,t2 */
+         n = emit(code, n, 0x11200000u | ((uint32_t)(at - n - 1) & 0xFFFFu)); /* beqz t1 */
+         n = emit(code, n, 0x00000000u);
+         n = emit_li(code, n, to);
+         n = emit(code, n, 0xAD0910A0u);                  /* D2_MADR */
+         n = emit_li(code, n, (reads[k][3] << 16) | reads[k][2]);
+         n = emit(code, n, 0xAD0910A4u);                  /* D2_BCR */
+         n = emit_li(code, n, 0x01000200u);
+         n = emit(code, n, 0xAD0910A8u);                  /* D2_CHCR: blocks */
+         at = n;
+         n = emit(code, n, 0x8D0910A8u);                  /* lw t1,CHCR */
+         n = emit(code, n, 0x3C0A0100u);                  /* lui t2,0x0100 */
+         n = emit(code, n, 0x012A4824u);                  /* and t1,t1,t2 */
+         n = emit(code, n, 0x15200000u | ((uint32_t)(at - n - 1) & 0xFFFFu)); /* bnez t1 */
+         n = emit(code, n, 0x00000000u);
+         to += reads[k][2] * reads[k][3] * 4 + 64;
+      }
+      n = emit_li(code, n, 0x01000000u);
+      n = emit(code, n, 0xAD091814u);                     /* GP1: drop the rest */
+      n = emit_li(code, n, 0x04000002u);
+      n = emit(code, n, 0xAD091814u);                     /* GP1: CPU to GPU */
+   }
    /* the DMA wait count, which follows the GPU's emulated busy time */
    n = emit(code, n, 0xAE300000u);                        /* sw s0,0(s1) */
    n = emit_li(code, n, 0xFFFFFFFEu);

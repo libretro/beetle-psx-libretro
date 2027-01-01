@@ -2795,6 +2795,50 @@ uint32_t GPU_ReadDMA(void)
    return GPU_ReadData();
 }
 
+uint32_t GPU_ReadDMAWords(uint32_t *dst, uint32_t n)
+{
+#ifdef MSB_FIRST
+   (void)dst;
+   (void)n;
+   return 0;
+#else
+   uint32_t done = 0;
+
+   while(done < n && GPU.InCmd == INCMD_FBREAD)
+   {
+      const uint32_t left = GPU.FBRW_X + GPU.FBRW_W - GPU.FBRW_CurX;
+      const uint32_t x    = GPU.FBRW_CurX & 1023;
+      uint32_t       run  = (left < 1024 - x ? left : 1024 - x) / 2;
+
+      if(run > n - done)
+         run = n - done;
+      if(!run)
+      {
+         /* a word of two rows, or of VRAM's two ends */
+         dst[done++] = GPU_ReadData();
+         continue;
+      }
+
+      gpu_move_pixels_from(&GPU, x, GPU.FBRW_CurY & 511,
+            (uint16_t*)&dst[done], run * 2);
+      done          += run;
+      GPU.FBRW_CurX += run * 2;
+      GPU.DataReadBufferEx = dst[done - 1];
+      if(run * 2 == left)
+      {
+         if((GPU.FBRW_CurY + 1) == (GPU.FBRW_Y + GPU.FBRW_H))
+            GPU.InCmd = INCMD_NONE;
+         else
+         {
+            GPU.FBRW_CurY++;
+            GPU.FBRW_CurX = GPU.FBRW_X;
+         }
+      }
+   }
+   return done;
+#endif
+}
+
 uint32_t GPU_ReadDMAFree(void)
 {
    gpu_lane_set(true);

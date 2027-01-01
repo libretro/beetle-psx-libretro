@@ -743,6 +743,22 @@ static INLINE void RunChannel(int32_t timestamp, int32_t clocks, int ch)
             {
                if(CRModeCache & 0x1)
                   done = GPU_WriteDMAWords((const uint32_t*)&MainRAM->data8[at], n);
+               else
+               {
+                  done = GPU_ReadDMAWords((uint32_t*)&MainRAM->data8[at], n);
+                  if(done)
+                  {
+                     if(!inv_count)
+                        inv_first = at;
+#ifdef HAVE_LIGHTREC
+                     if(!inv_count || at < inv_min)
+                        inv_min = at;
+                     if(!inv_count || at + ((done - 1) << 2) > inv_max)
+                        inv_max = at + ((done - 1) << 2);
+#endif
+                     inv_count += done;
+                  }
+               }
             }
             else if(ch == CH_MDEC_IN)
             {

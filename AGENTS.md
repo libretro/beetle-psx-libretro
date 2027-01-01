@@ -443,7 +443,7 @@ options only while a disc that has patches is loaded.
 - `sh tools/lightrec/upload.sh` - pictures and commands DMA sends to the GPU
   and words to and from the MDEC take the time, and leave what, they do word
   by word, and a block with more branches than the compiler takes in one
-  still runs.
+  still runs; and code a DMA reads out of VRAM over other code is the code run.
 - `sh tools/lightrec/table.sh` - ordering tables DMA clears and lists of
   mostly empty packets it sends take the time, and leave what, they do word
   by word; the sums are pinned. Needs a built core.
@@ -487,7 +487,7 @@ options only while a disc that has patches is loaded.
   interlaced, with the same emulated GPU timing at each, and triangles
   through the GTE, affine and with PGXP's perspective-correct texturing,
   sprites with the time they take, lists of commands of every kind, and one
-  of copies, uploads and lines (`moves`). Needs
+  of copies, uploads and lines, with DMA reads of VRAM (`moves`). Needs
   a built core; runs an ARM build under qemu too, and an x86 one as on a
   processor without AVX2 (`RUN="qemu-x86_64 -cpu Nehalem"`).
 - `sh tools/glhost/timing_lanes.sh` - the emulated GPU's time is the same on
