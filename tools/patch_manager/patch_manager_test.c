@@ -5717,13 +5717,14 @@ static void section_test(struct core *c, const char *dynarec)
 
 /* The BIOS image's program for code a section changes. It writes a routine
  * that returns 1 to 0x80010044, and in a section opened with 2 a word at
- * 0x80010000 and the routine's first, which now returns 2. Called there a
- * hundred times and once more when the section has closed, it leaves what
- * the last call in it and that one returned at 0x500 and 0x504 */
+ * 0x80010000 and the routine's first, which now returns 2. Called there
+ * 20000 times, longer than the dynarec runs at once, and once more when the
+ * section has closed, it leaves what the last call in it and that one
+ * returned at 0x500 and 0x504 */
 static const uint32_t section_code_program[] = {
    0x3C081F80u, 0x3C0A8001u, 0x3C09FFFEu, 0x3C020001u, 0x3442E988u, 0xAD220130u,
    0x3C0B2402u, 0x35620001u, 0xAD420044u, 0x3C0203E0u, 0x34420008u, 0xAD420048u,
-   0xAD40004Cu, 0xAD400000u, 0x3C0C8000u, 0x35590044u, 0x34120064u, 0x34020002u,
+   0xAD40004Cu, 0xAD400000u, 0x3C0C8000u, 0x35590044u, 0x34124E20u, 0x34020002u,
    0xAD022068u, 0xAD420000u, 0x35620002u, 0xAD420044u, 0x0320F809u, 0x00000000u,
    0x2652FFFFu, 0x1E40FFFCu, 0x00408021u, 0xAD002068u, 0x0320F809u, 0x00000000u,
    0x00408821u, 0xAD900500u, 0xAD910504u, 0x34020001u, 0xAD820418u, 0x1000FFFFu,

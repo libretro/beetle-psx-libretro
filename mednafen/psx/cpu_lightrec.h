@@ -7,6 +7,11 @@
  * LR_NOW_READ() and LR_READ_DONE() before each inclusion. */
 
 #if LR_FREE
+/* How long a section's code goes on between two looks at the events: no time
+ * passes in it, so not by the next one's. What ends it, has it wait or makes
+ * an event due at its time stops it at once (lightrec_set_exit_flags). */
+#define LR_SECTION_CYCLES 0x8000
+
 /* A device's read or write has reached the next event: the dynarec stops
  * at once, unless that event is the scan's own line end alone, where the
  * console does not stop (PSX_ScanStop): it stops where its block ends, as
@@ -378,10 +383,15 @@ static int32_t LR_NAME(lightrec_plugin_execute)(PS_CPU *self, int32_t timestamp)
       }
       else
       {
+         int32_t until = next_event_ts;
+#if LR_FREE
+         if (cpu_free_section)
+            until = timestamp + LR_SECTION_CYCLES;
+#endif
          if (next_interpreter > 0 || psx_dynarec == DYNAREC_RUN_INTERPRETER)
-            PC = lightrec_run_interpreter(lightrec_state, PC, next_event_ts);
+            PC = lightrec_run_interpreter(lightrec_state, PC, until);
          else if (psx_dynarec == DYNAREC_EXECUTE)
-            PC = lightrec_execute(lightrec_state, PC, next_event_ts);
+            PC = lightrec_execute(lightrec_state, PC, until);
 
          timestamp = lightrec_current_cycle_count(lightrec_state);
          flags = lightrec_exit_flags(lightrec_state);
