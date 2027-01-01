@@ -427,39 +427,101 @@ static void sprite_row_put(const PS_GPU *gpu, uint16_t *dest,
       vst1q_u16(at + 8, vbslq_u16(mask.val[1], two.val[1], vld1q_u16(at + 8)));
 #endif
    }
-   while (i < n)
+   /* Each colour to all the rows of its block, and no row copied to the next:
+    * that reads in wide pieces what was just written in narrow ones */
+   if (scale == 2)
    {
-      uint16_t *run;
-      unsigned  dy, len;
-      int       from;
-      if (!wrote[i])
-      {
-         i++;
-         continue;
-      }
-      from = i;
-      run  = dest + (unsigned)i * scale;
-      if (scale == 2)
-         for (; i < n && wrote[i]; i++)
+      for (; i < n; i++)
+         if (wrote[i])
          {
             const uint32_t two = pix[i] * 0x10001u;
-            memcpy(dest + i * 2, &two, sizeof(two));
+            uint16_t *at = dest + (unsigned)i * 2;
+            memcpy(at, &two, sizeof(two));
+            memcpy(at + gpu->vram_pitch, &two, sizeof(two));
          }
-      else
-         for (; i < n && wrote[i]; i++)
-         {
-            const uint32_t two = pix[i] * 0x10001u;
-            unsigned dx;
-            for (dx = 0; dx < scale; dx += 4)
-            {
-               memcpy(dest + (unsigned)i * scale + dx, &two, sizeof(two));
-               memcpy(dest + (unsigned)i * scale + dx + 2, &two, sizeof(two));
-            }
-         }
-      len = (unsigned)(i - from) * scale * sizeof(*run);
-      for (dy = 1; dy < scale; dy++)
-         memcpy(run + dy * gpu->vram_pitch, run, len);
+      return;
    }
+   for (; i < n; i++)
+   {
+      uint16_t *at = dest + (unsigned)i * scale;
+      unsigned  dx, dy;
+#if defined(__SSE2__)
+      const __m128i all = _mm_set1_epi16((short)pix[i]);
+#else
+      const uint16x8_t all = vdupq_n_u16(pix[i]);
+#endif
+      if (!wrote[i])
+         continue;
+      if (scale == 4)
+      {
+         /* two of them in a register, most often */
+         if (i + 1 < n && wrote[i + 1])
+         {
+#if defined(__SSE2__)
+            const __m128i both = _mm_unpacklo_epi64(all, _mm_set1_epi16((short)pix[i + 1]));
+            for (dy = 0; dy < 4; dy++, at += gpu->vram_pitch)
+               _mm_storeu_si128((__m128i*)at, both);
+#else
+            const uint16x8_t both = vcombine_u16(vget_low_u16(all), vdup_n_u16(pix[i + 1]));
+            for (dy = 0; dy < 4; dy++, at += gpu->vram_pitch)
+               vst1q_u16(at, both);
+#endif
+            i++;
+         }
+         else
+            for (dy = 0; dy < 4; dy++, at += gpu->vram_pitch)
+#if defined(__SSE2__)
+               _mm_storel_epi64((__m128i*)at, all);
+#else
+               vst1_u16(at, vget_low_u16(all));
+#endif
+      }
+      else
+         for (dy = 0; dy < scale; dy++, at += gpu->vram_pitch)
+            for (dx = 0; dx < scale; dx += 8)
+#if defined(__SSE2__)
+               _mm_storeu_si128((__m128i*)(at + dx), all);
+#else
+               vst1q_u16(at + dx, all);
+#endif
+   }
+}
+
+/* A flat sprite's row at an upscale: each native pixel's color over its whole
+ * block, blended with and masked by what the block's first one is */
+GPU_SPAN_INLINE bool sprite_flat_row(PS_GPU *gpu, int32_t x, int32_t y,
+      int32_t w, const uint16_t fill_color, const int BM_VAL, const int ME_LIT)
+{
+   const unsigned scale = gpu->upscale_factor;
+   uint16_t *row = gpu->vram + (uint32_t)(y & 511) * gpu->native_row_stride
+      + (uint32_t)x * scale;
+   if (gpu->ov_view)
+      return false;
+   if (BM_VAL < 0 && !ME_LIT)
+   {
+      unsigned i;
+      for (i = 0; i < scale; i++, row += gpu->vram_pitch)
+         gpu_fill_span(row, (unsigned)w * scale,
+               (fill_color & 0x7FFF) | gpu->MaskSetOR);
+      return true;
+   }
+   while (w > 0)
+   {
+      const int n = w < SPR_COLUMNS ? (int)w : SPR_COLUMNS;
+      uint16_t  pix[SPR_COLUMNS];
+      uint8_t   wrote[SPR_COLUMNS];
+      int       i;
+      for (i = 0; i < n; i++)
+      {
+         pix[i]   = row[(unsigned)i * scale];
+         wrote[i] = (uint8_t)(!ME_LIT || !(pix[i] & 0x8000));
+      }
+      gpu_flat_row(gpu, pix, 0, n, fill_color, BM_VAL, ME_LIT);
+      sprite_row_put(gpu, row, pix, wrote, n);
+      row += (unsigned)n * scale;
+      w   -= n;
+   }
+   return true;
 }
 
 /* A row's texels to VRAM: one for all depths, flips and lanes. x + w is
@@ -552,6 +614,7 @@ GPU_SPAN_INLINE bool sprite_row(PS_GPU *gpu, const sprite_columns *cols,
 #else
 #define SPR_ROW(T_LIT, BM_TAG, TM_LIT, ME_LIT) NULL
 #define sprite_row(gpu, cols, x, y, w, v, color, MO_LIT, TRACK, draw) false
+#define sprite_flat_row(gpu, x, y, w, fill_color, BM_VAL, ME_LIT) false
 #endif
 
 /* TRACK_LIT: drawn by a lane drawing bands, its rows and its texture
@@ -629,15 +692,17 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
             gpu->DrawTimeAvail -= suck_time; \
          } \
          x = x_start; \
-         /* Textured rows, and flat ones at 1x, are drawn eight pixels at \
-          * a time; the run is within [ClipX0,ClipX1] so it never crosses \
-          * the x==1024 VRAM wrap. */ \
+         /* Rows are drawn eight pixels at a time; the run is within \
+          * [ClipX0,ClipX1] so it never crosses the x==1024 VRAM wrap. */ \
          if (!(T_LIT) && gpu->upscale_factor == 1) \
          { \
             int _vn = sprite_fill_row(gpu, x_start, y, x_bound - x_start, \
                   fill_color, (BM_VAL), (ME_LIT)); \
             x = x_start + _vn; \
          } \
+         else if (!(T_LIT) && x_bound > x_start && sprite_flat_row(gpu, \
+                  x_start, y, x_bound - x_start, fill_color, (BM_VAL), (ME_LIT))) \
+            x = x_bound; \
          /* (all its texels are of one row) */ \
          if ((T_LIT) && x_bound > x_start \
                && (uint32_t)(y & 511) == (v & gpu->SUCV.TWY_AND) + gpu->SUCV.TWY_ADD \
