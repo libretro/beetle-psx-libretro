@@ -5599,13 +5599,16 @@ unsigned GPU_get_display_change_count(void)
 
 void GPU_set_dither_scale(uint8_t factor)
 {
-   unsigned x;
+   unsigned x, y;
    if (factor == GPU.dither_scale)
       return;
    gpu_thread_settle();
    GPU.dither_scale = factor;
    for (x = 0; x < sizeof(gpu_dither_columns); x++)
       gpu_dither_columns[x] = (x / factor) & 3;
+   for (y = 0; y < 4; y++)
+      for (x = 0; x < 4u * PSX_MAX_RESOLUTION_SCALE + 8; x++)
+         gpu_dither_wide[y][x] = dither_table[y][(x / factor) & 3];
 }
 
 uint8_t GPU_get_upscale_factor(void)

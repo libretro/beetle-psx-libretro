@@ -18,7 +18,7 @@
  * the probe counts how long it waited for the GPU each frame: that hash is
  * the same at every resolution, as emulated GPU timing must be.
  *
- * usage: gpu_span_test <core> <1x|2x|4x> [deinterlacer]
+ * usage: gpu_span_test <core> <1x|2x|4x|8x|16x> [deinterlacer]
  * With a deinterlacer's name the picture is an interlaced one of 480 lines
  * and one of 240 by turns, changing while the list is drawn,
  * and the list ends with polygons that skip the lines of the field shown.
@@ -97,6 +97,8 @@ static const struct pinned pins[] =
    { "1x", NULL, 0x017fd5fbu, 0xde0df6d5u, PINNED_RAM },
    { "2x", NULL, 0xa14e7bedu, 0xd3c25a6du, PINNED_RAM },
    { "4x", NULL, 0x01939ea6u, 0x370eef0du, PINNED_RAM },
+   { "8x", NULL, 0xd82a8276u, 0xb96ee355u, PINNED_RAM },
+   { "16x", NULL, 0xdd6a1a34u, 0xb51933fdu, PINNED_RAM },
    { "1x", "weave", 0x86860ddbu, 0x39607d35u, PINNED_RAM_INTER },
    { "2x", "weave", 0x8b7a7b10u, 0xeeababc5u, PINNED_RAM_INTER },
    { "1x", "off",   0xee1ee741u, 0x7c385525u, PINNED_RAM_INTER },
@@ -730,7 +732,7 @@ int main(int argc, char **argv)
 
    if (argc < 3)
    {
-      fprintf(stderr, "usage: %s <core> <1x|2x|4x> [deinterlacer]\n", argv[0]);
+      fprintf(stderr, "usage: %s <core> <1x|2x|4x|8x|16x> [deinterlacer]\n", argv[0]);
       return 2;
    }
    resolution = argv[2];

@@ -167,6 +167,9 @@ static void ov_texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v);
 /* Column phases shared by the raster lanes, rebuilt after they settle
  * (defined in gpu.c) */
 extern GPU_DRAW_LOCAL uint8_t gpu_dither_columns[1024 * PSX_MAX_RESOLUTION_SCALE];
+/* dither_table's rows at the dither scale, for eight pixels from any place
+ * in the pattern, which repeats every four native ones */
+extern GPU_DRAW_LOCAL int16_t gpu_dither_wide[4][4 * PSX_MAX_RESOLUTION_SCALE + 8];
 
 /* Whether the processor has what GPU_TABLE_WALK's functions are made of */
 #ifdef GPU_TABLE_RUNTIME
@@ -1152,6 +1155,7 @@ static INLINE void gpu_dispatch_command(PS_GPU *g, uint32_t cc, bool cont,
 #ifndef GPU_DRAW_PART
 gpu_overlay_t gpu_ov;
 GPU_DRAW_LOCAL uint8_t gpu_dither_columns[1024 * PSX_MAX_RESOLUTION_SCALE];
+GPU_DRAW_LOCAL int16_t gpu_dither_wide[4][4 * PSX_MAX_RESOLUTION_SCALE + 8];
 #ifdef GPU_TABLE_RUNTIME
 GPU_DRAW_LOCAL bool gpu_has_table;
 #endif

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Software rasterizer span lane: a fixed GP0 stream covering every textured
-# span variant hashes to the scalar renderer's VRAM and frame at 1x, 2x and
-# 4x, and in interlaced pictures, with the same emulated GPU timing at each
+# span variant hashes to the scalar renderer's VRAM and frame at 1x to
+# 16x, and in interlaced pictures, with the same emulated GPU timing at each
 # (see gpu_span_test.c).  Runs against an already built core; for an ARM
 # build, CC=aarch64-linux-gnu-gcc RUN="qemu-aarch64 -L /usr/aarch64-linux-gnu".
 #
@@ -38,7 +38,7 @@ trap 'rm -rf "$WORK"' EXIT
 HOST="$(pwd)/$HOST"
 
 fail=0
-for res in 1x 2x 4x "1x weave" "2x weave" "1x off" "2x off"; do
+for res in 1x 2x 4x 8x 16x "1x weave" "2x weave" "1x off" "2x off"; do
    (cd "$WORK" && ${RUN:-} "$HOST" "$CORE" $res) || fail=1
 done
 
@@ -74,9 +74,12 @@ pgxp()
    fi
 }
 # (compilers for 64-bit ARM join a multiplication and an addition into one
-# that rounds once: PGXP's vertices are a little other ones there)
+# that rounds once: PGXP's vertices are a little other ones there. Which they
+# join can change with pgxp/ or the GTE's code: a core built with
+# -ffp-contract=off has the sums below for all others, and then these three
+# are to follow.)
 case "$($CC -dumpmachine)" in
-   aarch64*|arm64*) p1=1765113834 p2=517718065  p4=2084604746 ;;
+   aarch64*|arm64*) p1=773046837  p2=822366185  p4=3087300099 ;;
    *)               p1=3049521767 p2=1038399420 p4=1950034634 ;;
 esac
 for thread in disabled enabled 4; do
