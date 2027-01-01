@@ -1,8 +1,9 @@
 #!/bin/sh
-# PGXP has the same precise corners from compiled code, whose loads and
-# stores are inline where they have nothing for it, as from the interpreter:
-# the pictures of gen_pgxp_exe.py's scenes on OpenGL at four times the
-# resolution are the same, and not those there are without PGXP.
+# PGXP has the same precise corners from compiled code, whose loads, stores
+# and moves between registers and the GTE's do its part of the work inline, as
+# from the interpreter: the pictures of gen_pgxp_exe.py's scenes on OpenGL at
+# four times the resolution are the same, and not those there are without
+# PGXP.
 #
 # usage: tools/lightrec/pgxp.sh [core] [first seed] [seeds]
 set -e

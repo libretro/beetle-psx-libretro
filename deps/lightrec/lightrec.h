@@ -158,7 +158,10 @@ struct lightrec_pgxp_alu_ops {
  * bit clear in words, RAM's from bit 0 on, and a register
  * that has none has no bit set in its flags; what is loaded has none then.
  * For a halfword load it is a whole number with no lower half: half_flags,
- * the number, and what its upper half is, 0.0 or -1.0. */
+ * the number, and what its upper half is, 0.0 or -1.0.
+ *
+ * A move between a register and the GTE's, and one from a register to
+ * another, takes all there is along but the flags to drop. */
 struct lightrec_pgxp_plain {
 	const u32 *words;
 	u32 scratch, patch;	/* the first bits of these */
@@ -167,6 +170,10 @@ struct lightrec_pgxp_plain {
 	u32 flags, count, value, upper;	/* offsets there, 32 bits each */
 	u32 low_flags;		/* of flags: those of the lower half */
 	u32 half_flags;
+	void *gte_data, *gte_ctrl;	/* the GTE's registers, as regs: of the
+					 * data registers not 12..15, 20..22,
+					 * nor those that are not storage */
+	u32 mfc2_drop, mtc2_drop;
 };
 
 #define LIGHTREC_WAIT_NO_VALUE 0x10000

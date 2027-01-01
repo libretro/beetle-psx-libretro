@@ -29,6 +29,15 @@ static void rec_pgxp_addu_identity(struct lightrec_cstate *state,
 		const struct block *block, u16 offset);
 static void rec_cp2_do_mtc2(struct lightrec_cstate *state,
 			    const struct block *block, u16 offset, u8 reg, u8 in_reg);
+static void rec_pgxp_move(struct lightrec_cstate *cstate,
+			  const struct block *block, const void *from,
+			  u8 from_no, const void *to, u8 to_no, u32 drop);
+static void rec_cp2_word_mfc2(struct lightrec_cstate *state,
+			      const struct block *block, u8 reg, u8 out_reg);
+static void rec_cp2_word_mtc2(struct lightrec_cstate *state,
+			      const struct block *block, u8 reg, u8 in_reg);
+static void rec_cp2_word_ctc2(struct lightrec_cstate *state,
+			      const struct block *block, u8 reg, u8 in_reg);
 /* A move of this data register goes through cop2_notify (a control
  * register's: pass 0) */
 static bool rec_cop2_notified(const struct lightrec_cstate *state, u8 reg)
@@ -2252,10 +2261,18 @@ static void rec_pgxp_addu_identity(struct lightrec_cstate *state,
 	jit_state_t *_jit = block->_jit;
 	union code c = block->opcode_list[offset].c;
 	union code identity = { .opcode = 0 };
+	const struct lightrec_pgxp_plain *plain = state->state->ops.pgxp_plain;
 
 	identity.r.op = OP_SPECIAL_ADDU;
 	identity.r.rs = c.r.rs;
 	identity.r.rd = c.r.rd;
+
+	if (plain && c.r.rs && !is_big_endian()) {
+		if (c.r.rd && c.r.rs != c.r.rd)
+			rec_pgxp_move(state, block, plain->regs, c.r.rs,
+				      plain->regs, c.r.rd, 0);
+		return;
+	}
 
 	lightrec_clean_reg_if_loaded(reg_cache, _jit, c.r.rd, false);
 	call_to_c_wrapper(state, block, identity.opcode,
@@ -2850,6 +2867,12 @@ static void rec_load_once(struct lightrec_cstate *cstate,
 /* The most registers rec_pgxp_plain_access() holds at a time */
 #define PGXP_PLAIN_REGS	5
 
+/* The GTE's data registers whose moves are PGXP's own: of a FIFO, whose place
+ * there changes, and those that are others' bits or a count */
+#define PGXP_GTE_NOT_PLAIN	0xf070f000
+
+static unsigned int cp2d_i_offset(u8 reg);
+
 static bool rec_pgxp_plain(const struct lightrec_cstate *cstate,
 			   const struct opcode *op)
 {
@@ -2870,17 +2893,20 @@ static bool rec_pgxp_plain(const struct lightrec_cstate *cstate,
 		return op->i.rt;
 	case OP_SB:
 		return true;
+	case OP_LWC2:
+		return !(PGXP_GTE_NOT_PLAIN & BIT(op->i.rt));
 	default:
 		return false;
 	}
 }
 
-static jit_pointer_t rec_pgxp_reg(const struct lightrec_cstate *cstate, u8 reg,
-				  u32 field)
+static jit_pointer_t rec_pgxp_reg(const struct lightrec_cstate *cstate,
+				  union code c, u32 field)
 {
 	const struct lightrec_pgxp_plain *plain = cstate->state->ops.pgxp_plain;
+	const void *regs = c.i.op == OP_LWC2 ? plain->gte_data : plain->regs;
 
-	return (jit_pointer_t)((uintptr_t)plain->regs + reg * plain->stride + field);
+	return (jit_pointer_t)((uintptr_t)regs + c.i.rt * plain->stride + field);
 }
 
 /* tmp has an address less *base. Where it is in the len bytes at 'at', give
@@ -2930,6 +2956,7 @@ static void rec_pgxp_plain_access(struct lightrec_cstate *cstate,
 	const u8 rt_no = c.i.rt;
 	bool store = c.i.op == OP_SB || c.i.op == OP_SH || c.i.op == OP_SW;
 	bool half = c.i.op == OP_LH || c.i.op == OP_LHU;
+	bool cop2 = c.i.op == OP_LWC2;
 	/* what a load of a byte leaves does not depend on the word */
 	bool look = c.i.op != OP_LB && c.i.op != OP_LBU;
 	u32 patch_len = rec_patch_len(state);
@@ -2981,7 +3008,7 @@ static void rec_pgxp_plain_access(struct lightrec_cstate *cstate,
 
 	if (store) {
 		if (c.i.op != OP_SB) {
-			jit_ldi_ui(tmp2, rec_pgxp_reg(cstate, rt_no, plain->flags));
+			jit_ldi_ui(tmp2, rec_pgxp_reg(cstate, c, plain->flags));
 			if (c.i.op == OP_SH)
 				jit_andi(tmp2, tmp2, plain->low_flags);
 			to_io[nb_io++] = jit_bnei(tmp2, 0);
@@ -2991,20 +3018,20 @@ static void rec_pgxp_plain_access(struct lightrec_cstate *cstate,
 		if (!look)
 			jit_movi(tmp2, 0);
 		/* (tmp2 is 0) */
-		jit_sti_i(rec_pgxp_reg(cstate, rt_no, plain->count), tmp2);
+		jit_sti_i(rec_pgxp_reg(cstate, c, plain->count), tmp2);
 		if (c.i.op == OP_LHU)
-			jit_sti_i(rec_pgxp_reg(cstate, rt_no, plain->upper), tmp2);
+			jit_sti_i(rec_pgxp_reg(cstate, c, plain->upper), tmp2);
 		if (half)
 			jit_movi(tmp2, plain->half_flags);
-		jit_sti_i(rec_pgxp_reg(cstate, rt_no, plain->flags), tmp2);
+		jit_sti_i(rec_pgxp_reg(cstate, c, plain->flags), tmp2);
 
 		jit_new_node_www(rec_indexed(code), tmp2, ram, tmp);
 		if (half)
-			jit_sti_i(rec_pgxp_reg(cstate, rt_no, plain->value), tmp2);
+			jit_sti_i(rec_pgxp_reg(cstate, c, plain->value), tmp2);
 		if (c.i.op == OP_LH) {
 			jit_rshi(word, tmp2, 31);
 			jit_andi(word, word, 0xbf800000);
-			jit_sti_i(rec_pgxp_reg(cstate, rt_no, plain->upper), word);
+			jit_sti_i(rec_pgxp_reg(cstate, c, plain->upper), word);
 		}
 	}
 	lightrec_free_reg(reg_cache, word);
@@ -3012,6 +3039,8 @@ static void rec_pgxp_plain_access(struct lightrec_cstate *cstate,
 	lightrec_free_reg(reg_cache, tmp);
 	if (store) {
 		lightrec_free_reg(reg_cache, rt);
+	} else if (cop2) {
+		jit_stxi_i(cp2d_i_offset(rt_no), LIGHTREC_REG_STATE, tmp2);
 	} else {
 		rt = lightrec_alloc_reg_out(reg_cache, _jit, rt_no,
 					    is_unsigned ? REG_EXT | REG_ZEXT : REG_EXT);
@@ -3039,10 +3068,101 @@ static void rec_pgxp_plain_access(struct lightrec_cstate *cstate,
 	if (store)
 		lightrec_free_reg(reg_cache, rt);
 	lightrec_free_reg(reg_cache, tmp);
-	rec_io(cstate, block, offset, store, !store);
+	rec_io(cstate, block, offset, store, !store && !cop2);
 	lightrec_regcache_rejoin_branch(reg_cache, _jit, &join_regs);
 
 	jit_patch(to_end);
+}
+
+/* PGXP's half of a move from register from_no of 'from' to register to_no of
+ * 'to': all it has there but the flags in 'drop', or that there is nothing. A
+ * value has the word that it is of, and is none to who finds the register with
+ * another: whether it still has this one is not looked at here. */
+static void rec_pgxp_move(struct lightrec_cstate *cstate,
+			  const struct block *block, const void *from,
+			  u8 from_no, const void *to, u8 to_no, u32 drop)
+{
+	const struct lightrec_pgxp_plain *plain = cstate->state->ops.pgxp_plain;
+	struct regcache *reg_cache = cstate->reg_cache;
+	jit_state_t *_jit = block->_jit;
+	uintptr_t src = (uintptr_t)from + from_no * plain->stride;
+	uintptr_t dst = (uintptr_t)to + to_no * plain->stride;
+	uintptr_t first = src < dst ? src : dst;
+	jit_word_t src_at = src - first, dst_at = dst - first;
+	jit_node_t *to_plain, *to_end;
+	u8 base, flags, tmp;
+	u32 field;
+
+	_jit_note(block->_jit, __FILE__, __LINE__);
+
+	base  = lightrec_alloc_reg_temp(reg_cache, _jit);
+	flags = lightrec_alloc_reg_temp(reg_cache, _jit);
+	tmp   = lightrec_alloc_reg_temp(reg_cache, _jit);
+
+	jit_movi(base, first);
+	jit_ldxi_ui(flags, base, src_at + plain->flags);
+	to_plain = jit_beqi(flags, 0);
+
+	/* By field: a wide load of what was just stored in parts waits */
+	for (field = 0; field < plain->stride; field += sizeof(u32)) {
+		if (field == plain->flags)
+			continue;
+		jit_ldxi_i(tmp, base, src_at + field);
+		jit_stxi_i(dst_at + field, base, tmp);
+	}
+	if (drop)
+		jit_andi(flags, flags, (u32)~drop);
+	jit_stxi_i(dst_at + plain->flags, base, flags);
+	to_end = jit_jmpi();
+
+	jit_patch(to_plain);
+	/* (flags is 0) */
+	jit_stxi_i(dst_at + plain->flags, base, flags);
+	jit_stxi_i(dst_at + plain->count, base, flags);
+	jit_patch(to_end);
+
+	lightrec_free_reg(reg_cache, tmp);
+	lightrec_free_reg(reg_cache, flags);
+	lightrec_free_reg(reg_cache, base);
+}
+
+/* MFC2, MTC2 and CTC2 while PGXP follows them, all inline */
+static bool rec_pgxp_gte_move(struct lightrec_cstate *cstate,
+			      const struct block *block, u16 offset)
+{
+	const struct lightrec_ops *ops = &cstate->state->ops;
+	const struct lightrec_pgxp_plain *plain = ops->pgxp_plain;
+	const struct opcode *op = &block->opcode_list[offset];
+	const union code c = op->c;
+	u8 rd = c.r.rd, rt = c.r.rt;
+
+	if (!plain || !ops->pgxp_mfc2 || !ops->pgxp_mtc2 || !rt
+	    || is_big_endian())
+		return false;
+
+	switch (c.r.rs) {
+	case OP_CP2_BASIC_MFC2:
+		if ((PGXP_GTE_NOT_PLAIN & BIT(rd)) || rec_mfc_is_delayed(cstate, op))
+			return false;
+		rec_cp2_word_mfc2(cstate, block, rd, rt);
+		rec_pgxp_move(cstate, block, plain->gte_data, rd,
+			      plain->regs, rt, plain->mfc2_drop);
+		return true;
+	case OP_CP2_BASIC_MTC2:
+		if (PGXP_GTE_NOT_PLAIN & BIT(rd))
+			return false;
+		rec_cp2_word_mtc2(cstate, block, rd, rt);
+		rec_pgxp_move(cstate, block, plain->regs, rt,
+			      plain->gte_data, rd, plain->mtc2_drop);
+		return true;
+	case OP_CP2_BASIC_CTC2:
+		rec_cp2_word_ctc2(cstate, block, rd, rt);
+		rec_pgxp_move(cstate, block, plain->regs, rt,
+			      plain->gte_ctrl, rd, 0);
+		return true;
+	default:
+		return false;
+	}
 }
 
 static void rec_store_mode(struct lightrec_cstate *state,
@@ -4000,12 +4120,6 @@ static void rec_cp2_do_mfc2(struct lightrec_cstate *state,
 			    const struct block *block, u16 offset,
 			    u8 reg, u8 out_reg)
 {
-	struct regcache *reg_cache = state->reg_cache;
-	jit_state_t *_jit = block->_jit;
-	const u32 zext_regs = 0x300f0080;
-	u8 rt, tmp, tmp2, tmp3, out, flags;
-	unsigned int i;
-
 	_jit_name(block->_jit, __func__);
 
 	if (rec_cop2_notified(state, reg) ||
@@ -4014,6 +4128,18 @@ static void rec_cp2_do_mfc2(struct lightrec_cstate *state,
 		rec_mfc(state, block, offset);
 		return;
 	}
+
+	rec_cp2_word_mfc2(state, block, reg, out_reg);
+}
+
+static void rec_cp2_word_mfc2(struct lightrec_cstate *state,
+			      const struct block *block, u8 reg, u8 out_reg)
+{
+	struct regcache *reg_cache = state->reg_cache;
+	jit_state_t *_jit = block->_jit;
+	const u32 zext_regs = 0x300f0080;
+	u8 rt, tmp, tmp2, tmp3, out, flags;
+	unsigned int i;
 
 	flags = (zext_regs & BIT(reg)) ? REG_ZEXT : REG_EXT;
 	rt = lightrec_alloc_reg_out(reg_cache, _jit, out_reg, flags);
@@ -4081,6 +4207,9 @@ static void rec_cp2_basic_MFC2(struct lightrec_cstate *state,
 {
 	const union code c = block->opcode_list[offset].c;
 
+	if (rec_pgxp_gte_move(state, block, offset))
+		return;
+
 	rec_cp2_do_mfc2(state, block, offset, c.r.rd, c.r.rt);
 }
 
@@ -4125,10 +4254,6 @@ static void rec_cp2_do_mtc2(struct lightrec_cstate *state,
 			    const struct block *block, u16 offset,
 			    u8 reg, u8 in_reg)
 {
-	struct regcache *reg_cache = state->reg_cache;
-	jit_state_t *_jit = block->_jit;
-	u8 rt, tmp, tmp2, flags = 0;
-
 	_jit_name(block->_jit, __func__);
 
 	if (rec_cop2_notified(state, reg)) {
@@ -4136,6 +4261,16 @@ static void rec_cp2_do_mtc2(struct lightrec_cstate *state,
 		rec_mtc(state, block, offset);
 		return;
 	}
+
+	rec_cp2_word_mtc2(state, block, reg, in_reg);
+}
+
+static void rec_cp2_word_mtc2(struct lightrec_cstate *state,
+			      const struct block *block, u8 reg, u8 in_reg)
+{
+	struct regcache *reg_cache = state->reg_cache;
+	jit_state_t *_jit = block->_jit;
+	u8 rt, tmp, tmp2, flags = 0;
 
 	if (reg == 31)
 		return;
@@ -4206,18 +4341,21 @@ static void rec_cp2_basic_MTC2(struct lightrec_cstate *state,
 {
 	const union code c = block->opcode_list[offset].c;
 
+	if (rec_pgxp_gte_move(state, block, offset))
+		return;
+
 	rec_cp2_do_mtc2(state, block, offset, c.r.rd, c.r.rt);
 }
 
 static void rec_cp2_basic_CTC2(struct lightrec_cstate *state,
 			       const struct block *block, u16 offset)
 {
-	struct regcache *reg_cache = state->reg_cache;
 	const union code c = block->opcode_list[offset].c;
-	jit_state_t *_jit = block->_jit;
-	u8 rt, tmp, tmp2;
 
 	_jit_name(block->_jit, __func__);
+
+	if (rec_pgxp_gte_move(state, block, offset))
+		return;
 
 	if (rec_cop2_notified(state, 0)) {
 		/* We must call cop2_notify, handle that in C. */
@@ -4225,9 +4363,19 @@ static void rec_cp2_basic_CTC2(struct lightrec_cstate *state,
 		return;
 	}
 
-	rt = lightrec_alloc_reg_in(reg_cache, _jit, c.r.rt, 0);
+	rec_cp2_word_ctc2(state, block, c.r.rd, c.r.rt);
+}
 
-	switch (c.r.rd) {
+static void rec_cp2_word_ctc2(struct lightrec_cstate *state,
+			      const struct block *block, u8 reg, u8 in_reg)
+{
+	struct regcache *reg_cache = state->reg_cache;
+	jit_state_t *_jit = block->_jit;
+	u8 rt, tmp, tmp2;
+
+	rt = lightrec_alloc_reg_in(reg_cache, _jit, in_reg, 0);
+
+	switch (reg) {
 	case 4:
 	case 12:
 	case 20:
@@ -4235,7 +4383,7 @@ static void rec_cp2_basic_CTC2(struct lightrec_cstate *state,
 	case 27:
 	case 29:
 	case 30:
-		jit_stxi_s(cp2c_s_offset(c.r.rd), LIGHTREC_REG_STATE, rt);
+		jit_stxi_s(cp2c_s_offset(reg), LIGHTREC_REG_STATE, rt);
 		break;
 	case 31:
 		tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
@@ -4255,7 +4403,7 @@ static void rec_cp2_basic_CTC2(struct lightrec_cstate *state,
 		break;
 
 	default:
-		jit_stxi_i(cp2c_i_offset(c.r.rd), LIGHTREC_REG_STATE, rt);
+		jit_stxi_i(cp2c_i_offset(reg), LIGHTREC_REG_STATE, rt);
 	}
 
 	lightrec_free_reg(reg_cache, rt);

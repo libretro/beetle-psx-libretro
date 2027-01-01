@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""PS-X EXE: precise corners moved about by loads and stores of every width.
+"""PS-X EXE: precise corners moved about by loads and stores of every width,
+and by moves to the GTE's registers and back.
 
-Every frame projects corners with the GTE, moves them between registers, RAM
-and the scratchpad as words and as halves, among plain numbers, bytes and
+Every frame projects corners with the GTE, moves them between registers, its
+own and the GTE's, RAM and the scratchpad as words and as halves, among plain numbers, bytes and
 zeros that are moved and stored over them the same way, and draws triangles
 of the words that hold a corner's two halves in the end, whichever they are.
 (Not 0: Lightrec stores $zero for a register it knows to be 0, whose places
@@ -20,6 +21,9 @@ SCRATCH = 0x1f800000
 rnd = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
 WORDS = 12                      # in either
 REGS = list(range(8, 16))       # what is moved about
+# Of the GTE's: words the projection leaves alone, and a half of one
+DATA = [2, 4, 6, 3]
+CONTROL = [8, 9, 16, 17]
 GPU, AT_RAM, AT_SCRATCH, TICK, T = 16, 17, 18, 19, 24
 code = []
 
@@ -35,7 +39,7 @@ def li(rt, value):
 def here():
     return BASE + 4 * len(code)
 
-def cop2(op, rt, rd):           # MFC2, CTC2, MTC2: 0, 6, 4
+def cop2(op, rt, rd):           # MFC2, CFC2, MTC2, CTC2: 0, 2, 4, 6
     return 18 << 26 | op << 21 | rt << 16 | rd << 11
 
 # What follows is code of its own: compiled apart, and again once it is known
@@ -64,6 +68,8 @@ def place(half):
 
 regs = {n: (OTHER, OTHER) for n in REGS}
 mem = {}
+data = {n: (OTHER, OTHER) for n in DATA}
+control = {n: (OTHER, OTHER) for n in CONTROL}
 
 def where():
     n = rnd.randrange(2 * WORDS)
@@ -76,7 +82,7 @@ def project():
          0, 0x4a180001, 0, 0)
 
 def step():
-    kind = rnd.randrange(20)
+    kind = rnd.randrange(34)
     n, base, at = where()
     r = rnd.choice(REGS)
     half = rnd.randrange(2)
@@ -111,6 +117,51 @@ def step():
     elif kind == 18:                                    # a plain place
         li(r, rnd.randrange(1, 200) << 16 | rnd.randrange(1, 300))
         regs[r] = (SMALL, SMALL)
+    elif kind < 22:                                     # MTC2
+        g = rnd.choice(DATA)
+        emit(cop2(4, r, g), 0)
+        data[g] = regs[r] if g != 3 else (OTHER, OTHER)
+    elif kind < 24:                                     # MFC2
+        g = rnd.choice(DATA)
+        emit(cop2(0, r, g), 0)
+        regs[r] = data[g]
+    elif kind < 26:                                     # CTC2, CFC2
+        g = rnd.choice(CONTROL)
+        if kind == 24:
+            emit(cop2(6, r, g), 0)
+            control[g] = regs[r]
+        else:
+            emit(cop2(2, r, g), 0)
+            regs[r] = control[g]
+    elif kind == 26:                                    # LWC2
+        g = rnd.choice(DATA)
+        emit(i(50, base, g, at), 0)
+        data[g] = mem[n] if g != 3 else (OTHER, OTHER)
+    elif kind == 27:                                    # SWC2
+        g = rnd.choice(DATA)
+        emit(i(58, base, g, at))
+        mem[n] = data[g]
+    elif kind < 31:                                     # ADDU r, other, $zero
+        other = rnd.choice(REGS)
+        emit(other << 21 | r << 11 | 0x21)
+        regs[r] = regs[other]
+    elif kind < 33:                                     # a corner's x in
+        # front of a number that was a halfword in all of these
+        xs = [n for n in REGS if regs[n][0] in (X, Y)]
+        if not xs:
+            return
+        x = rnd.choice(xs)
+        g = rnd.choice(DATA[:-1])
+        c = rnd.choice(CONTROL)
+        other, last = rnd.sample([n for n in REGS if n != x], 2)
+        emit(i(37, base, other, at + 2 * half), 0,
+             cop2(4, other, g), 0, cop2(0, last, g), 0,
+             last << 21 | other << 11 | 0x21,
+             cop2(6, other, c), 0, cop2(2, last, c), 0,
+             i(43, base, last, at), i(41, base, x, at))
+        number = SMALL if place(mem[n][half]) else OTHER
+        regs[other] = regs[last] = data[g] = control[c] = (mem[n][half], number)
+        mem[n] = (regs[x][0], number)
     else:                                               # and zero
         emit(i(43, base, 0, at))
         mem[n] = (SMALL, SMALL)

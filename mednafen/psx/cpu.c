@@ -3653,6 +3653,8 @@ static struct lightrec_pgxp_plain pgxp_plain = {
 	.upper      = offsetof(PGXP_value, y),
 	.low_flags  = 0xff,
 	.half_flags = VALID_1,
+	.mfc2_drop  = PGXP_COLOR,
+	.mtc2_drop  = PGXP_DEPTH_TAGS,
 };
 
 static int lightrec_plugin_init(PS_CPU *self)
@@ -3744,6 +3746,8 @@ static int lightrec_plugin_init(PS_CPU *self)
       pgxp_plain.scratch = PGXP_ConvertAddress(0x1F800000);
       pgxp_plain.patch   = PGXP_ConvertAddress(PSX_PATCH_MEM_BASE);
       pgxp_plain.regs    = CPU_reg;
+      pgxp_plain.gte_data = PGXP_GTE_DataReg(0);
+      pgxp_plain.gte_ctrl = GTE_ctrl_reg;
       pgxp_ops.pgxp_plain = pgxp_ops.pgxp_addu_identity
             && PGXP_RAMWordCount * 4 == MainRAM->size ? &pgxp_plain : NULL;
 
