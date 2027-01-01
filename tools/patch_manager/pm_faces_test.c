@@ -178,13 +178,13 @@ static uint32_t sum(uint32_t s, const uint8_t *p, uint32_t n)
    return s;
 }
 
-/* Where a face's corner is: mostly one of 64, now and then one FAR from it,
+/* Where a face's corner is: mostly one of 64, now and then one CORNER_FAR from it,
  * or halfway to the next */
-#define FAR 0x2000u
+#define CORNER_FAR 0x2000u
 static uint32_t corner_at(void)
 {
    const uint32_t v = rnd() >> 9;
-   return (v & 63) * 8 + ((v & 0x1C0) ? 0 : FAR) + ((v & 0xE00) ? 0 : 4);
+   return (v & 63) * 8 + ((v & 0x1C0) ? 0 : CORNER_FAR) + ((v & 0xE00) ? 0 : 4);
 }
 
 /* A model with up to 12 faces of each kind, the GTE set up to look at it,
@@ -197,7 +197,7 @@ static void model(void)
 
    for (i = 0; i < 2 * 64; i++)
    {
-      const uint32_t at = BASE + 8 * (i & 63) + (i >> 6) * FAR;
+      const uint32_t at = BASE + 8 * (i & 63) + (i >> 6) * CORNER_FAR;
       put(at, ((rnd() >> 8) % 900 - 450) << 16
             | (((rnd() >> 8) % 1200 - 600) & 0xFFFFu));
       put(at + 4, ((rnd() >> 8) % 900 - 450) & 0xFFFFu);
