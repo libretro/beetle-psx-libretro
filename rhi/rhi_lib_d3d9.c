@@ -164,6 +164,7 @@ static uint16_t                    rhi_d3d9_upload_words[RHI_D3D9_VRAM_W * RHI_D
 /* A part of the picture with an upload in it, and what was made of it.
  * With more of them than this the last one takes in the rest. */
 struct rhi_d3d9_reuse { struct rhi_d3d9_area reuse_of, reuse_made; };
+#define RHI_D3D9_MARGIN       8          /* around what has samples */
 #define RHI_D3D9_HALVES       4          /* Adaptive Smoothing at 16x */
 #define RHI_D3D9_MAX_REUSES   64
 /* Places in the picture made from what was drawn from a texture. With more
@@ -206,6 +207,17 @@ static struct
    /* VRAM as colours, d3d9_scale times the size, and what a copy goes by */
    IDirect3DTexture9 *d3d9_picture;
    IDirect3DTexture9 *d3d9_copied;
+   /* MSAA: what is drawn on in the picture's stead, as large, and how many
+    * samples it has; none without. The parts of it that are read are put
+    * together first, in the picture or wherever they are to go. */
+   IDirect3DSurface9 *d3d9_samples;
+   unsigned           d3d9_sample_count;
+   unsigned           d3d9_samples_wanted, d3d9_samples_asked;
+   /* They, and the depth buffer, start with this many pixels of nothing to
+    * the left and on top. What starts at a target's very edge can lose half
+    * a pixel there, where Direct3D 9 has the middle of the first one: no
+    * pixel is lost by it, but the half of its samples. 0 without samples. */
+   unsigned           d3d9_margin;
    /* As large as the picture; none without PGXP Depth Buffer */
    IDirect3DSurface9 *d3d9_depth;
    /* Supersampling: what is displayed, averaged across, and the shaders;
@@ -362,6 +374,14 @@ static unsigned rhi_d3d9_requested_scale(void)
    return scale;
 }
 
+/* Whether a pixel is tested at its top left corner, where the console has
+ * it: at native resolution, but not with samples, which are all around the
+ * place, so that a rectangle would end in the middle of them. */
+static bool rhi_d3d9_on_grid(void)
+{
+   return rhi_d3d9.d3d9_scale == 1 && !rhi_d3d9.d3d9_samples;
+}
+
 static unsigned rhi_d3d9_option_nearest(const char *key)
 {
    struct retro_variable var;
@@ -426,6 +446,10 @@ void rhi_d3d9_refresh_variables(void)
       else if (!strcmp(var.value, "JINC2"))
          rhi_d3d9.d3d9_filter = RHI_D3D9_JINC2;
    }
+   var.key   = BEETLE_OPT(msaa);
+   var.value = NULL;
+   rhi_d3d9.d3d9_samples_wanted = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value
+      ? (unsigned)strtoul(var.value, NULL, 10) : 1;
    var.key   = BEETLE_OPT(super_sampling);
    var.value = NULL;
    rhi_d3d9.d3d9_average_wanted = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var)
@@ -1021,7 +1045,7 @@ static bool rhi_d3d9_reads_first(const struct rhi_d3d9_draw_vertex *v, unsigned 
       const struct rhi_d3d9_area *texels, const struct rhi_d3d9_area *bounds)
 {
    /* (rhi_d3d9_texture_place) */
-   const float half = rhi_d3d9.d3d9_scale > 1 ? 0.5f : 0.0f;
+   const float half = rhi_d3d9_on_grid() ? 0.0f : 0.5f;
    const float right = (float)v->dv_page[0] + v->dv_u + half - v->dv_x;
    const float down  = (float)v->dv_page[1] + v->dv_v + half - v->dv_y;
    unsigned i;
@@ -1345,7 +1369,7 @@ static void rhi_d3d9_texture_place(struct rhi_d3d9_draw_vertex *v, unsigned coun
    const float x1 = v[1].dv_x - v[0].dv_x, y1 = v[1].dv_y - v[0].dv_y;
    const float x2 = v[2].dv_x - v[0].dv_x, y2 = v[2].dv_y - v[0].dv_y;
    const float across = x1 * y2 - x2 * y1;
-   const bool  above  = rhi_d3d9.d3d9_scale > 1;
+   const bool  above  = !rhi_d3d9_on_grid();
    unsigned i, k;
    if (across == 0.0f)
       return;
@@ -1588,7 +1612,7 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
          v[i].dv_y = precise[i].precise[1];
          if (deep)
             v[i].dv_q = nearest / precise[i].precise[2];
-         else if (rhi_d3d9.d3d9_scale == 1)
+         else if (rhi_d3d9_on_grid())
             rhi_d3d9_cut(&v[i]);
       }
       bounds = rhi_d3d9_bounds(v, 3);
@@ -1627,7 +1651,7 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
             v[i].dv_v *= v[i].dv_q;
          }
          rhi_d3d9_texture_place(v, 3);
-         if (rhi_d3d9.d3d9_scale == 1)
+         if (rhi_d3d9_on_grid())
          {
             for (i = 0; i < 3; i++)
                rhi_d3d9_cut(&v[i]);
@@ -1801,7 +1825,7 @@ static void rhi_d3d9_line(const PS_GPU *g, uint32_t cc, bool cont, const uint32_
    bounds = rhi_d3d9_bounds(end, 2);
    if (bounds.area_x1 - bounds.area_x0 >= 1024 || bounds.area_y1 - bounds.area_y0 >= 512)
       return;
-   if ((rhi_d3d9.d3d9_scale > 1 || rhi_d3d9.d3d9_wide) && rhi_d3d9_drawing_taken(g, blend))
+   if ((!rhi_d3d9_on_grid() || rhi_d3d9.d3d9_wide) && rhi_d3d9_drawing_taken(g, blend))
    {
       const bool wide = bounds.area_x1 - bounds.area_x0 > bounds.area_y1 - bounds.area_y0;
       float length, slant, from = 0.0f;
@@ -1818,7 +1842,7 @@ static void rhi_d3d9_line(const PS_GPU *g, uint32_t cc, bool cont, const uint32_
        * less than half a pixel aside; just between two the GPU takes the
        * lower one of a line that goes down to the right, and else the one
        * above or to the left. */
-      if (rhi_d3d9.d3d9_scale == 1)
+      if (rhi_d3d9_on_grid())
          from  = -0.5f + slant + (wide && slant >= 0.0f ? 1.0f / 256.0f : -1.0f / 256.0f);
       for (i = 0; i < 6; i++)
       {
@@ -2254,6 +2278,9 @@ static void rhi_d3d9_release_all(void)
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_vram);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_picture);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_copied);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_samples);
+   rhi_d3d9.d3d9_sample_count = 0;
+   rhi_d3d9.d3d9_margin       = 0;
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_depth);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_light);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_average_across);
@@ -2402,12 +2429,30 @@ again:
       }
    }
 
+   /* (as many samples as the device has of those asked for; the number is
+    * what Direct3D 9 calls it by) */
+   rhi_d3d9.d3d9_samples_asked = rhi_d3d9.d3d9_samples_wanted;
+   for (i = rhi_d3d9.d3d9_samples_wanted; i > 1 && !rhi_d3d9.d3d9_samples; i /= 2)
+      if (SUCCEEDED(IDirect3DDevice9_CreateRenderTarget(device, RHI_D3D9_VRAM_W * scale + RHI_D3D9_MARGIN,
+                  RHI_D3D9_VRAM_H * scale + RHI_D3D9_MARGIN, D3DFMT_A8R8G8B8, (D3DMULTISAMPLE_TYPE)i, 0, FALSE,
+                  &rhi_d3d9.d3d9_samples, NULL)))
+      {
+         rhi_d3d9.d3d9_sample_count = i;
+         rhi_d3d9.d3d9_margin       = RHI_D3D9_MARGIN;
+      }
+      else
+         rhi_d3d9.d3d9_samples = NULL;
+   if (rhi_d3d9.d3d9_samples_wanted > 1 && rhi_d3d9.d3d9_sample_count != rhi_d3d9.d3d9_samples_wanted && log_cb)
+      log_cb(RETRO_LOG_WARN, "[D3D9] the device has no %ux MSAA at this resolution: %s\n", rhi_d3d9.d3d9_samples_wanted,
+            rhi_d3d9.d3d9_sample_count == 8 ? "8x" : rhi_d3d9.d3d9_sample_count == 4 ? "4x"
+            : rhi_d3d9.d3d9_sample_count == 2 ? "2x" : "none");
+
    if (psx_pgxp_depth_buffer)
    {
       static const D3DFORMAT formats[] = { D3DFMT_D24X8, D3DFMT_D24S8, D3DFMT_D32 };
       for (i = 0; i < 3 && !rhi_d3d9.d3d9_depth; i++)
-         if (FAILED(IDirect3DDevice9_CreateDepthStencilSurface(device, RHI_D3D9_VRAM_W * scale, RHI_D3D9_VRAM_H * scale,
-                     formats[i], D3DMULTISAMPLE_NONE, 0, TRUE, &rhi_d3d9.d3d9_depth, NULL)))
+         if (FAILED(IDirect3DDevice9_CreateDepthStencilSurface(device, RHI_D3D9_VRAM_W * scale + rhi_d3d9.d3d9_margin,
+                     RHI_D3D9_VRAM_H * scale + rhi_d3d9.d3d9_margin, formats[i], (D3DMULTISAMPLE_TYPE)rhi_d3d9.d3d9_sample_count, 0, TRUE, &rhi_d3d9.d3d9_depth, NULL)))
             rhi_d3d9.d3d9_depth = NULL;
       if (!rhi_d3d9.d3d9_depth && log_cb)
          log_cb(RETRO_LOG_WARN, "[D3D9] there is no depth buffer: PGXP Depth Buffer does nothing\n");
@@ -2502,6 +2547,30 @@ bool rhi_d3d9_open(bool is_pal)
 
 /* ---- drawing ---- */
 
+/* @rect of the picture, where what it is drawn on has it */
+static void rhi_d3d9_past_margin(RECT *rect)
+{
+   rect->left   += (LONG)rhi_d3d9.d3d9_margin;
+   rect->top    += (LONG)rhi_d3d9.d3d9_margin;
+   rect->right  += (LONG)rhi_d3d9.d3d9_margin;
+   rect->bottom += (LONG)rhi_d3d9.d3d9_margin;
+}
+
+/* With the device held: what @texture is drawn on by, which of the picture
+ * is its samples when it has them. To be released. */
+static IDirect3DSurface9 *rhi_d3d9_drawn_on(IDirect3DTexture9 *texture)
+{
+   IDirect3DSurface9 *surface = NULL;
+   if (texture == rhi_d3d9.d3d9_picture && rhi_d3d9.d3d9_samples)
+   {
+      surface = rhi_d3d9.d3d9_samples;
+      IDirect3DSurface9_AddRef(surface);
+   }
+   else if (FAILED(IDirect3DTexture9_GetSurfaceLevel(texture, 0, &surface)))
+      surface = NULL;
+   return surface;
+}
+
 /* The state every draw here has: one rectangle, a texture sampled point
  * by point, nothing blended, tested or culled. All of it is set, since
  * the device may come back from the frontend in any state. */
@@ -2509,16 +2578,21 @@ static void rhi_d3d9_begin(IDirect3DTexture9 *target, unsigned width, unsigned h
       IDirect3DPixelShader9 *shader, IDirect3DTexture9 *texture, float texel_x, float texel_y)
 {
    IDirect3DDevice9  *device = rhi_d3d9.d3d9_device;
-   IDirect3DSurface9 *surface = NULL;
+   IDirect3DSurface9 *surface = rhi_d3d9_drawn_on(target);
+   const unsigned margin = target == rhi_d3d9.d3d9_picture ? rhi_d3d9.d3d9_margin : 0;
    D3DVIEWPORT9 viewport;
    float to_clip[4], texel[4];
 
-   if (SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel(target, 0, &surface)) && surface)
+   width  += margin;
+   height += margin;
+
+   /* (the depth buffer there was can be of other samples than the target) */
+   IDirect3DDevice9_SetDepthStencilSurface(device, NULL);
+   if (surface)
    {
       IDirect3DDevice9_SetRenderTarget(device, 0, surface);
       IDirect3DSurface9_Release(surface);
    }
-   IDirect3DDevice9_SetDepthStencilSurface(device, NULL);
    viewport.X      = 0;
    viewport.Y      = 0;
    viewport.Width  = width;
@@ -2541,6 +2615,8 @@ static void rhi_d3d9_begin(IDirect3DTexture9 *target, unsigned width, unsigned h
    IDirect3DDevice9_SetRenderState(device, D3DRS_COLORWRITEENABLE, 0xf);
    IDirect3DDevice9_SetRenderState(device, D3DRS_SRGBWRITEENABLE, FALSE);
    IDirect3DDevice9_SetRenderState(device, D3DRS_CLIPPLANEENABLE, 0);
+   IDirect3DDevice9_SetRenderState(device, D3DRS_MULTISAMPLEANTIALIAS, TRUE);
+   IDirect3DDevice9_SetRenderState(device, D3DRS_MULTISAMPLEMASK, 0xfffffffful);
 
    IDirect3DDevice9_SetTexture(device, 0, (IDirect3DBaseTexture9 *)texture);
    IDirect3DDevice9_SetSamplerState(device, 0, D3DSAMP_MINFILTER, D3DTEXF_POINT);
@@ -2556,8 +2632,8 @@ static void rhi_d3d9_begin(IDirect3DTexture9 *target, unsigned width, unsigned h
    /* (rect.vs.asm: pixels to clip space, Direct3D 9's half pixel included) */
    to_clip[0] = 2.0f / (float)width;
    to_clip[1] = -2.0f / (float)height;
-   to_clip[2] = -1.0f - 1.0f / (float)width;
-   to_clip[3] = 1.0f + 1.0f / (float)height;
+   to_clip[2] = -1.0f - 1.0f / (float)width + (float)margin * to_clip[0];
+   to_clip[3] = 1.0f + 1.0f / (float)height + (float)margin * to_clip[1];
    texel[0]   = texel_x;
    texel[1]   = texel_y;
    texel[2]   = 0.0f;
@@ -2891,18 +2967,18 @@ static void rhi_d3d9_draw_copy(const struct rhi_d3d9_op *op)
 {
    IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
    const unsigned scale = rhi_d3d9.d3d9_scale, size = RHI_D3D9_COPY_SIZE;
-   IDirect3DSurface9 *picture = NULL, *copied = NULL;
+   IDirect3DSurface9 *picture = rhi_d3d9_drawn_on(rhi_d3d9.d3d9_picture);
+   IDirect3DSurface9 *copied  = rhi_d3d9_drawn_on(rhi_d3d9.d3d9_copied);
    unsigned x, y;
-   if (     SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel(rhi_d3d9.d3d9_picture, 0, &picture))
-         && SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel(rhi_d3d9.d3d9_copied, 0, &copied)))
+   if (picture && copied)
       for (y = op->op_y0; y < op->op_y1; y += size)
          for (x = op->op_x0; x < op->op_x1; x += size)
          {
             const unsigned x1 = x + size < op->op_x1 ? x + size : op->op_x1;
             const unsigned y1 = y + size < op->op_y1 ? y + size : op->op_y1;
             RECT from, to;
-            from.left   = (LONG)((op->op_from_x + x - op->op_x0) * scale);
-            from.top    = (LONG)((op->op_from_y + y - op->op_y0) * scale);
+            from.left   = (LONG)((op->op_from_x + x - op->op_x0) * scale + rhi_d3d9.d3d9_margin);
+            from.top    = (LONG)((op->op_from_y + y - op->op_y0) * scale + rhi_d3d9.d3d9_margin);
             from.right  = from.left + (LONG)((x1 - x) * scale);
             from.bottom = from.top + (LONG)((y1 - y) * scale);
             to.left     = 0;
@@ -2924,9 +3000,9 @@ static void rhi_d3d9_draw_copy(const struct rhi_d3d9_op *op)
 static void rhi_d3d9_take_snapshot(const struct rhi_d3d9_op *op)
 {
    const unsigned scale = rhi_d3d9.d3d9_scale;
-   IDirect3DSurface9 *picture = NULL, *copied = NULL;
-   if (     SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel(rhi_d3d9.d3d9_picture, 0, &picture))
-         && SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel(rhi_d3d9.d3d9_copied, 0, &copied)))
+   IDirect3DSurface9 *picture = rhi_d3d9_drawn_on(rhi_d3d9.d3d9_picture);
+   IDirect3DSurface9 *copied  = rhi_d3d9_drawn_on(rhi_d3d9.d3d9_copied);
+   if (picture && copied)
    {
       RECT from, to;
       from.left   = (LONG)(op->op_x0 * scale);
@@ -2937,6 +3013,7 @@ static void rhi_d3d9_take_snapshot(const struct rhi_d3d9_op *op)
       to.top      = from.top    - (LONG)(op->op_from_y * scale);
       to.right    = from.right  - (LONG)(op->op_from_x * scale);
       to.bottom   = from.bottom - (LONG)(op->op_from_y * scale);
+      rhi_d3d9_past_margin(&from);
       IDirect3DDevice9_StretchRect(rhi_d3d9.d3d9_device, picture, &from, copied, &to, D3DTEXF_POINT);
    }
    if (picture)
@@ -2953,6 +3030,7 @@ static void rhi_d3d9_run_list(void)
    const unsigned scale  = rhi_d3d9.d3d9_scale;
    const unsigned width  = RHI_D3D9_VRAM_W * scale;
    const unsigned height = RHI_D3D9_VRAM_H * scale;
+   const unsigned margin = rhi_d3d9.d3d9_margin;
    IDirect3DTexture9 *texture = NULL;
    /* (what an entry's are the same as the last one's is not set again) */
    IDirect3DVertexShader9 *vertex_shader = NULL;
@@ -3043,10 +3121,10 @@ static void rhi_d3d9_run_list(void)
              * at those coordinates, its top left corner, which is where
              * Direct3D 9 has a pixel's coordinates anyway; at more, in
              * its middle, as the OpenGL renderer tests it.) */
-            constants[0] = 2.0f / RHI_D3D9_VRAM_W;
-            constants[1] = -2.0f / RHI_D3D9_VRAM_H;
-            constants[2] = -1.0f - (scale > 1 ? 1.0f / (float)width : 0.0f);
-            constants[3] = 1.0f + (scale > 1 ? 1.0f / (float)height : 0.0f);
+            constants[0] = 2.0f * (float)scale / (float)(width + margin);
+            constants[1] = -2.0f * (float)scale / (float)(height + margin);
+            constants[2] = -1.0f + ((float)(margin * 2) - (rhi_d3d9_on_grid() ? 0.0f : 1.0f)) / (float)(width + margin);
+            constants[3] = 1.0f - ((float)(margin * 2) - (rhi_d3d9_on_grid() ? 0.0f : 1.0f)) / (float)(height + margin);
             IDirect3DDevice9_SetVertexShaderConstantF(device, 0, constants, 1);
             if (rhi_d3d9.d3d9_depth)
             {
@@ -3077,10 +3155,10 @@ static void rhi_d3d9_run_list(void)
          {
             const struct rhi_d3d9_area *of = &rhi_d3d9_depth_groups[op->op_depth_group - 1];
             D3DRECT rect;
-            rect.x1 = (LONG)(of->area_x0 * (int)scale);
-            rect.y1 = (LONG)(of->area_y0 * (int)scale);
-            rect.x2 = (LONG)(of->area_x1 * (int)scale);
-            rect.y2 = (LONG)(of->area_y1 * (int)scale);
+            rect.x1 = (LONG)(of->area_x0 * (int)scale + (int)margin);
+            rect.y1 = (LONG)(of->area_y0 * (int)scale + (int)margin);
+            rect.x2 = (LONG)(of->area_x1 * (int)scale + (int)margin);
+            rect.y2 = (LONG)(of->area_y1 * (int)scale + (int)margin);
             /* (which goes by the scissor rectangle, this draw's) */
             IDirect3DDevice9_SetRenderState(device, D3DRS_SCISSORTESTENABLE, FALSE);
             IDirect3DDevice9_Clear(device, 1, &rect, D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
@@ -3092,10 +3170,10 @@ static void rhi_d3d9_run_list(void)
             testing = op->op_depth_group != 0;
             IDirect3DDevice9_SetRenderState(device, D3DRS_ZENABLE, testing ? D3DZB_TRUE : D3DZB_FALSE);
          }
-         clip.left   = (LONG)(op->op_clip_x0 * scale);
-         clip.top    = (LONG)(op->op_clip_y0 * scale);
-         clip.right  = (LONG)(op->op_clip_x1 * scale);
-         clip.bottom = (LONG)(op->op_clip_y1 * scale);
+         clip.left   = (LONG)(op->op_clip_x0 * scale + margin);
+         clip.top    = (LONG)(op->op_clip_y0 * scale + margin);
+         clip.right  = (LONG)(op->op_clip_x1 * scale + margin);
+         clip.bottom = (LONG)(op->op_clip_y1 * scale + margin);
          if (memcmp(&clip, &clipped, sizeof(clip)))
             IDirect3DDevice9_SetScissorRect(device, &clip);
          clipped = clip;
@@ -3337,6 +3415,38 @@ static void rhi_d3d9_set_smoothing(unsigned levels, unsigned width, unsigned hei
    rhi_d3d9_set_shown_levels();
 }
 
+/* With the device held: the samples of what is displayed, averaged, into
+ * the picture */
+static void rhi_d3d9_resolve_shown(unsigned width, unsigned height)
+{
+   IDirect3DSurface9 *picture = NULL;
+   const unsigned scale = rhi_d3d9.d3d9_scale;
+   unsigned x0 = rhi_d3d9.d3d9_display_x, x1 = x0 + width;
+   unsigned y0 = rhi_d3d9.d3d9_display_y, y1 = y0 + height;
+   RECT rect, samples;
+   if (!width || !height || FAILED(IDirect3DTexture9_GetSurfaceLevel(rhi_d3d9.d3d9_picture, 0, &picture)))
+      return;
+   /* (it goes on at VRAM's other edge) */
+   if (x1 > RHI_D3D9_VRAM_W)
+   {
+      x0 = 0;
+      x1 = RHI_D3D9_VRAM_W;
+   }
+   if (y1 > RHI_D3D9_VRAM_H)
+   {
+      y0 = 0;
+      y1 = RHI_D3D9_VRAM_H;
+   }
+   rect.left   = (LONG)(x0 * scale);
+   rect.top    = (LONG)(y0 * scale);
+   rect.right  = (LONG)(x1 * scale);
+   rect.bottom = (LONG)(y1 * scale);
+   samples = rect;
+   rhi_d3d9_past_margin(&samples);
+   IDirect3DDevice9_StretchRect(rhi_d3d9.d3d9_device, rhi_d3d9.d3d9_samples, &samples, picture, &rect, D3DTEXF_NONE);
+   IDirect3DSurface9_Release(picture);
+}
+
 /* With the device held: the frame, into @frame. Its size comes back in
  * @width and @height. */
 static void rhi_d3d9_draw_frame(IDirect3DTexture9 *frame, unsigned *width, unsigned *height)
@@ -3362,6 +3472,8 @@ static void rhi_d3d9_draw_frame(IDirect3DTexture9 *frame, unsigned *width, unsig
       frame_height = MEDNAFEN_CORE_GEOMETRY_MAX_H * shown;
    *width  = frame_width;
    *height = frame_height;
+   if (rhi_d3d9.d3d9_samples && !rhi_d3d9.d3d9_display_24bpp && !rhi_d3d9.d3d9_display_off)
+      rhi_d3d9_resolve_shown(shown_width, shown_height);
 
    /* Where the display lies in the frame: its left edge rect_x from the
     * frame's left, its bottom edge rect_y from the frame's bottom. */
@@ -3517,6 +3629,16 @@ void rhi_d3d9_finalize_frame(const void *fb, unsigned width,
          return;
    }
 
+   /* Other samples: the textures are made again. */
+   if (rhi_d3d9.d3d9_samples_wanted != rhi_d3d9.d3d9_samples_asked)
+   {
+      iface->lock_context(iface->handle);
+      rhi_d3d9_make_all();
+      iface->unlock_context(iface->handle);
+      if (!rhi_d3d9.d3d9_scale)
+         return;
+   }
+
    /* Another colour depth: the picture's 32 levels are not 256 of the same
     * colours. (The other way round they are.) */
    if (rhi_d3d9.d3d9_wide != (psx_internal_color_mode == PSX_INTERNAL_COLOR_32BPP))
@@ -3580,14 +3702,23 @@ void rhi_d3d9_finalize_frame(const void *fb, unsigned width,
 /* ---- states kept by the frontend ---- */
 
 /* With the device held: the blocks of @blocks from one texture of the
- * picture's size to another, in as few rectangles as their rows make. */
+ * picture's size to another, in as few rectangles as their rows make. What
+ * has samples is averaged on the way, and is drawn on: nothing is copied
+ * into it. */
 static void rhi_d3d9_copy_blocks(IDirect3DTexture9 *from, IDirect3DTexture9 *to, const uint32_t *blocks)
 {
    const LONG width = (LONG)(32 * rhi_d3d9.d3d9_scale), height = (LONG)(16 * rhi_d3d9.d3d9_scale);
-   IDirect3DSurface9 *source = NULL, *target = NULL;
+   const bool drawn = to == rhi_d3d9.d3d9_picture && rhi_d3d9.d3d9_samples
+      && SUCCEEDED(IDirect3DDevice9_BeginScene(rhi_d3d9.d3d9_device));
+   IDirect3DSurface9 *source = rhi_d3d9_drawn_on(from), *target = rhi_d3d9_drawn_on(to);
    unsigned row, last;
-   if (     SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel(from, 0, &source))
-         && SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel(to, 0, &target)))
+   if (drawn)
+   {
+      const unsigned across = RHI_D3D9_VRAM_W * rhi_d3d9.d3d9_scale, down = RHI_D3D9_VRAM_H * rhi_d3d9.d3d9_scale;
+      rhi_d3d9_begin(to, across, down, rhi_d3d9.d3d9_ps_move, from, 1.0f / (float)across, 1.0f / (float)down);
+      rhi_d3d9_set_mask_bit(false);
+   }
+   if (source && target)
       for (row = 0; row < RHI_D3D9_BLOCK_ROWS; row = last)
       {
          uint32_t columns = blocks[row];
@@ -3605,9 +3736,23 @@ static void rhi_d3d9_copy_blocks(IDirect3DTexture9 *from, IDirect3DTexture9 *to,
             for (; columns & 1; columns >>= 1)
                x++;
             rect.right  = x * width;
-            IDirect3DDevice9_StretchRect(rhi_d3d9.d3d9_device, source, &rect, target, &rect, D3DTEXF_NONE);
+            if (drawn)
+               rhi_d3d9_rect((float)rect.left, (float)rect.top, (float)rect.right, (float)rect.bottom,
+                     (float)rect.left, (float)rect.top, (float)rect.right, (float)rect.bottom);
+            else
+            {
+               RECT at = rect;
+               if (from == rhi_d3d9.d3d9_picture)
+                  rhi_d3d9_past_margin(&at);
+               IDirect3DDevice9_StretchRect(rhi_d3d9.d3d9_device, source, &at, target, &rect, D3DTEXF_NONE);
+            }
          }
       }
+   if (drawn)
+   {
+      IDirect3DDevice9_EndScene(rhi_d3d9.d3d9_device);
+      IDirect3DDevice9_SetTexture(rhi_d3d9.d3d9_device, 0, NULL);
+   }
    if (source)
       IDirect3DSurface9_Release(source);
    if (target)

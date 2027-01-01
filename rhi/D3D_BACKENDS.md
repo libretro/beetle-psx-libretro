@@ -478,6 +478,14 @@ The order of work:
    is first shown. Adaptive Smoothing halves it down to native size
    (`smooth.ps.asm`), a texture for each size, since Direct3D 9 does not read
    one level of a texture while it draws another.
+   With MSAA a multisampled surface is drawn on in the picture's stead, and
+   what is read of it is put together first: a copy, a page that is a
+   texture, what is displayed, a state. Shader model 3 reads no samples, so
+   the device averages them, and as they are stored, not as light: a bright
+   edge over black is darker than the other renderers'. Native resolution
+   has its pixels' middles tested then, as more has. The surface has a margin
+   on the left and on top, where a rectangle along a target's edge would lose
+   half of the first pixel's samples.
    With Internal Color Depth at 32 bpp the picture has all eight bits of
    what is drawn, as the other renderers' has, and is shown as it is; what
    is brought over from VRAM is widened, and what was drawn is cut to five
