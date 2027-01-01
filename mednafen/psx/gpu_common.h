@@ -701,31 +701,6 @@ GPU_TEXEL_INLINE_##TRACK_LIT uint16_t GetTexel_##SUFFIX(PS_GPU *g, int32_t u_arg
    return fbw; \
 }
 
-/* The texture cache's timing, apart from the drawing: the same tags and
- * index as GetTexel, in TexCacheTimingTag, charging DrawTimeAvail on a
- * miss.  The native timing walk and sprites charge through these, so
- * emulated GPU timing is the same at every internal resolution and
- * whichever thread draws.  TimingLine is one fetch from the cache line at
- * gro_line. */
-#define DEFINE_TimingLine(SUFFIX, TM_VAL) \
-static INLINE void TimingLine_##SUFFIX(PS_GPU *g, uint32_t gro_line) \
-{ \
-   uint32_t idx; \
-   if (g->last_timing_line == gro_line) \
-      return; \
-   g->last_timing_line = gro_line; \
-   idx = TIMING_LINE_IDX(gro_line, TM_VAL); \
-   if (g->TexCacheTimingTag[idx] != gro_line) \
-   { \
-      g->DrawTimeAvail -= 4; \
-      g->TexCacheTimingTag[idx] = gro_line; \
-   } \
-}
-
-DEFINE_TimingLine(TM0, 0)
-DEFINE_TimingLine(TM1, 1)
-DEFINE_TimingLine(TM2, 2)
-
 /* PS_GPU_TexCache_t aliases the nested TexCache_t struct from
  * PS_GPU.  The nested struct is hoisted to file scope in C, so we
  * can reference it as `struct TexCache_t` directly. */

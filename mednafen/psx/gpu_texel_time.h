@@ -344,4 +344,74 @@ TIMING_INLINE void timing_walk_row(struct timing_walk *t, uint32_t u,
 #undef TIMING_CHECK
 }
 
+/* The widest a sprite is, and so the most lines one of its rows goes through */
+#define TIMING_SPRITE_MOST 1024
+
+/* The cache lines a sprite's row of n texels goes through, by their place in
+ * a row of VRAM (a multiple of 4), from texture coordinate u on: every row's
+ * are the same. odd: each second one from skew on is the texel before it, or
+ * the one before that (SPR_ODD_TEXEL in gpu_sprite.c). Returns how many. */
+static INLINE int timing_sprite_lines(uint16_t *lines, uint8_t u,
+      const int32_t u_inc, const bool odd, const int32_t skew,
+      const int32_t n, const uint32_t twx_and, const uint32_t twx_add,
+      const int tm)
+{
+   const uint32_t in_line = (16u >> tm) - 1;
+   int32_t i;
+   int count = 0;
+
+   if (!odd && u_inc == 1 && (twx_and & 0xFF) == 0xFF && !(twx_add & in_line))
+   {
+      /* one after another, from the next on whole ones, and after 256
+       * texels from the first again */
+      uint32_t at = u;
+      for (i = -(int32_t)(at & in_line); i < n; i += in_line + 1)
+      {
+         lines[count++] = (uint16_t)((((at & 0xFF) + twx_add) >> (2 - tm))
+               & 1020);
+         at += in_line + 1;
+      }
+   }
+   else
+   {
+      uint32_t prev = ~0u;
+      for (i = 0; i < n; i++, u += u_inc)
+      {
+         uint32_t at, line;
+         if (odd && ((skew + i) & 1))
+         {
+            at = ((uint8_t)(u - 1) & twx_and) + twx_add;
+            if ((at + 1) & in_line)
+               at++;
+         }
+         else
+            at = (u & twx_and) + twx_add;
+         line = (at >> (2 - tm)) & 1020;
+         if (line != prev)
+            lines[count++] = (uint16_t)line;
+         prev = line;
+      }
+   }
+   return count;
+}
+
+/* A row of them, y << 10 where the texture is: the lines that were not there */
+TIMING_INLINE int32_t timing_sprite_row(uint32_t *tags, const uint32_t row,
+      const uint16_t *lines, const int count, const int TM_VAL)
+{
+   /* (the row's part of what TIMING_LINE_IDX gives, and the line's) */
+   const uint32_t down = TIMING_LINE_IDX(row, TM_VAL);
+   int32_t misses = 0;
+   int k;
+
+   for (k = 0; k < count; k++)
+   {
+      const uint32_t line = row + lines[k];
+      const uint32_t idx  = down | TIMING_LINE_IDX((uint32_t)lines[k], TM_VAL);
+      misses    += tags[idx] != line;
+      tags[idx]  = line;
+   }
+   return misses;
+}
+
 #endif

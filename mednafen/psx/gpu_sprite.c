@@ -683,24 +683,6 @@ GPU_DRAW_LOCAL void DrawSprite_##SUFFIX(PS_GPU *gpu, int32_t x_arg, int32_t y_ar
 /* DRAWSPRITE_BMGROUP emits the 10 (blend mode * mask test) routines of a
  * texturing, modulation and texture depth: 70 in all. */
 
-/* The lines of a row through the timing tags: what TimingLine does for
- * each of its w texels */
-#define DEFINE_TimingColumns(MO_LIT) \
-static void TimingColumns_TM##MO_LIT(PS_GPU *gpu, const sprite_columns *cols, \
-      uint8_t v, int32_t w) \
-{ \
-   const uint32_t row = ((v & gpu->SUCV.TWY_AND) + gpu->SUCV.TWY_ADD) << 10; \
-   for (; w > 0; w -= cols->n) \
-   { \
-      int k; \
-      for (k = 0; k < cols->lines && cols->first[k] < w; k++) \
-         TimingLine_TM##MO_LIT(gpu, row + (cols->line[k] & ~SPR_ALONG)); \
-   } \
-}
-DEFINE_TimingColumns(0)
-DEFINE_TimingColumns(1)
-DEFINE_TimingColumns(2)
-
 /* What DrawSprite charges DrawTimeAvail, drawing nothing: the same rows,
  * clipping and line skipping, and for a textured sprite the same texels
  * through the native timing tags.  The emulation thread's half of a sprite
@@ -718,7 +700,12 @@ static void SpriteTiming(PS_GPU *gpu, int32_t x_arg, int32_t y_arg,
    int32_t y;
    /* see SPR_ODD_TEXEL */
    const bool odd  = mo >= 0 && (u_arg & 1) && !(gpu->SpriteFlip & 0x1000);
-   sprite_columns cols;
+   /* In an interlaced picture each row is asked about */
+   const bool interlaced = (gpu->DisplayMode & 0x24) == 0x24;
+   uint16_t lines[TIMING_SPRITE_MOST];
+   uint32_t line   = 0;
+   int32_t  misses = 0, row_time = 0, time = 0;
+   int      count  = 0;
 
    if (mo >= 0)
    {
@@ -746,34 +733,45 @@ static void SpriteTiming(PS_GPU *gpu, int32_t x_arg, int32_t y_arg,
       x_bound = gpu->ClipX1 + 1;
    if (y_bound > (gpu->ClipY1 + 1))
       y_bound = gpu->ClipY1 + 1;
-   if (mo >= 0 && x_bound > x_start && y_bound > y_start)
-      sprite_columns_set(gpu, &cols, u, u_inc, odd, x_start - x_arg,
-            x_bound - x_start, mo);
-
-   for (y = y_start; y < y_bound; y++)
+   if (x_bound <= x_start || y_bound <= y_start)
+      return;
+   if (rows)
    {
-      if (!DfeWouldSkip(gpu, y))
-      {
-         if (rows && x_bound > x_start)
-         {
-            int32_t suck_time = x_bound - x_start;
-            if (blend_or_mask)
-               suck_time += (((x_bound + 1) & ~1) - (x_start & ~1)) >> 1;
-            gpu->DrawTimeAvail -= suck_time;
-         }
-         if (mo >= 0 && x_bound > x_start)
-         {
-            switch (mo)
-            {
-               case 0:  TimingColumns_TM0(gpu, &cols, v, x_bound - x_start); break;
-               case 1:  TimingColumns_TM1(gpu, &cols, v, x_bound - x_start); break;
-               default: TimingColumns_TM2(gpu, &cols, v, x_bound - x_start); break;
-            }
-         }
-      }
-      if (mo >= 0)
-         v += v_inc;
+      row_time = x_bound - x_start;
+      if (blend_or_mask)
+         row_time += (((x_bound + 1) & ~1) - (x_start & ~1)) >> 1;
    }
+   if (mo >= 0)
+      count = timing_sprite_lines(lines, u, u_inc, odd, x_start - x_arg,
+            x_bound - x_start, gpu->SUCV.TWX_AND, gpu->SUCV.TWX_ADD, mo);
+
+   /* (a line that was the last one read has its tag) */
+   for (y = y_start; y < y_bound; y++, v += v_inc)
+   {
+      if (interlaced && DfeWouldSkip(gpu, y))
+         continue;
+      time += row_time;
+      if (mo < 0)
+         continue;
+      line = ((v & gpu->SUCV.TWY_AND) + gpu->SUCV.TWY_ADD) << 10;
+      switch (mo)
+      {
+         case 0:
+            misses += timing_sprite_row(gpu->TexCacheTimingTag, line, lines,
+                  count, 0);
+            break;
+         case 1:
+            misses += timing_sprite_row(gpu->TexCacheTimingTag, line, lines,
+                  count, 1);
+            break;
+         default:
+            misses += timing_sprite_row(gpu->TexCacheTimingTag, line, lines,
+                  count, 2);
+            break;
+      }
+      gpu->last_timing_line = line + lines[count - 1];
+   }
+   gpu->DrawTimeAvail -= time + misses * 4;
 }
 
 #define DRAWSPRITE_BMGROUP(TX, TM, MO) \

@@ -2,7 +2,8 @@
  * (mednafen/psx/gpu_texel_time.h) against a look at every texel: the time,
  * the line of the last texel and the cache after each row, for rows of
  * random lengths, places and steps at each texel depth, with texture windows
- * and without. */
+ * and without. And a sprite's rows the same way: either way round, from odd
+ * places, and wider than a texture. */
 #include <stdio.h>
 #include <string.h>
 #include "../../mednafen/psx/gpu_texel_time.h"
@@ -102,6 +103,69 @@ DEFINE_ROWS(0)
 DEFINE_ROWS(1)
 DEFINE_ROWS(2)
 
+#define DEFINE_SPRITE(TM) \
+static int sprite_##TM(uint32_t *tags, uint32_t *ref) \
+{ \
+   uint16_t lines[TIMING_SPRITE_MOST + 1]; \
+   const bool flip    = (rnd() & 3) == 0; \
+   const uint8_t u    = (uint8_t)(rnd() | (flip ? 1 : 0)); \
+   const bool odd     = !flip && (rnd() & 1); \
+   const int32_t skew = (int32_t)(rnd() & 1023); \
+   const int32_t w    = 1 + (int32_t)((rnd() & 3) ? rnd() & 31 \
+         : rnd() % TIMING_SPRITE_MOST); \
+   const uint32_t tww = (rnd() & 1) ? rnd() & 31 : 0; \
+   const uint32_t twx_and = ~(tww << 3); \
+   const uint32_t twx_add = ((rnd() & tww) << 3) \
+      + (((rnd() & 15) << 6) << (2 - (TM))) + ((rnd() & 7) ? 0 : 8); \
+   const uint32_t in_line = (16u >> (TM)) - 1; \
+   int count; \
+   unsigned row; \
+   lines[TIMING_SPRITE_MOST] = 0xA5A5; \
+   count = timing_sprite_lines(lines, u, flip ? -1 : 1, odd, skew, w, \
+         twx_and, twx_add, TM); \
+   for (row = 0; row < 4; row++) \
+   { \
+      const uint32_t y = (rnd() & 511) << 10; \
+      int32_t misses   = 0, k; \
+      uint32_t last    = 0; \
+      for (k = 0; k < w; k++) \
+      { \
+         const uint8_t at = (uint8_t)(u + (flip ? -k : k)); \
+         uint32_t x; \
+         uint32_t line, idx; \
+         if (odd && ((skew + k) & 1)) \
+         { \
+            x = ((uint8_t)(at - 1) & twx_and) + twx_add; \
+            if ((x + 1) & in_line) \
+               x++; \
+         } \
+         else \
+            x = (at & twx_and) + twx_add; \
+         line     = y + ((x >> (2 - (TM))) & 1023 & ~3u); \
+         idx      = TIMING_LINE_IDX(line, TM); \
+         misses  += ref[idx] != line; \
+         ref[idx] = line; \
+         last     = line; \
+      } \
+      k = timing_sprite_row(tags, y, lines, count, TM); \
+      if (k != misses || y + lines[count - 1] != last \
+            || lines[TIMING_SPRITE_MOST] != 0xA5A5 \
+            || memcmp(tags, ref, 256 * sizeof(*tags))) \
+      { \
+         printf("[gpu_texel_time] depth %d, a sprite's %ld texels from %u%s," \
+               " window %02lx: %ld lines, not %ld: FAIL\n", TM, (long)w, \
+               (unsigned)u, flip ? " back" : odd ? ", odd" : "", \
+               (unsigned long)tww, (long)k, (long)misses); \
+         return 0; \
+      } \
+   } \
+   return 1; \
+}
+
+DEFINE_SPRITE(0)
+DEFINE_SPRITE(1)
+DEFINE_SPRITE(2)
+
 int main(void)
 {
    uint32_t tags[3][256], ref[3][256], last[3];
@@ -114,6 +178,11 @@ int main(void)
       if (     !rows_0(tags[0], ref[0], &last[0])
             || !rows_1(tags[1], ref[1], &last[1])
             || !rows_2(tags[2], ref[2], &last[2]))
+         return 1;
+   for (i = 0; i < 400000; i++)
+      if (     !sprite_0(tags[0], ref[0])
+            || !sprite_1(tags[1], ref[1])
+            || !sprite_2(tags[2], ref[2]))
          return 1;
    printf("[gpu_texel_time] OK\n");
    return 0;
