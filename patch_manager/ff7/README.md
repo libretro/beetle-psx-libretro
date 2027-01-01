@@ -1618,9 +1618,9 @@ VSync (the stub tail-jumps into the game's VSync with `$ra` = 0x800D8AA8).
   the record's edits put in again. Those the wait has presents for are left
   to them (`bt_later`, PATCH_MANAGER_LATER_PORT): the core runs them at each
   present's start, the game's registers, RAM and time as they were. A picture
-  is made by the present before its own at the latest, and all by the present
-  before the field the wait ends at (`lt_end`), so the game's memory is the
-  wait's for each. The pictures are the same, bit for bit, as made at once
+  is made by the present before its own at the latest, and all by the field
+  the wait ends at, or the present before where a field has less than two
+  (`lt_end`), so the game's memory is the wait's for each. The pictures are the same, bit for bit, as made at once
   (checked at 59.83 to 120 on both CPU cores). A frame that draws off the
   screen (`bt_off_screen`), or the one after it, has them all made at once.
 - The hooks record each draw: the pool range it wrote, `sp`, the camera, the

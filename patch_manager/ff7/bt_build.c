@@ -2819,10 +2819,11 @@ static BT_SMALL void bt_build_frame(void)
       if (until - v < 1)
          until = v + 1;
       flip = (bt.present_base + FF_PRESENT_AT(until + 1, np, nf)) & 0xffffffu;
-      /* (one sooner than that field's: the vertical blank at a present's
-       * start may have the wait over before the core finds its place) */
-      bt.lt_end = (bt.present_base + FF_PRESENT_AT(until, np, nf) - 1)
-         & 0xffffffu;
+      /* (one sooner than that field's where a field has less than two: the
+       * vertical blank may then have the wait over before the core finds
+       * its place in the present before) */
+      bt.lt_end = (bt.present_base + FF_PRESENT_AT(until, np, nf)
+            - (np < 2 * nf)) & 0xffffffu;
    }
    ni = (flip - bt.last_flip) & 0xffffffu;
    bt.last_flip = flip;
