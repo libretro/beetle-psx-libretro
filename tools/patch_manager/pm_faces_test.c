@@ -67,6 +67,10 @@ void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
 {
    (void)ram; (void)instr; (void)vx; (void)rotation; (void)acc;
 }
+int patch_manager_project_far(void)
+{
+   return 0;
+}
 float PGXP_PictureVertex(uint32_t v, float x, float y, float z)
 {
    (void)v; (void)x; (void)y;
