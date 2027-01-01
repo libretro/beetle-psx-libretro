@@ -164,7 +164,9 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
             else
                GPU.LineClockCounter = 3412 + GPU.PhaseChange - 200;
 
-            GPU.scanline = (GPU.scanline + 1) % GPU.LinesPerField;
+            GPU.scanline++;
+            if (GPU.scanline >= GPU.LinesPerField)
+               GPU.scanline %= GPU.LinesPerField;
             /* A display range that ends below the field's last line ends
              * with the field (no VBlank would ever come otherwise) */
             vert_end     = GPU.VertEnd < GPU.LinesPerField ? GPU.VertEnd : 0;
@@ -401,11 +403,8 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                if(dx_end < dx_start)
                   dx_end = dx_start;
 
-               dx_start = dx_start / gpu_dot_ratios[dmc];
-               dx_end = dx_end / gpu_dot_ratios[dmc];
-
-               dx_start -= 488 / gpu_dot_ratios[dmc];
-               dx_end -= 488 / gpu_dot_ratios[dmc];
+               dx_start = gpu_dots(dx_start, dmc) - gpu_dots(488, dmc);
+               dx_end   = gpu_dots(dx_end, dmc) - gpu_dots(488, dmc);
 
                if(dx_start < 0)
                {
@@ -636,8 +635,8 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
                }
 
                dmw_width = dmw;
-               pix_clock_offset = (488 - 146) / gpu_dot_ratios[dmc];
-               pix_clock = (GPU.HardwarePALType ? 53203425 : 53693182) / gpu_dot_ratios[dmc];
+               pix_clock_offset = gpu_dots(488 - 146, dmc);
+               pix_clock = gpu_dot_clock[GPU.HardwarePALType ? 1 : 0][dmc];
                pix_clock_div = gpu_dot_ratios[dmc];
 
                /* A light gun reads this line, or draws its crosshair on it:
@@ -694,9 +693,13 @@ TheEnd:
       const int64_t left = ((int64_t)next_dt << 16) - GPU.GPUClockCounter
          + GPU.GPUClockRatio - 1;
 
-      /* (a line's clocks fit 32 bits, which divide in a third of the time) */
+      /* (a line's clocks fit 32 bits) */
       if (left >= 0 && left <= 0xFFFFFFFF && GPU.GPUClockRatio > 0)
-         next_dt = (uint32_t)left / (uint32_t)GPU.GPUClockRatio;
+      {
+         static gpu_divide_t clock;
+         next_dt = gpu_divided(&clock, (uint32_t)left,
+               (uint32_t)GPU.GPUClockRatio);
+      }
       else
          next_dt = left / GPU.GPUClockRatio;
    }

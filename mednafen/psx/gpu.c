@@ -1437,9 +1437,11 @@ static int32_t gpu_stock_next(void)
    int64_t left = ((int64_t)gpu_stock.line_clocks << 16)
          - (int64_t)gpu_stock.clocks + gpu_stock.ratio - 1;
 
-   /* (as in GPU_UpdateInt: 32 bits divide faster) */
    if (left >= 0 && left <= 0xFFFFFFFF && gpu_stock.ratio > 0)
-      left = (uint32_t)left / (uint32_t)gpu_stock.ratio;
+   {
+      static gpu_divide_t clock;
+      left = gpu_divided(&clock, (uint32_t)left, (uint32_t)gpu_stock.ratio);
+   }
    else
       left = left / gpu_stock.ratio;
    return left < 1 ? 1 : (int32_t)left;
