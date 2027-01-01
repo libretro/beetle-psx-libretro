@@ -7,6 +7,7 @@
 
 #include <libretro.h>
 #include "../../mednafen/psx/gte.h"
+#include "../../mednafen/psx/psx_mem.h"
 #include "../../patch_manager/patch_manager.h"
 #include "../../pgxp/pgxp_gpu.h"
 #include "../../pgxp/pgxp_gte.h"
@@ -545,6 +546,134 @@ static int repeated_projection(void)
    return plain != tagged || a.x != b.x || a.y != b.y || a.w != b.w;
 }
 
+/* A marked projection is handed to the patch with the sums it is made of,
+ * and what the patch adds to them is in the picture's vertex alone: the
+ * registers a game reads are those of the command without the mark. */
+extern void (*stub_project_terrain)(const uint8_t *ram, uint32_t instr,
+      int vx, const uint32_t *rotation, int64_t *acc);
+
+static struct
+{
+   const uint8_t *ram;
+   uint32_t instr, rotation[5];
+   int64_t acc[3];
+   int vx;
+   unsigned calls;
+} marked;
+
+static void take_marked(const uint8_t *ram, uint32_t instr,
+      int vx, const uint32_t *rotation, int64_t *acc)
+{
+   marked.ram   = ram;
+   marked.instr = instr;
+   marked.vx    = vx;
+   memcpy(marked.rotation, rotation, sizeof(marked.rotation));
+   memcpy(marked.acc, acc, sizeof(marked.acc));
+   marked.calls++;
+   acc[0] += 2 * 4096;
+   acc[1] -= 4 * 4096;
+   acc[2] += 256 * 4096;
+}
+
+static OGLVertex project_marked(uint32_t op, int x, int y, uint32_t *regs)
+{
+   unsigned i;
+   GTE_Power();
+   GTE_WriteCR(0, 4096);
+   GTE_WriteCR(2, 4096);
+   GTE_WriteCR(4, 4096);
+   GTE_WriteCR(5, 64);
+   GTE_WriteCR(6, 4);
+   GTE_WriteCR(26, 512);
+   GTE_WriteCR(27, 256);
+   set_input(0, x, y, 256);
+   set_input(1, 5, 6, 256);
+   set_input(2, 7, 8, 256);
+   marked.calls = 0;
+   GTE_Instruction(op);
+   for (i = 0; i < 32; i++)
+      regs[i] = GTE_ReadDR(i);
+   regs[32] = GTE_ReadCR(31);
+   return recover(14, GTE_ReadDR(14));
+}
+
+static int marked_projection(void)
+{
+   static const uint32_t marks[] = {
+      PATCH_MANAGER_RTPS_X16, PATCH_MANAGER_RTPS_TERRAIN,
+      PATCH_MANAGER_RTPS_CLOSE_X16, PATCH_MANAGER_RTPS_FAR
+   };
+   /* no mark, a mark on three vertices, with lm, without the fraction */
+   static const uint32_t others[] = {
+      0x4a180001u, 0x4a1800b0u, 0x4a180481u, 0x4a100081u
+   };
+   const uint32_t mode = PGXP_MODE_MEMORY | PGXP_MODE_GTE |
+         PGXP_TEXTURE_CORRECTION;
+   static uint8_t ram[4];
+   static MultiAccessSizeMem memory;
+   uint32_t plain[33], regs[33];
+   OGLVertex a, b;
+   unsigned i;
+   int failed = 0;
+
+   memory.data8         = ram;
+   MainRAM              = &memory;
+   stub_project_terrain = take_marked;
+   PGXP_SetModes(mode | PGXP_PRECISE_PROJECTION);
+   a = project_marked(0x4a180001u, -32, 20, plain);
+   /* 32, 24 and 256 away with the plane at 512 */
+   if (!a.valid_w || a.x != 64.f || a.y != 48.f || a.w != 256.f)
+      failed = 1;
+   for (i = 0; i < sizeof(marks) / sizeof(marks[0]); i++)
+   {
+      b = project_marked(marks[i], -32, 20, regs);
+      if (marked.calls != 1 || marked.ram != ram ||
+          marked.instr != marks[i] || marked.vx != -32 ||
+          marked.rotation[0] != 4096 || marked.rotation[1] != 0 ||
+          marked.rotation[2] != 4096 || marked.rotation[3] != 0 ||
+          marked.rotation[4] != 4096 || marked.acc[0] != 32 * 4096 ||
+          marked.acc[1] != 24 * 4096 || marked.acc[2] != 256 * 4096)
+         failed = 2;
+      /* 34, 20 and 512 away */
+      if (!b.valid_w || b.x != 34.f || b.y != 20.f ||
+          b.w != (marks[i] == PATCH_MANAGER_RTPS_X16 ? 32.f : 512.f))
+         failed = 3;
+      if (memcmp(plain, regs, sizeof(regs)))
+         failed = 4;
+      /* a sum past what its register holds is the console's */
+      project_marked(marks[i], 32767, 20, regs);
+      if (marked.calls)
+         failed = 5;
+      project_marked(marks[i], -32, 32767, regs);
+      if (marked.calls)
+         failed = 5;
+   }
+   for (i = 0; i < sizeof(others) / sizeof(others[0]); i++)
+   {
+      project_marked(others[i], -32, 20, regs);
+      if (marked.calls)
+         failed = 6;
+   }
+   MainRAM = NULL;
+   project_marked(PATCH_MANAGER_RTPS_TERRAIN, -32, 20, regs);
+   if (marked.calls)
+      failed = 7;
+   MainRAM = &memory;
+   PGXP_SetModes(mode);
+   project_marked(PATCH_MANAGER_RTPS_TERRAIN, -32, 20, regs);
+   if (marked.calls || memcmp(plain, regs, sizeof(regs)))
+      failed = 8;
+   PGXP_SetModes(0);
+   project_marked(PATCH_MANAGER_RTPS_TERRAIN, -32, 20, regs);
+   if (marked.calls || memcmp(plain, regs, sizeof(regs)))
+      failed = 9;
+   stub_project_terrain = NULL;
+   MainRAM              = NULL;
+   if (failed)
+      fprintf(stderr, "marked projection failed: %d\n", failed);
+   return failed;
+}
+
 int main(void)
 {
    static const uint32_t operations[] = {0x01, 0x30};
@@ -573,6 +702,8 @@ int main(void)
       fprintf(stderr, "repeated projection failed\n");
       failed = 1;
    }
+   if (marked_projection())
+      failed = 1;
    if (precise_projection())
    {
       fprintf(stderr, "precise projection failed\n");

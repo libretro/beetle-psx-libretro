@@ -6,7 +6,8 @@ PlayStation content:
     make -C tools/pgxp_color check
 
 `gte_projection` runs the real `gte.c` and checks the shadow projection
-and the order of the SXY and RGB FIFOs. `state` checks managed
+and the order of the SXY and RGB FIFOs, and that a projection a patch
+marks moves the picture's vertex and no register. `state` checks managed
 savestates: a restore puts the shadows, FIFOs and vertex cache back, a
 state from other modes or one no longer held is refused, and saving,
 loading and releasing call no allocator. `run.sh` runs all of these and
