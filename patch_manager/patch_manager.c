@@ -3082,7 +3082,103 @@ CMR2_PATCHES(us, US, ntsc, 0x80050898u)
 CMR2_PATCHES(jp, JP, ntsc, 0x80050898u)
 CMR2_PATCHES(eu, EU, pal,  0x80050888u)
 
+/* ---- Colin McRae Rally (USA) ---------------------------------------- */
+
+#include "cmr1/addresses.h"
+#include "cmr1/code.h"
+
+static const uint32_t cmr1_vsync[] = {
+   0x8FA20010u, 0x00000000u, 0x2442FFFFu, 0xAFA20010u, 0x8FA20010u,
+   0x00000000u, 0x1443000Bu, 0x00000000u, 0x3C048002u, 0x0C02D7F4u,
+   0x2484AEA0u, 0x0C0286C0u, 0x00002021u, 0x24040003u, 0x0C0286CCu,
+   0x00002821u, 0x0802A898u, 0x00000000u, 0x3C02800Cu, 0x8C425250u,
+   0x00000000u, 0x0044102Au, 0x1440FFE9u, 0x00000000u
+};
+static const patch_manager_loop_t cmr1_loops[] = {
+   {0x800aa200u, cmr1_vsync, COUNT(cmr1_vsync)}
+};
+static const patch_manager_shared_t cmr1_waits = {cmr1_loops, COUNT(cmr1_loops)};
+static const patch_manager_shared_t *const cmr1_shared[] = {&cmr1_waits};
+
+static const patch_manager_write_t cmr1_fps_writes[] = {
+   {CMR1_FPS_SITE, JAL(CMR1_FPS_CODE), JAL(CMR1_MODE)}
+};
+static const patch_manager_write_t cmr1_wide_writes[] = {
+   {CMR1_WIDE_SITE, JAL(CMR1_WIDE_CODE), JAL(CMR1_DRAW_VIEW)},
+   {CMR1_FLIP_SITE, JAL(CMR1_WIDE_CODE + CMR1_FLIP_ENTRY), JAL(CMR1_PUT_DISP_ENV)}
+};
+static const patch_manager_write_t cmr1_distance_writes[] = {
+   {CMR1_DISTANCE_SITE, JAL(CMR1_DISTANCE_CODE), JAL(CMR1_DRAW_TRACK)},
+   {CMR1_COUNT_SITE, J(CMR1_DISTANCE_CODE + CMR2_COUNT_ENTRY), J(CMR1_COUNT_SITE + 12)},
+   {CMR1_CAMERA_SITE, JAL(CMR1_DISTANCE_CODE + CMR2_CAMERA_ENTRY), JAL(CMR1_ADD_CAMERA)},
+   {0x800162e0u, PATCH_MANAGER_RTPT_FAR, 0x4a280030u},
+   {0x800167f8u, PATCH_MANAGER_RTPT_FAR, 0x4a280030u},
+   {0x80016d08u, PATCH_MANAGER_RTPT_FAR, 0x4a280030u},
+   {0x80017140u, PATCH_MANAGER_RTPT_FAR, 0x4a280030u}
+};
+
+/* Both loops test the three vertices before loading the next face. */
+static const patch_manager_write_t cmr1_geometry_writes[] = {
+   {0x80016318u, PATCH_MANAGER_NCLIP_NEAR, 0x4b400006u},
+   {0x80016d40u, PATCH_MANAGER_NCLIP_NEAR, 0x4b400006u}
+};
+
+static const patch_manager_patch_t cmr1_patches[] = {
+   {
+      BEETLE_OPT(patch_cmr1_fps),
+      "FPS Unlock",
+      "Draws intermediate views of single-player stages at the selected "
+      "frame rate. Physics and the stage clock keep their original timing.",
+      cmr2_fps_values, cmr1_fps_writes, cmr1_us_fps_code,
+      CMR1_FPS_CODE, 0x8082c000u, 0x8082c000u, NULL, 0,
+      COUNT(cmr1_us_fps_code), 0x500, COUNT(cmr2_fps_values),
+      COUNT(cmr1_fps_writes), NULL, 0, 0,
+      PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_EXACT_WORDS
+   },
+   {
+      BEETLE_OPT(patch_cmr1_widescreen),
+      "Widescreen (Restart)",
+      "Widens the single-player stage view and keeps the instruments "
+      "at the edges. Auto follows Widescreen (Hint).",
+      pm_widescreen_values, cmr1_wide_writes, cmr1_us_wide_code,
+      CMR1_WIDE_CODE, CMR1_WIDE_STATE, CMR1_WIDE_STATE + 4, NULL, 0,
+      COUNT(cmr1_us_wide_code), 18, COUNT(pm_widescreen_values),
+      COUNT(cmr1_wide_writes), NULL, 0, 0,
+      PATCH_MANAGER_WIDESCREEN | PATCH_MANAGER_WIDESCREEN_IN |
+      PATCH_MANAGER_EXACT_WORDS, NULL, 0, PM_WIDESCREEN_AUTO
+   },
+   {
+      BEETLE_OPT(patch_cmr1_distance),
+      "Extended Draw Distance",
+      "Draws more distant terrain, trees and other objects in single-player "
+      "stages at a higher CPU cost.",
+      cmr2_distance_values, cmr1_distance_writes, cmr1_us_distance_code,
+      CMR1_DISTANCE_CODE, 0x8080c000u, 0x8080c000u, NULL, 0,
+      COUNT(cmr1_us_distance_code), 2, COUNT(cmr2_distance_values),
+      COUNT(cmr1_distance_writes), NULL, 0, 0,
+      PATCH_MANAGER_EXACT_WORDS
+   },
+   {
+      BEETLE_OPT(patch_cmr1_geometry),
+      "Geometry Correction",
+      "Both modes keep nearby track faces visible through turns. Internal "
+      "corrects vertex positions and texture perspective independently of "
+      "the PGXP settings. PGXP uses those settings.",
+      pm_geometry_values, cmr1_geometry_writes, NULL, 0, 0, 0, NULL, 0,
+      0, 0, COUNT(pm_geometry_values), COUNT(cmr1_geometry_writes),
+      NULL, 0, 0, PATCH_MANAGER_EXACT_WORDS
+   },
+   {
+      BEETLE_OPT(patch_cmr1_opt),
+      "Code Optimizations", CO_INFO_WAITS(""),
+      pm_on_values, NULL, NULL, 0, 0, 0, NULL, 0,
+      0, 0, COUNT(pm_on_values), 0, NULL, 0, 0, 0, NULL, 0,
+      "enabled", cmr1_shared, COUNT(cmr1_shared)
+   }
+};
+
 static const patch_manager_game_t patch_manager_games[] = {
+   {"SCUS-94474", cmr1_patches, COUNT(cmr1_patches)},
    {"SLUS-01222", cmr2_us_patches, COUNT(cmr2_us_patches)},
    {"SLPS-02878", cmr2_jp_patches, COUNT(cmr2_jp_patches)},
    {"SLES-02605", cmr2_eu_patches, COUNT(cmr2_eu_patches)},
@@ -3456,6 +3552,10 @@ static void pm_update_widescreen(void)
                : !pm_in[i]))
          continue;
       patch_manager_widescreen_scale = v->param;
+      if (pm_game->patches == cmr1_patches &&
+            (!patch_manager_widescreen_word ||
+             !patch_manager_widescreen_word[CMR1_DISPLAYED / 4]))
+         continue;
       /* the aspect exactly where it is one of the core's */
       switch (v->param)
       {
@@ -3468,6 +3568,18 @@ static void pm_update_widescreen(void)
                (float)(4.0 * 65536.0 / (3.0 * v->param));
       }
    }
+}
+
+/* The loading map and the stage use the same video mode. The view
+ * needs projection before it is displayed. Only the buffer selected
+ * by PutDispEnv determines the aspect sent to the frontend. */
+void patch_manager_present(void)
+{
+   if (pm_game && pm_game->patches == cmr1_patches &&
+         patch_manager_widescreen_word &&
+         !!patch_manager_widescreen_word[CMR1_DISPLAYED / 4] !=
+         !!patch_manager_widescreen_aspect)
+      pm_update_widescreen();
 }
 
 /* Lend the state word straight out of patch memory: the GTE tests it
@@ -3483,8 +3595,8 @@ static void pm_lend_widescreen(void)
 void patch_manager_set_memory(uint8_t *mem, uint32_t size)
 {
    pm_mem = size >= PATCH_MANAGER_MEM_SIZE ? mem : NULL;
-   pm_update_widescreen();
    pm_lend_widescreen();
+   pm_update_widescreen();
 }
 
 /* A PAL list's strings before they were the NTSC list's: each and its
@@ -3760,7 +3872,8 @@ static uint32_t pm_read(const uint8_t *ram, uint32_t address)
 
 int patch_manager_project_far(void)
 {
-   return pm_game && (pm_game->patches == cmr2_us_patches
+   return pm_game && (pm_game->patches == cmr1_patches
+         || pm_game->patches == cmr2_us_patches
          || pm_game->patches == cmr2_jp_patches
          || pm_game->patches == cmr2_eu_patches)
       && pm_read(NULL, CMR2_PROJECT_FAR) == 1;
@@ -3845,6 +3958,49 @@ void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
       int dz = (int16_t)(i == 1 ? b >> 16 : b);
       acc[i] += (dx * x + dy * y + dz * z) / 16;
    }
+}
+
+/* The two CMR1 face loops run NCLIP before the first write to V0
+ * after RTPT. Use the same three vertices and transform, before the
+ * perspective divide. The determinant gives facing even when a vertex
+ * is behind the eye. Leave the actual clipping to the game's subdivision. */
+int patch_manager_near_front(const uint8_t *ram, const uint32_t *dr,
+      const uint32_t *cr)
+{
+   double p[3][3];
+   unsigned i, j;
+   unsigned depth = (uint16_t)dr[17] + (uint16_t)dr[18] + (uint16_t)dr[19];
+
+   /* SZ clamps at zero behind the eye. With no positive depth there
+    * is no visible part to subdivide. Both loops use OTZ >> 2 < 0x3f0. */
+   if (!depth || (uint16_t)cr[29] != 0x555 ||
+         (depth * 0x555u >> 14) >= 0x3f0u ||
+         !pm_game || pm_game->patches != cmr1_patches || !pm_value_in(3) ||
+         !CMR1_SINGLE_VIEW(pm_read(ram, CMR1_DISPLAY),
+            pm_read(ram, CMR1_STAGE_DISPLAY + 4),
+            pm_read(ram, CMR1_VIEWS), pm_read(ram, CMR1_PLAYERS)))
+      return 0;
+
+   /* Keep the Q12 products in double, including the signed translation.
+    * A 64-bit integer could not hold the product of three coordinates. */
+   for (i = 0; i < 3; i++)
+   {
+      int x = (int16_t)dr[2 * i];
+      int y = (int16_t)(dr[2 * i] >> 16);
+      int z = (int16_t)dr[2 * i + 1];
+      for (j = 0; j < 3; j++)
+      {
+         uint32_t a = cr[j * 3 / 2];
+         uint32_t b = cr[j * 3 / 2 + 1];
+         p[i][j] = (int32_t)cr[5 + j] * 4096.0
+               + (int16_t)(j == 1 ? a >> 16 : a) * x
+               + (int16_t)(j == 1 ? b : a >> 16) * y
+               + (int16_t)(j == 1 ? b >> 16 : b) * z;
+      }
+   }
+   return p[0][0] * (p[1][1] * p[2][2] - p[1][2] * p[2][1])
+        + p[0][1] * (p[1][2] * p[2][0] - p[1][0] * p[2][2])
+        + p[0][2] * (p[1][0] * p[2][1] - p[1][1] * p[2][0]) > 0;
 }
 
 /* Spyro emits packets upwards and sprites downwards in each frame's

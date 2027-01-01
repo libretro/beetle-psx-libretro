@@ -70,6 +70,7 @@
 
 #include "../../patch_manager/patch_manager.h"
 #include "../../patch_manager/ff7/ff_magic.h"
+#include "../../patch_manager/cmr1/addresses.h"
 #include "../../patch_manager/cmr2/addresses.h"
 
 #ifdef _WIN32
@@ -725,6 +726,48 @@ static void spyro_projection_test(uint8_t *ram, const struct spyro_disc *d)
          "rotate signed camera fractions before truncating toward zero");
 }
 
+static void cmr1_widescreen_test(uint8_t *ram, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *p = patch_named(game, "_widescreen");
+   unsigned index = (unsigned)(p - game->patches);
+   uint32_t displayed = p->state_address + CMR1_DISPLAYED;
+
+   memset(ram, 0, RAM_SIZE);
+   patch_manager_set_game(game);
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   patch_manager_select(index, "16:9");
+   plant(ram, p);
+   wr32(ram, CMR1_FLIP_SITE, p->writes[1].original + 1);
+   frame(ram);
+   check(rd32(ram, CMR1_WIDE_SITE) == p->writes[0].original &&
+         !patch_manager_widescreen_scale, "unknown buffer flip leaves the view alone");
+   plant(ram, p);
+   frame(ram);
+   wr32(ram, p->state_address, 1);
+   wr32(ram, p->state_address + CMR1_SUBMITTED, 1);
+   patch_manager_present();
+   check(patch_manager_widescreen_project() && patch_manager_widescreen_scale == 49152 &&
+         !patch_manager_widescreen_aspect, "a stage draws while the map is displayed");
+   wr32(ram, p->state_address, 0);
+   wr32(ram, displayed, 1);
+   patch_manager_present();
+   frame(ram);
+   patch_manager_present();
+   check(!patch_manager_widescreen_project() &&
+         patch_manager_widescreen_aspect == 16.0f / 9.0f,
+         "a displayed stage stays wide through a repeated presentation");
+   patch_manager_set_memory(NULL, 0);
+   check(!patch_manager_widescreen_aspect, "no aspect from unmapped patch memory");
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   check(patch_manager_widescreen_aspect == 16.0f / 9.0f,
+         "restored patch memory supplies the displayed stage");
+   wr32(ram, displayed, 0);
+   patch_manager_present();
+   check(!patch_manager_widescreen_aspect && sites_are(ram, p, 1),
+         "the loading screen returns to its own aspect before the overlay changes");
+   patch_manager_set_game(NULL);
+}
+
 static void cmr2_widescreen_test(uint8_t *ram, const patch_manager_game_t *game)
 {
    const patch_manager_patch_t *p = patch_named(game, "_widescreen");
@@ -758,7 +801,69 @@ static void cmr2_widescreen_test(uint8_t *ram, const patch_manager_game_t *game)
    patch_manager_set_game(NULL);
 }
 
-static void cmr2_distance_test(uint8_t *ram, const patch_manager_game_t *game)
+static void cmr1_geometry_test(uint8_t *ram, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *p = patch_named(game, "_geometry");
+   unsigned index = (unsigned)(p - game->patches);
+   uint32_t cr[32] = {0}, dr[32] = {0};
+
+   memset(ram, 0, RAM_SIZE);
+   patch_manager_set_game(game);
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   plant(ram, p);
+   patch_manager_select(index, "internal");
+   wr32(ram, p->writes[1].address, p->writes[1].original + 1);
+   frame(ram);
+   check(rd32(ram, p->writes[0].address) == p->writes[0].original,
+         "a different face loop leaves both winding tests alone");
+   plant(ram, p);
+   frame(ram);
+   check(sites_are(ram, p, 1), "both winding tests installed");
+
+   /* Two corners clamp to the right edge. The third is behind the eye.
+    * Moving the second corner in X flips the real facing without
+    * changing its saturated screen position. */
+   wr32(ram, CMR1_DISPLAY, CMR1_STAGE_DISPLAY);
+   wr32(ram, CMR1_STAGE_DISPLAY + 4, 0x00f00200);
+   wr32(ram, CMR1_VIEWS, 1);
+   wr32(ram, CMR1_PLAYERS, 1);
+   cr[0] = cr[2] = cr[4] = 4096;
+   cr[26] = 358;
+   cr[29] = 0x555;
+   dr[0] = (45u << 16) | 100;
+   dr[1] = dr[17] = 358;
+   dr[2] = (430u << 16) | 1000;
+   dr[3] = dr[18] = 140;
+   dr[4] = (350u << 16) | 600;
+   dr[5] = (uint16_t)-50;
+   check(patch_manager_near_front(ram, dr, cr), "recover the visible road");
+   dr[2] = (430u << 16) | 600;
+   check(!patch_manager_near_front(ram, dr, cr), "keep the back face hidden");
+   dr[2] = (430u << 16) | 1000;
+   dr[17] = 16000;
+   check(!patch_manager_near_front(ram, dr, cr), "no subdivision at distance");
+   dr[17] = dr[18] = 0;
+   dr[2] = (430u << 16) | 600;
+   dr[1] = dr[3] = (uint16_t)-50;
+   check(!patch_manager_near_front(ram, dr, cr), "no road behind the eye");
+   dr[2] = (430u << 16) | 1000;
+   dr[1] = 358;
+   dr[3] = dr[18] = 140;
+   dr[17] = 358;
+   wr32(ram, CMR1_VIEWS, 2);
+   check(!patch_manager_near_front(ram, dr, cr), "leave split screen alone");
+   wr32(ram, CMR1_VIEWS, 1);
+   patch_manager_select(index, "pgxp");
+   frame(ram);
+   check(patch_manager_near_front(ram, dr, cr), "same road test with PGXP");
+   patch_manager_select(index, "disabled");
+   frame(ram);
+   check(sites_are(ram, p, 0) && !patch_manager_near_front(ram, dr, cr),
+         "off restores both winding tests and ignores stale marks");
+   patch_manager_set_game(NULL);
+}
+
+static void cmr_distance_test(uint8_t *ram, const patch_manager_game_t *game)
 {
    const patch_manager_patch_t *p = patch_named(game, "_distance");
    unsigned index = (unsigned)(p - game->patches);
@@ -771,6 +876,27 @@ static void cmr2_distance_test(uint8_t *ram, const patch_manager_game_t *game)
    patch_manager_select(index, "enabled");
    frame(ram);
    check(sites_are(ram, p, 1), "enabling extended draw distance installs the draw and sector hooks");
+   check(patch_manager_cpu_percent() == 250 && patch_manager_gpu_shift() == 1,
+         "extended distance sets its own clock minimum");
+   {
+      const patch_manager_patch_t *fps = patch_named(game, "_fps");
+      unsigned f = (unsigned)(fps - game->patches);
+      plant(ram, fps);
+      patch_manager_select(f, "120");
+      frame(ram);
+      check(sites_are(ram, fps, 1) && patch_manager_cpu_percent() == 250,
+            "distance and FPS together use the higher minimum");
+      patch_manager_select(index, "disabled");
+      frame(ram);
+      check(sites_are(ram, p, 0) && patch_manager_cpu_percent() == 200 &&
+            patch_manager_gpu_shift() == 1, "FPS alone keeps its own minimum");
+      patch_manager_select(f, "disabled");
+      frame(ram);
+      check(!patch_manager_cpu_percent() && !patch_manager_gpu_shift(),
+            "turning both off releases the clocks");
+      patch_manager_select(index, "enabled");
+      frame(ram);
+   }
 
    for (i = 0; i < p->num_writes; i++)
    {
@@ -790,6 +916,12 @@ static void cmr2_distance_test(uint8_t *ram, const patch_manager_game_t *game)
    for (i = 1; i < p->num_writes; i++)
       check(rd32(ram, p->writes[i].address) == p->writes[i].value,
             "the active extended draw keeps its limits");
+   patch_manager_select(index, "enabled");
+   frame(ram);
+   check(sites_are(ram, p, 1) && patch_manager_project_far(),
+         "re-enabling distance preserves the draw in progress");
+   patch_manager_select(index, "disabled");
+   frame(ram);
    wr32(ram, CMR2_PROJECT_FAR, 0);
    frame(ram);
    check(sites_are(ram, p, 0) && !patch_manager_project_far(),
@@ -1574,11 +1706,17 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
    if (spyro_frame_user(game->patches))
       spyro_region_test(ram, game);
+   if (!strcmp(serial, "SCUS-94474"))
+   {
+      cmr1_widescreen_test(ram, game);
+      cmr1_geometry_test(ram, game);
+      cmr_distance_test(ram, game);
+   }
    if (!strcmp(serial, "SLUS-01222") || !strcmp(serial, "SLES-02605")
          || !strcmp(serial, "SLPS-02878"))
    {
       cmr2_widescreen_test(ram, game);
-      cmr2_distance_test(ram, game);
+      cmr_distance_test(ram, game);
    }
    if (!strcmp(serial, "SCUS-94228"))
    {
@@ -1756,6 +1894,11 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
             }
             patch_manager_select(n, p->values[i].value);
             patch_manager_frame(ram, note_written);
+            if (!strcmp(serial, "SCUS-94474"))
+            {
+               wr32(ram, p->state_address + CMR1_DISPLAYED, 1);
+               patch_manager_present();
+            }
             check(p->values[i].param && p->values[i].param < 65536u
                   && patch_manager_widescreen_scale == p->values[i].param
                   && rd32(ram, p->param_address) == p->values[i].param
@@ -2699,7 +2842,7 @@ static void scan_options(const struct retro_core_options_v2 *o)
             && !strcmp(d->category_key, "patch_manager"))
       {
          saw_option = 1;
-         if (strstr(d->key, "_patch_cmr2_distance"))
+         if (strstr(d->key, "_patch_cmr1_distance") || strstr(d->key, "_patch_cmr2_distance"))
             check(d->values[0].value && !strcmp(d->values[0].value, "disabled")
                   && d->values[0].label && !strcmp(d->values[0].label, "OFF")
                   && d->values[1].value && !strcmp(d->values[1].value, "enabled")

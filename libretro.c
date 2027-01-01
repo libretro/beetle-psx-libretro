@@ -182,7 +182,7 @@ static void patch_manager_set_options(void);
 static void patch_manager_free_options(void);
 /* The patches turned on changed how fast the console's display runs */
 static bool patch_manager_timing_dirty;
-static uint32_t patch_manager_last_widescreen;
+static float patch_manager_last_widescreen;
 static unsigned disk_get_num_images(void);
 bool cd_async = false;
 bool cd_warned_slow = false;
@@ -8736,9 +8736,10 @@ void retro_run(void)
 
    /* end of Emulate */
 
-   if (MDFN_UNLIKELY(patch_manager_widescreen_scale != patch_manager_last_widescreen)
+   patch_manager_present();
+   if (MDFN_UNLIKELY(patch_manager_widescreen_aspect != patch_manager_last_widescreen)
          && retro_set_geometry())
-      patch_manager_last_widescreen = patch_manager_widescreen_scale;
+      patch_manager_last_widescreen = patch_manager_widescreen_aspect;
 
    // Check if aspect ratio needs to be changed due to display mode change on this frame
    if (MDFN_UNLIKELY((aspect_ratio_setting == 1) && aspect_ratio_dirty))

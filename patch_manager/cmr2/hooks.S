@@ -2,6 +2,12 @@
  * hierarchy uses almost all of it. Each hook gets a separate stack.
  * The FPS stack survives the rollback of each extra picture. */
 #include "addresses.h"
+#ifdef CMR1
+#include "../cmr1/addresses.h"
+#define GAME(name) CMR1_##name
+#else
+#define GAME(name) CMR2_GAME(name)
+#endif
 
 	.section .text.entry,"ax"
 	.set noreorder
@@ -13,13 +19,23 @@ cmr2_fps:
 	sw      $sp, -4($t0)
 	sw      $ra, -8($t0)
 	addiu   $sp, $t0, -32
+#ifdef CMR1
+	move    $a0, $s5
+	jal     between
+	move    $a1, $s2
+#else
 	move    $a0, $s6
 	jal     between
 	move    $a1, $s7
+#endif
 	lui     $t0, 0x8084
 	lw      $ra, -8($t0)
 	lw      $sp, -4($t0)
-	j       CMR2_GAME(GET_SCENE)       /* original scene getter */
+#ifdef CMR1
+	j       CMR1_MODE
+#else
+	j       GAME(GET_SCENE)       /* original scene getter */
+#endif
 	nop
 #else
 
@@ -27,12 +43,12 @@ cmr2_fps:
 #define TOP     0x8083
 #define ENTRY   cmr2_wide
 #define WRAP    wrap_wide
-#define TARGET  CMR2_GAME(DRAW_VIEW)
+#define TARGET  GAME(DRAW_VIEW)
 #else
 #define TOP     0x8082
 #define ENTRY   cmr2_distance
 #define WRAP    wrap_distance
-#define TARGET  CMR2_GAME(DRAW_TRACK)
+#define TARGET  GAME(DRAW_TRACK)
 #endif
 
 	.globl ENTRY
@@ -63,17 +79,31 @@ original:
 	jr      $ra
 	nop
 
+#if defined(CMR1) && defined(WIDE)
+	/* PutDispEnv presents the previous submission. A repeated
+	 * presentation without a flip leaves the marker alone. */
+	.org CMR1_FLIP_ENTRY
+	lui     $t0, %hi(CMR1_WIDE_STATE)
+	addiu   $t0, $t0, %lo(CMR1_WIDE_STATE)
+	lw      $t1, CMR1_SUBMITTED($t0)
+	lw      $t2, CMR1_DRAWN($t0)
+	sw      $t1, CMR1_DISPLAYED($t0)
+	sw      $t2, CMR1_SUBMITTED($t0)
+	j       CMR1_PUT_DISP_ENV
+	sw      $zero, CMR1_DRAWN($t0)
+#endif
+
 #ifdef DISTANCE
 	/* The camera pass can append one more sector after the walk
 	 * reaches the limit. The map origin follows the last slot. */
 	.org CMR2_CAMERA_ENTRY
-	lui     $v0, %hi(CMR2_GAME(COUNT))
-	lw      $v0, %lo(CMR2_GAME(COUNT))($v0)
+	lui     $v0, %hi(GAME(COUNT))
+	lw      $v0, %lo(GAME(COUNT))($v0)
 	nop
 	sltiu   $v0, $v0, CMR2_SECTOR_CAPACITY
 	beqz    $v0, 1f
 	nop
-	j       CMR2_GAME(ADD_CAMERA)
+	j       GAME(ADD_CAMERA)
 	nop
 1:
 	jr      $ra
@@ -81,11 +111,16 @@ original:
 
 	/* The game's jump comes after it appends s2 to the list. Its
 	 * delay slot marks the sector visible. Give the slot back for
-	 * an empty sector, keeping the visibility bit. An older save
-	 * can already have skipped the increment, so only undo an
-	 * append of this sector. t0 still holds the high half
-	 * of the count address. v0 and v1 are dead at the jump. */
+	 * an empty sector, keeping the visibility bit.
+	 * In the sequel t0 still holds the high
+	 * half of the count address. The first game uses gp instead.
+	 * v0 and v1 are dead at the jump. */
 	.org CMR2_COUNT_ENTRY
+#ifdef CMR1
+#define SECTOR_COUNT (CMR1_COUNT - 0x800c5d90)($gp)
+#else
+#define SECTOR_COUNT %lo(GAME(COUNT))($t0)
+#endif
 	lui     $v1, %hi(CMR2_PROJECT_FAR)
 	lw      $v1, %lo(CMR2_PROJECT_FAR)($v1)
 	lw      $v0, 8($s1)
@@ -94,21 +129,25 @@ original:
 	nop
 	or      $v1, $v1, $v0
 	bnez    $v1, 2f
-	lw      $v0, %lo(CMR2_GAME(COUNT))($t0)
+	lw      $v0, SECTOR_COUNT
 	nop
 	addiu   $v1, $v0, -1
 	sltiu   $v0, $v1, CMR2_SECTOR_CAPACITY
 	beqz    $v0, 2f
-	lui     $v0, %hi(CMR2_GAME(LIST))
+#ifndef CMR1
+	/* An older CMR2 save can already have skipped the increment.
+	 * Only undo an append of this sector. */
+	lui     $v0, %hi(GAME(LIST))
 	sll     $v1, $v1, 1
 	addu    $v0, $v0, $v1
-	lhu     $v0, %lo(CMR2_GAME(LIST))($v0)
+	lhu     $v0, %lo(GAME(LIST))($v0)
 	srl     $v1, $v1, 1
 	bne     $v0, $s2, 2f
+#endif
 	nop
-	sw      $v1, %lo(CMR2_GAME(COUNT))($t0)
+	sw      $v1, SECTOR_COUNT
 2:
-	j       CMR2_COUNT_RETURN(CMR2_REGION)
+	j       (GAME(COUNT_SITE) + 12)
 	nop
 #endif
 #endif
