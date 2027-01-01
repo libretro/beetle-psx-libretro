@@ -85,7 +85,7 @@ float PGXP_PictureVertex(uint32_t v, float x, float y, float z)
 #define REQ       0x7F000u
 /* what the code this stands for leaves after MODELS models */
 #define MODELS    20000u
-#define SUM       0x52FB4C76u
+#define SUM       0x44624B7Du
 
 static uint8_t  mem[MEM_BYTES], was[MEM_BYTES];
 static uint32_t told[MEM_BYTES >> 17], refuse_past = MEM_BYTES;
@@ -246,7 +246,8 @@ static void model(void)
       tint &= 0xFFFF0FFFu;
    put(REQ + 4 * PM_FACES_OP, 1);
    put(REQ + 4 * PM_FACES_LIST, 0x80000000u | LIST);
-   put(REQ + 4 * PM_FACES_TABLE, 0x80000000u | TABLE);
+   /* (across the end of a page, mostly) */
+   put(REQ + 4 * PM_FACES_TABLE, 0x80000000u | (TABLE + (rnd() & 0xFFCu)));
    put(REQ + 4 * PM_FACES_SHIFT, 2 + (rnd() >> 9 & 3));
    put(REQ + 4 * PM_FACES_AT, 0x80000000u | (PACKETS + (rnd() & 0xFFCu)));
    put(REQ + 4 * PM_FACES_FLAGS, flags);

@@ -165,7 +165,7 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
    uint8_t *req = m->lend(m->user, address, PM_FACES_WORDS * 4);
    uint32_t r[PM_FACES_WORDS], count[4], faces = 0, most = 0, at, start,
             flags, tint, page, shown = 0, all = 0, kept = 0xFFFFFFFFu,
-            left = 0, depth = 0, last_z = 0;
+            left = 0, depth = 0, last_z = 0, told = 0, part;
    const uint8_t *list, *q, *corner;
    uint8_t *out, *table;
    unsigned i, kind, shift;
@@ -330,7 +330,13 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
             entry = depth & 0xFFFFu;
          entry = (entry >> shift) * 4;
          t     = table + entry;
-         m->write(m->user, r[PM_FACES_TABLE] + entry);
+         /* (at most 64 KiB, which lie in 17 pages) */
+         part  = 1u << (((r[PM_FACES_TABLE] & 0xFFFu) + entry) >> 12);
+         if (!(told & part))
+         {
+            told |= part;
+            m->write(m->user, r[PM_FACES_TABLE] + entry);
+         }
          fc_put(p, (fc_get(t) & 0xFFFFFFu) | ((bytes / 4 - 1) << 24));
          fc_put(t, at & 0xFFFFFFu);
 
