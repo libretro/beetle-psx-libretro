@@ -670,6 +670,22 @@ static void fbo_make_fp16(void)
    fprintf(stderr, "[glhost] framebuffer RGBA16F for scRGB\n");
 }
 
+/* Room for the largest frame the core says it has (16x is 11200 wide) */
+static void fbo_fit(unsigned width, unsigned height)
+{
+   if (width <= fbo_w && height <= fbo_h)
+      return;
+   if (width > fbo_w)
+      fbo_w = width;
+   if (height > fbo_h)
+      fbo_h = height;
+   glBindTexture(GL_TEXTURE_2D, fbo_tex);
+   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, fbo_w, fbo_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+   glBindTexture(GL_TEXTURE_2D, fbo_depth);
+   glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, fbo_w, fbo_h, 0,
+                GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, NULL);
+}
+
 static void dump_frame(const char *path)
 {
    unsigned char *buf;
@@ -899,6 +915,10 @@ int main(int argc, char **argv)
      info.path = content;
      if (!((load_t)dlsym(core, "retro_load_game"))(&info))
      { fprintf(stderr, "[glhost] retro_load_game failed\n"); return 4; }
+   }
+   { struct retro_system_av_info av; memset(&av, 0, sizeof(av));
+     ((void (*)(struct retro_system_av_info *))dlsym(core, "retro_get_system_av_info"))(&av);
+     fbo_fit(av.geometry.max_width, av.geometry.max_height);
    }
    if (soft_fmt == RETRO_PIXEL_FORMAT_SCRGB_RGBA16F)
       fbo_make_fp16();
