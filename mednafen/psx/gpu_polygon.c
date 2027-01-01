@@ -987,8 +987,7 @@ GPU_SPAN_INLINE void gpu_texel_walk_start(const PS_GPU *gpu, gpu_texel_walk *t,
       t->table = gpu_has_table;
       t->steep = down + (across >> (4 - MO_LIT))
          > (MO_LIT == 1 ? 3u << 20 : 5u << 20);
-      t->wide  = MO_LIT != 1 && !pct
-         && down + (across >> (4 - MO_LIT)) <= (5u << 19);
+      t->wide  = down + (across >> (4 - MO_LIT)) <= (5u << 19);
       if (MO_LIT == 0 && t->table)
       {
          GPU_CLUT_BYTES(gpu, t->clut_lo, t->clut_hi);
@@ -1600,10 +1599,14 @@ typedef struct
 
 typedef void (*gpu_wide_fn)(uint16_t *row, const uint16_t *texels, int32_t n,
       const gpu_wide *s);
-extern GPU_DRAW_LOCAL const gpu_wide_fn gpu_wide_fns[2][5][2]; /* textured, blend mode + 1, mask test */
+/* What a pixel is: the colour, a texel modulated by it, or the texel */
+enum { GPU_WIDE_SHADED = 0, GPU_WIDE_MODULATED, GPU_WIDE_RAW };
+/* by that, the blend mode + 1, and the mask test */
+extern GPU_DRAW_LOCAL const gpu_wide_fn gpu_wide_fns[3][5][2];
 #ifdef GPU_TABLE_WALK
-GPU_DRAW_LOCAL void gpu_wide_walk_MO0(PS_GPU *gpu, gpu_texel_walk *t, uint16_t *out, int32_t n);
-GPU_DRAW_LOCAL void gpu_wide_walk_MO2(PS_GPU *gpu, gpu_texel_walk *t, uint16_t *out, int32_t n);
+GPU_DRAW_LOCAL void gpu_wide_walk_MO0(PS_GPU *gpu, gpu_texel_walk *t, uint16_t *out, int32_t n, i_group *ig, const i_deltas *idl);
+GPU_DRAW_LOCAL void gpu_wide_walk_MO1(PS_GPU *gpu, gpu_texel_walk *t, uint16_t *out, int32_t n, i_group *ig, const i_deltas *idl);
+GPU_DRAW_LOCAL void gpu_wide_walk_MO2(PS_GPU *gpu, gpu_texel_walk *t, uint16_t *out, int32_t n, i_group *ig, const i_deltas *idl);
 #endif
 static const int16_t gpu_wide_plain[16] = { 0 }; /* no dither */
 /* Texels are taken so many ahead of their pixels */
@@ -1648,7 +1651,7 @@ GPU_WIDE_TARGET GPU_SPAN_INLINE __m256i gpu_blend16(const __m256i pix,
 }
 
 GPU_WIDE_TARGET GPU_SPAN_INLINE void gpu_wide_span(uint16_t *row,
-      const uint16_t *texels, int32_t n, const gpu_wide *s, const int T_LIT,
+      const uint16_t *texels, int32_t n, const gpu_wide *s, const int KIND,
       const int BM_VAL, const int ME_LIT)
 {
    /* Packed, the eights of two registers go together by halves */
@@ -1679,53 +1682,61 @@ GPU_WIDE_TARGET GPU_SPAN_INLINE void gpu_wide_span(uint16_t *row,
       __m256i t = v8000, no = zero, pix, r, g, b;
       _mm_prefetch((const char*)(row + s->row_next), _MM_HINT_T0);
 
-      r = _mm256_packus_epi32(_mm256_srli_epi32(r0, 24), _mm256_srli_epi32(r1, 24));
-      g = _mm256_packus_epi32(_mm256_srli_epi32(g0, 24), _mm256_srli_epi32(g1, 24));
-      b = _mm256_packus_epi32(_mm256_srli_epi32(b0, 24), _mm256_srli_epi32(b1, 24));
-      if (T_LIT)
+      if (KIND != GPU_WIDE_SHADED)
       {
          t  = _mm256_loadu_si256((const __m256i*)texels);
          no = _mm256_cmpeq_epi16(t, zero);
-         r  = _mm256_srli_epi16(_mm256_mullo_epi16(GPU_WIDE_AND(t, m1F), r), 4);
-         g  = _mm256_srli_epi16(_mm256_mullo_epi16(GPU_WIDE_AND(_mm256_srli_epi16(t, 5), m1F), g), 4);
-         b  = _mm256_srli_epi16(_mm256_mullo_epi16(GPU_WIDE_AND(_mm256_srli_epi16(t, 10), m1F), b), 4);
          texels += 16;
       }
-      r = _mm256_min_epi16(_mm256_max_epi16(_mm256_srai_epi16(_mm256_add_epi16(r, d), 3), zero), m1F);
-      g = _mm256_min_epi16(_mm256_max_epi16(_mm256_srai_epi16(_mm256_add_epi16(g, d), 3), zero), m1F);
-      b = _mm256_min_epi16(_mm256_max_epi16(_mm256_srai_epi16(_mm256_add_epi16(b, d), 3), zero), m1F);
-      pix = GPU_WIDE_OR(GPU_WIDE_AND(t, v8000), GPU_WIDE_OR(r,
-               GPU_WIDE_OR(_mm256_slli_epi16(g, 5), _mm256_slli_epi16(b, 10))));
+      pix = t;
+      if (KIND != GPU_WIDE_RAW)
+      {
+         r = _mm256_packus_epi32(_mm256_srli_epi32(r0, 24), _mm256_srli_epi32(r1, 24));
+         g = _mm256_packus_epi32(_mm256_srli_epi32(g0, 24), _mm256_srli_epi32(g1, 24));
+         b = _mm256_packus_epi32(_mm256_srli_epi32(b0, 24), _mm256_srli_epi32(b1, 24));
+         if (KIND == GPU_WIDE_MODULATED)
+         {
+            r = _mm256_srli_epi16(_mm256_mullo_epi16(GPU_WIDE_AND(t, m1F), r), 4);
+            g = _mm256_srli_epi16(_mm256_mullo_epi16(GPU_WIDE_AND(_mm256_srli_epi16(t, 5), m1F), g), 4);
+            b = _mm256_srli_epi16(_mm256_mullo_epi16(GPU_WIDE_AND(_mm256_srli_epi16(t, 10), m1F), b), 4);
+         }
+         r = _mm256_min_epi16(_mm256_max_epi16(_mm256_srai_epi16(_mm256_add_epi16(r, d), 3), zero), m1F);
+         g = _mm256_min_epi16(_mm256_max_epi16(_mm256_srai_epi16(_mm256_add_epi16(g, d), 3), zero), m1F);
+         b = _mm256_min_epi16(_mm256_max_epi16(_mm256_srai_epi16(_mm256_add_epi16(b, d), 3), zero), m1F);
+         pix = GPU_WIDE_OR(GPU_WIDE_AND(t, v8000), GPU_WIDE_OR(r,
+                  GPU_WIDE_OR(_mm256_slli_epi16(g, 5), _mm256_slli_epi16(b, 10))));
+         r0 = _mm256_add_epi32(r0, r16);
+         r1 = _mm256_add_epi32(r1, r16);
+         g0 = _mm256_add_epi32(g0, g16);
+         g1 = _mm256_add_epi32(g1, g16);
+         b0 = _mm256_add_epi32(b0, b16);
+         b1 = _mm256_add_epi32(b1, b16);
+      }
       /* blend where the shaded pixel carries the semi-transparency bit */
-      if (BM_VAL >= 0 && !T_LIT)
+      if (BM_VAL >= 0 && KIND == GPU_WIDE_SHADED)
          pix = gpu_blend16(pix, bg, BM_VAL);
       else if (BM_VAL >= 0)
          pix = _mm256_blendv_epi8(pix, gpu_blend16(pix, bg, BM_VAL),
                _mm256_srai_epi16(pix, 15));
-      if (!T_LIT)
+      if (KIND == GPU_WIDE_SHADED)
          pix = _mm256_andnot_si256(v8000, pix);
       pix = GPU_WIDE_OR(pix, set);
       if (ME_LIT)
          no = GPU_WIDE_OR(_mm256_srai_epi16(bg, 15), no);
-      _mm256_storeu_si256((__m256i*)row, (T_LIT || ME_LIT)
+      _mm256_storeu_si256((__m256i*)row, (KIND != GPU_WIDE_SHADED || ME_LIT)
             ? _mm256_blendv_epi8(pix, bg, no) : pix);
       at += 16;
-      r0  = _mm256_add_epi32(r0, r16);
-      r1  = _mm256_add_epi32(r1, r16);
-      g0  = _mm256_add_epi32(g0, g16);
-      g1  = _mm256_add_epi32(g1, g16);
-      b0  = _mm256_add_epi32(b0, b16);
-      b1  = _mm256_add_epi32(b1, b16);
    }
    _mm256_zeroupper();
 }
 
 #ifdef GPU_TABLE_WALK
-/* gpu_texel_walk_table() and gpu_texel_walk_lines() for n texels of 4 bits or
- * 16, sixteen at a time, with 0 for those past the n in the last of them.
- * What is not of three lines those do. */
+/* gpu_texel_walk_table() and gpu_texel_walk_lines() for n texels, sixteen at a
+ * time, with 0 for those past the n in the last of them. What is not of three
+ * lines those do. ig has the perspective-correct coordinates, or is NULL. */
 GPU_WIDE_TARGET GPU_SPAN_INLINE void gpu_wide_walk(PS_GPU *gpu,
-      gpu_texel_walk *t, uint16_t *out, int32_t n, const int MO_LIT)
+      gpu_texel_walk *t, uint16_t *out, int32_t n, i_group *ig,
+      const i_deltas *idl, const int MO_LIT)
 {
    /* (packing two registers leaves their halves by turns) */
    static const uint8_t lane[16] = { 0, 1, 2, 3, 8, 9, 10, 11, 4, 5, 6, 7, 12, 13, 14, 15 };
@@ -1749,11 +1760,34 @@ GPU_WIDE_TARGET GPU_SPAN_INLINE void gpu_wide_walk(PS_GPU *gpu,
       const struct TexCache_t *c0, *c1, *c2 = NULL;
       __m256i  off = _mm256_setzero_si256(); /* past the n */
       unsigned left;
+      int32_t  pu[16], pv[16];
 
-      u0 = _mm256_add_epi32(GPU_WIDE_AND(_mm256_srli_epi32(u0, 24), x_and), x_add);
-      u1 = _mm256_add_epi32(GPU_WIDE_AND(_mm256_srli_epi32(u1, 24), x_and), x_add);
-      v0 = _mm256_add_epi32(GPU_WIDE_AND(_mm256_srli_epi32(v0, 24), y_and), y_add);
-      v1 = _mm256_add_epi32(GPU_WIDE_AND(_mm256_srli_epi32(v1, 24), y_and), y_add);
+      u0 = _mm256_srli_epi32(u0, 24);
+      u1 = _mm256_srli_epi32(u1, 24);
+      v0 = _mm256_srli_epi32(v0, 24);
+      v1 = _mm256_srli_epi32(v1, 24);
+      if (ig)
+      {
+         /* (a u of -1 has the affine ones: GPU_WALK_COORDS) */
+         __m256i a, b;
+         if (n > 8)
+         {
+            gpu_pct_next(ig, idl, 8, pu, pv);
+            gpu_pct_next(ig, idl, (n < 16) ? (int)n - 8 : 8, &pu[8], &pv[8]);
+         }
+         else
+            gpu_pct_next(ig, idl, (int)n, pu, pv);
+         a  = _mm256_loadu_si256((const __m256i*)&pu[0]);
+         b  = _mm256_loadu_si256((const __m256i*)&pu[8]);
+         v0 = _mm256_blendv_epi8(_mm256_loadu_si256((const __m256i*)&pv[0]), v0, _mm256_srai_epi32(a, 31));
+         v1 = _mm256_blendv_epi8(_mm256_loadu_si256((const __m256i*)&pv[8]), v1, _mm256_srai_epi32(b, 31));
+         u0 = _mm256_blendv_epi8(a, u0, _mm256_srai_epi32(a, 31));
+         u1 = _mm256_blendv_epi8(b, u1, _mm256_srai_epi32(b, 31));
+      }
+      u0 = _mm256_add_epi32(GPU_WIDE_AND(u0, x_and), x_add);
+      u1 = _mm256_add_epi32(GPU_WIDE_AND(u1, x_and), x_add);
+      v0 = _mm256_add_epi32(GPU_WIDE_AND(v0, y_and), y_add);
+      v1 = _mm256_add_epi32(GPU_WIDE_AND(v1, y_and), y_add);
       l0 = _mm256_andnot_si256(three, _mm256_add_epi32(_mm256_slli_epi32(v0, 10),
                GPU_WIDE_AND(_mm256_srli_epi32(u0, 2 - MO_LIT), m10)));
       l1 = _mm256_andnot_si256(three, _mm256_add_epi32(_mm256_slli_epi32(v1, 10),
@@ -1800,8 +1834,14 @@ GPU_WIDE_TARGET GPU_SPAN_INLINE void gpu_wide_walk(PS_GPU *gpu,
          for (i = 0; i < 16; i += 8)
          {
             const int k = (n - i < 8) ? (int)(n - i) : 8;
+            if (ig && k > 0)
+            {
+               memcpy(t->pct_u, &pu[i], sizeof(t->pct_u));
+               memcpy(t->pct_v, &pv[i], sizeof(t->pct_v));
+            }
             _mm_storeu_si128((__m128i*)&out[i], (k <= 0) ? _mm_setzero_si128()
                   : (MO_LIT == 0) ? gpu_texel_walk_steep(gpu, t, k)
+                  : (MO_LIT == 1) ? gpu_texel_walk_MO1(gpu, t, k)
                   : gpu_texel_walk_MO2(gpu, t, k));
          }
          continue;
@@ -1829,6 +1869,32 @@ GPU_WIDE_TARGET GPU_SPAN_INLINE void gpu_wide_walk(PS_GPU *gpu,
             texel = _mm256_blendv_epi8(_mm256_shuffle_epi8(_mm256_broadcastsi128_si256(
                            _mm_loadl_epi64((const __m128i*)c2->Data)),
                         GPU_WIDE_AND(at, _mm256_set1_epi8(7))), texel, is2);
+      }
+      else if (MO_LIT == 1)
+      {
+         /* The texel's place in the two lines, then its colour, those one by
+          * one */
+         const uint16_t *clut = gpu->CLUT_Cache;
+         const __m256i   high = _mm256_set1_epi16(-256);
+         uint16_t        b[16];
+         int             i;
+         at    = GPU_WIDE_AND(at, _mm256_set1_epi16(7));
+         two   = _mm256_broadcastsi128_si256(_mm_unpacklo_epi64(
+                  _mm_loadl_epi64((const __m128i*)c0->Data),
+                  _mm_loadl_epi64((const __m128i*)c1->Data)));
+         texel = _mm256_shuffle_epi8(two, GPU_WIDE_OR(high, GPU_WIDE_OR(at,
+                     _mm256_andnot_si256(is0, _mm256_set1_epi16(8)))));
+         if (c2)
+            texel = _mm256_blendv_epi8(_mm256_shuffle_epi8(_mm256_broadcastsi128_si256(
+                           _mm_loadl_epi64((const __m128i*)c2->Data)),
+                        GPU_WIDE_OR(high, at)), texel, is2);
+         _mm256_storeu_si256((__m256i*)b, _mm256_permute4x64_epi64(texel, 0xD8));
+         for (i = 0; i < 16; i++)
+            out[i] = clut[b[i]];
+         if (n < 16)
+            for (i = (int)n; i < 16; i++)
+               out[i] = 0;
+         continue;
       }
       else
       {
@@ -1860,54 +1926,49 @@ GPU_WIDE_TARGET GPU_SPAN_INLINE void gpu_wide_walk(PS_GPU *gpu,
    gpu->last_tex_c = NULL; /* its entry may hold another line now */
    _mm256_zeroupper();
 }
-GPU_WIDE_TARGET GPU_DRAW_LOCAL NO_INLINE void gpu_wide_walk_MO0(PS_GPU *gpu,
-      gpu_texel_walk *t, uint16_t *out, int32_t n)
-{
-   gpu_wide_walk(gpu, t, out, n, 0);
+#define DEFINE_gpu_wide_walk(MO_LIT) \
+GPU_WIDE_TARGET GPU_DRAW_LOCAL NO_INLINE void gpu_wide_walk_MO##MO_LIT(PS_GPU *gpu, \
+      gpu_texel_walk *t, uint16_t *out, int32_t n, i_group *ig, const i_deltas *idl) \
+{ \
+   if (ig) \
+      gpu_wide_walk(gpu, t, out, n, ig, idl, MO_LIT); \
+   else \
+      gpu_wide_walk(gpu, t, out, n, NULL, idl, MO_LIT); \
 }
-GPU_WIDE_TARGET GPU_DRAW_LOCAL NO_INLINE void gpu_wide_walk_MO2(PS_GPU *gpu,
-      gpu_texel_walk *t, uint16_t *out, int32_t n)
-{
-   gpu_wide_walk(gpu, t, out, n, 2);
-}
+DEFINE_gpu_wide_walk(0)
+DEFINE_gpu_wide_walk(1)
+DEFINE_gpu_wide_walk(2)
 #endif
 
-#define DEFINE_gpu_wide(BM_VAL, TAG) \
-GPU_WIDE_TARGET static NO_INLINE void gpu_wide_##TAG##_T0_ME0(uint16_t *row, \
+#define DEFINE_gpu_wide_fn(NAME, KIND, BM_VAL, ME_LIT) \
+GPU_WIDE_TARGET static NO_INLINE void NAME(uint16_t *row, \
       const uint16_t *texels, int32_t n, const gpu_wide *s) \
 { \
-   gpu_wide_span(row, texels, n, s, 0, BM_VAL, 0); \
-} \
-GPU_WIDE_TARGET static NO_INLINE void gpu_wide_##TAG##_T0_ME1(uint16_t *row, \
-      const uint16_t *texels, int32_t n, const gpu_wide *s) \
-{ \
-   gpu_wide_span(row, texels, n, s, 0, BM_VAL, 1); \
-} \
-GPU_WIDE_TARGET static NO_INLINE void gpu_wide_##TAG##_T1_ME0(uint16_t *row, \
-      const uint16_t *texels, int32_t n, const gpu_wide *s) \
-{ \
-   gpu_wide_span(row, texels, n, s, 1, BM_VAL, 0); \
-} \
-GPU_WIDE_TARGET static NO_INLINE void gpu_wide_##TAG##_T1_ME1(uint16_t *row, \
-      const uint16_t *texels, int32_t n, const gpu_wide *s) \
-{ \
-   gpu_wide_span(row, texels, n, s, 1, BM_VAL, 1); \
+   gpu_wide_span(row, texels, n, s, KIND, BM_VAL, ME_LIT); \
 }
+#define DEFINE_gpu_wide(BM_VAL, TAG) \
+DEFINE_gpu_wide_fn(gpu_wide_##TAG##_shaded_ME0,    GPU_WIDE_SHADED,    BM_VAL, 0) \
+DEFINE_gpu_wide_fn(gpu_wide_##TAG##_shaded_ME1,    GPU_WIDE_SHADED,    BM_VAL, 1) \
+DEFINE_gpu_wide_fn(gpu_wide_##TAG##_modulated_ME0, GPU_WIDE_MODULATED, BM_VAL, 0) \
+DEFINE_gpu_wide_fn(gpu_wide_##TAG##_modulated_ME1, GPU_WIDE_MODULATED, BM_VAL, 1) \
+DEFINE_gpu_wide_fn(gpu_wide_##TAG##_raw_ME0,       GPU_WIDE_RAW,       BM_VAL, 0) \
+DEFINE_gpu_wide_fn(gpu_wide_##TAG##_raw_ME1,       GPU_WIDE_RAW,       BM_VAL, 1)
 DEFINE_gpu_wide(-1, opaque)
 DEFINE_gpu_wide(BLEND_MODE_AVERAGE, avg)
 DEFINE_gpu_wide(BLEND_MODE_ADD, add)
 DEFINE_gpu_wide(BLEND_MODE_SUBTRACT, sub)
 DEFINE_gpu_wide(BLEND_MODE_ADD_FOURTH, addq)
-#define GPU_WIDE_FNS(T) { \
-   { gpu_wide_opaque_##T##_ME0, gpu_wide_opaque_##T##_ME1 }, \
-   { gpu_wide_avg_##T##_ME0,    gpu_wide_avg_##T##_ME1 }, \
-   { gpu_wide_add_##T##_ME0,    gpu_wide_add_##T##_ME1 }, \
-   { gpu_wide_sub_##T##_ME0,    gpu_wide_sub_##T##_ME1 }, \
-   { gpu_wide_addq_##T##_ME0,   gpu_wide_addq_##T##_ME1 } }
-GPU_DRAW_LOCAL const gpu_wide_fn gpu_wide_fns[2][5][2] =
+#define GPU_WIDE_FNS(KIND) { \
+   { gpu_wide_opaque_##KIND##_ME0, gpu_wide_opaque_##KIND##_ME1 }, \
+   { gpu_wide_avg_##KIND##_ME0,    gpu_wide_avg_##KIND##_ME1 }, \
+   { gpu_wide_add_##KIND##_ME0,    gpu_wide_add_##KIND##_ME1 }, \
+   { gpu_wide_sub_##KIND##_ME0,    gpu_wide_sub_##KIND##_ME1 }, \
+   { gpu_wide_addq_##KIND##_ME0,   gpu_wide_addq_##KIND##_ME1 } }
+GPU_DRAW_LOCAL const gpu_wide_fn gpu_wide_fns[3][5][2] =
 {
-   GPU_WIDE_FNS(T0),
-   GPU_WIDE_FNS(T1)
+   GPU_WIDE_FNS(shaded),
+   GPU_WIDE_FNS(modulated),
+   GPU_WIDE_FNS(raw)
 };
 #endif /* GPU_DRAW_PART */
 #endif
@@ -1970,9 +2031,10 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
    if (!texels)
       gpu_texel_walk_row(walk, igp, idl);
 #ifdef GPU_WIDE_SPANS
-   if (TM_LIT && !plain && !texels && w >= GPU_WIDE_LEAST && gpu_has_wide)
+   if (!texels && w >= GPU_WIDE_LEAST && gpu_has_wide)
    {
-      const gpu_wide_fn draw = gpu_wide_fns[1][BM_VAL + 1][ME_LIT];
+      const gpu_wide_fn draw = gpu_wide_fns[(TM_LIT && (DITHER_ON || !plain))
+         ? GPU_WIDE_MODULATED : GPU_WIDE_RAW][BM_VAL + 1][ME_LIT];
       /* The last sixteen may be short: texels past the span's end are 0,
        * and what is there is written back, where that may be (see whole) */
       const int32_t     all  = (x + ((w + 15) & ~15) <= row_end)
@@ -1994,12 +2056,15 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
          const int32_t in = (w - done < n) ? w - done : n;
          int32_t       i  = 0;
 #ifdef GPU_TABLE_WALK
-         if (MO_LIT != 1 && !TRACK && walk->wide)
+         if (!TRACK && walk->wide)
          {
+            i_group *const ig = pct ? igp : NULL;
             if (MO_LIT == 0)
-               gpu_wide_walk_MO0(gpu, walk, t, in);
+               gpu_wide_walk_MO0(gpu, walk, t, in, ig, idl);
+            else if (MO_LIT == 1)
+               gpu_wide_walk_MO1(gpu, walk, t, in, ig, idl);
             else
-               gpu_wide_walk_MO2(gpu, walk, t, in);
+               gpu_wide_walk_MO2(gpu, walk, t, in, ig, idl);
             i = n;
          }
 #endif
@@ -2265,7 +2330,7 @@ GPU_SPAN_INLINE void gpu_shaded_row(const PS_GPU *gpu, uint16_t *row,
       s.dither      = dither ? dither_row : gpu_wide_plain;
       s.dither_at   = (uint32_t)x;
       s.dither_mask = dither ? (uint32_t)dither_at : 0;
-      gpu_wide_fns[0][BM_VAL + 1][ME_LIT](&row[x], NULL, all, &s);
+      gpu_wide_fns[GPU_WIDE_SHADED][BM_VAL + 1][ME_LIT](&row[x], NULL, all, &s);
       if (all == w)
          return;
       x += all;
