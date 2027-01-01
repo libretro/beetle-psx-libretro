@@ -555,6 +555,13 @@ else
    LDFLAGS += -static-libgcc -lwinmm
    HAVE_CDROM = 1
 
+   # GCC may take the stack for aligned to 32 bytes, which it is not on 64-bit
+   # Windows: AVX2 code is built where the assembler (binutils 2.38) can have
+   # all such moves unaligned
+   ifeq ($(shell echo | $(CC) -Wa,-muse-unaligned-vector-move -c -x c - -o /dev/null 2>/dev/null && echo 1),1)
+      FLAGS += -Wa,-muse-unaligned-vector-move -DHAVE_UNALIGNED_VECTOR_MOVES
+   endif
+
    ifeq ($(HAVE_OPENGL),1)
       GL_LIB := -lopengl32
    endif

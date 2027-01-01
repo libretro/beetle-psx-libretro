@@ -37,6 +37,23 @@
 #endif
 #endif
 
+/* AVX2 has sixteen pixels in a register. It is in functions of its own too:
+ * MSVC has the intrinsics in any build. GCC for 64 bit Windows may put such a
+ * register on the stack as if that were aligned to 32 bytes, which it is not:
+ * there the assembler has to make those moves unaligned ones (Makefile). */
+#if defined(__SSE2__) && defined(_MSC_VER) && !defined(__clang__)
+#include <immintrin.h>
+#define GPU_WIDE_SPANS
+#define GPU_WIDE_TARGET
+#elif defined(_WIN64) && !defined(__clang__) && !defined(HAVE_UNALIGNED_VECTOR_MOVES)
+#elif defined(__SSE2__) && defined(__has_attribute) && defined(__has_include)
+#if __has_attribute(target) && __has_include(<immintrin.h>)
+#include <immintrin.h>
+#define GPU_WIDE_SPANS
+#define GPU_WIDE_TARGET __attribute__((target("avx2")))
+#endif
+#endif
+
 /* NEON counterpart to the SSE2 GPU fast paths.  __ARM_NEON is defined
  * by both AArch64 (-march=armv8-a, NEON is mandatory) and 32-bit ARM
  * built with -mfpu=neon; __ARM_NEON__ is the older spelling some
@@ -168,15 +185,20 @@ static void ov_texel_put(PS_GPU *g, uint32_t x, uint32_t y, uint16_t v);
 /* Column phases shared by the raster lanes, rebuilt after they settle
  * (defined in gpu.c) */
 extern GPU_DRAW_LOCAL uint8_t gpu_dither_columns[1024 * PSX_MAX_RESOLUTION_SCALE];
-/* dither_table's rows at the dither scale, for eight pixels from any place
+/* dither_table's rows at the dither scale, for sixteen pixels from any place
  * in the pattern, which repeats every four native ones */
-extern GPU_DRAW_LOCAL int16_t gpu_dither_wide[4][4 * PSX_MAX_RESOLUTION_SCALE + 8];
+extern GPU_DRAW_LOCAL int16_t gpu_dither_wide[4][4 * PSX_MAX_RESOLUTION_SCALE + 16];
 
 /* Whether the processor has what GPU_TABLE_WALK's functions are made of */
 #ifdef GPU_TABLE_RUNTIME
 extern GPU_DRAW_LOCAL bool gpu_has_table;
 #else
 #define gpu_has_table true
+#endif
+
+/* Whether it has AVX2 */
+#ifdef GPU_WIDE_SPANS
+extern GPU_DRAW_LOCAL bool gpu_has_wide;
 #endif
 
 static const int8_t dither_table[4][4] =
@@ -1156,9 +1178,12 @@ static INLINE void gpu_dispatch_command(PS_GPU *g, uint32_t cc, bool cont,
 #ifndef GPU_DRAW_PART
 gpu_overlay_t gpu_ov;
 GPU_DRAW_LOCAL uint8_t gpu_dither_columns[1024 * PSX_MAX_RESOLUTION_SCALE];
-GPU_DRAW_LOCAL int16_t gpu_dither_wide[4][4 * PSX_MAX_RESOLUTION_SCALE + 8];
+GPU_DRAW_LOCAL int16_t gpu_dither_wide[4][4 * PSX_MAX_RESOLUTION_SCALE + 16];
 #ifdef GPU_TABLE_RUNTIME
 GPU_DRAW_LOCAL bool gpu_has_table;
+#endif
+#ifdef GPU_WIDE_SPANS
+GPU_DRAW_LOCAL bool gpu_has_wide;
 #endif
 #endif
 

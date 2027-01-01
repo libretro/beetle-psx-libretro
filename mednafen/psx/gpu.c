@@ -1017,6 +1017,9 @@ bool GPU_Init(bool pal_clock_and_tv,
 #ifdef GPU_TABLE_RUNTIME
    gpu_has_table = (cpu_features_get() & RETRO_SIMD_SSSE3) != 0;
 #endif
+#ifdef GPU_WIDE_SPANS
+   gpu_has_wide  = (cpu_features_get() & RETRO_SIMD_AVX2) != 0;
+#endif
 
    for(y = 0; y < 4; y++)
    {
@@ -5607,7 +5610,7 @@ void GPU_set_dither_scale(uint8_t factor)
    for (x = 0; x < sizeof(gpu_dither_columns); x++)
       gpu_dither_columns[x] = (x / factor) & 3;
    for (y = 0; y < 4; y++)
-      for (x = 0; x < 4u * PSX_MAX_RESOLUTION_SCALE + 8; x++)
+      for (x = 0; x < 4u * PSX_MAX_RESOLUTION_SCALE + 16; x++)
          gpu_dither_wide[y][x] = dither_table[y][(x / factor) & 3];
 }
 

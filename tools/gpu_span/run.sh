@@ -4,6 +4,8 @@
 # 16x, and in interlaced pictures, with the same emulated GPU timing at each
 # (see gpu_span_test.c).  Runs against an already built core; for an ARM
 # build, CC=aarch64-linux-gnu-gcc RUN="qemu-aarch64 -L /usr/aarch64-linux-gnu".
+# RUN="qemu-x86_64 -cpu Nehalem" has it drawn without AVX2: run it so too after a
+# change to the spans' SSE2 code or the AVX2 one (gpu_wide_span).
 #
 # usage: tools/gpu_span/run.sh [core]
 #   core defaults to the core in the tree root (MSYS2: the .dll)
