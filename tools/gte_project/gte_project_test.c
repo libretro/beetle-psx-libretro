@@ -76,9 +76,9 @@ int patch_manager_take_winding(uint8_t *ram)
    return 0;
 }
 void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
-      int vx, const uint32_t *rotation, int64_t *acc)
+      const uint32_t *vertex, const uint32_t *rotation, int64_t *acc)
 {
-   (void)ram; (void)instr; (void)vx; (void)rotation; (void)acc;
+   (void)ram; (void)instr; (void)vertex; (void)rotation; (void)acc;
 }
 int patch_manager_project_far(void)
 {

@@ -416,6 +416,7 @@ static int patch_stores(void)
    static const PGXP_value none;
    uint32_t word[2] = {0, 0};
    float x[2] = {0, 0};
+   float corner[3] = {0, 0, 60000.f};
    OGLVertex v;
    unsigned z, n = 0, i;
    int failed = 0;
@@ -452,6 +453,10 @@ static int patch_stores(void)
       if (!v.valid_w || !patch_near(v.x, x[i & 1]))
          failed = 1;
    }
+   PGXP_WriteCB(ReadMem(0x10600), 0);
+   PGXP_GetQuadVertex(0, word, &v, corner);
+   if (!v.valid_w || !patch_near(v.x, x[0]))
+      failed = 1;
    /* the word from somewhere nothing was stored: one of the picture's */
    memset(&v, 0, sizeof(v));
    PGXP_WriteCB((PGXP_value *)&none, 0);
@@ -471,6 +476,40 @@ static int patch_stores(void)
    PGXP_GetVertex(0, &word[0], &v, 0, 0);
    if (v.valid_w)
       failed = 1;
+
+   /* A background and a floor corner on the same pixel. The hint
+    * can resolve a missing store, never override a valid one. */
+   word[0] = 0x009b00d2u;
+   PGXP_PictureBegin();
+   PGXP_PictureVertex(word[0], 210.8f, 155.8f, 11060.0f);
+   PGXP_PictureVertex(word[0], 210.1f, 155.1f, 4703.0f);
+   PGXP_PictureEnd();
+   PGXP_WriteCB((PGXP_value *)&none, 0);
+   for (i = 0; i < 2; i++)
+   {
+      float depth = i ? 11060.0f : 4703.0f;
+      corner[0] = (i ? 210.8f : 210.1f) * depth;
+      corner[1] = (i ? 155.8f : 155.1f) * depth;
+      corner[2] = depth;
+      PGXP_GetQuadVertex(0, word, &v, corner);
+      if (!v.valid_w || v.w != depth || !patch_near(v.x, i ? 210.8f : 210.1f))
+         failed = 1;
+   }
+   /* Consecutive projections normally pick the nearer of the two.
+    * A depth-only match would pick the background even though the
+    * horizontal or vertical position is wrong. */
+   PGXP_GetVertex(0, word, &v, 0, 0);
+   if (!v.valid_w || v.w != 4703.0f)
+      failed = 1;
+   corner[2] = 11060.0f;
+   for (i = 0; i < 2; i++)
+   {
+      corner[0] = (i ? 210.1f : 210.8f) * corner[2];
+      corner[1] = (i ? 155.8f : 155.1f) * corner[2];
+      PGXP_GetQuadVertex(0, word, &v, corner);
+      if (!v.valid_w || v.w != 4703.0f)
+         failed = 1;
+   }
 
    PGXP_SetModes(0);
    if (failed)
@@ -572,10 +611,10 @@ static void take_marked(const uint8_t *ram, uint32_t instr,
    marked.calls++;
    acc[0] += 2 * 4096;
    acc[1] -= 4 * 4096;
-   acc[2] += 256 * 4096;
+   acc[2] += (acc[2] >= (INT64_C(65536) << 12) ? -256 : 256) * 4096;
 }
 
-static OGLVertex project_marked(uint32_t op, int x, int y, uint32_t *regs)
+static OGLVertex project_translated(uint32_t op, int x, int y, int z, uint32_t *regs)
 {
    unsigned i;
    GTE_Power();
@@ -584,6 +623,7 @@ static OGLVertex project_marked(uint32_t op, int x, int y, uint32_t *regs)
    GTE_WriteCR(4, 4096);
    GTE_WriteCR(5, 64);
    GTE_WriteCR(6, 4);
+   GTE_WriteCR(7, z);
    GTE_WriteCR(26, 512);
    GTE_WriteCR(27, 256);
    set_input(0, x, y, 256);
@@ -597,11 +637,17 @@ static OGLVertex project_marked(uint32_t op, int x, int y, uint32_t *regs)
    return recover(14, GTE_ReadDR(14));
 }
 
+static OGLVertex project_marked(uint32_t op, int x, int y, uint32_t *regs)
+{
+   return project_translated(op, x, y, 0, regs);
+}
+
 static int marked_projection(void)
 {
    static const uint32_t marks[] = {
       PATCH_MANAGER_RTPS_X16, PATCH_MANAGER_RTPS_TERRAIN,
-      PATCH_MANAGER_RTPS_CLOSE_X16, PATCH_MANAGER_RTPS_FAR
+      PATCH_MANAGER_RTPS_CLOSE_X16, PATCH_MANAGER_RTPS_FAR,
+      PATCH_MANAGER_RTPS_MAP
    };
    /* no mark, a mark on three vertices, with lm, without the fraction */
    static const uint32_t others[] = {
@@ -667,6 +713,16 @@ static int marked_projection(void)
    project_marked(PATCH_MANAGER_RTPS_TERRAIN, -32, 20, regs);
    if (marked.calls || memcmp(plain, regs, sizeof(regs)))
       failed = 9;
+   /* Only the console's Z decides whether the picture gets the
+    * clamped projection. Cross the boundary in both directions. */
+   PGXP_SetModes(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION | PGXP_PRECISE_PROJECTION);
+   b = project_translated(PATCH_MANAGER_RTPS_MAP, -32, 20, 65279, regs);
+   if (marked.calls != 1 || !b.valid_w || b.w != 65791.f)
+      failed = 10;
+   b = project_translated(PATCH_MANAGER_RTPS_MAP, -32, 20, 65280, regs);
+   if (marked.calls != 1 || !b.valid_w || b.w != 65535.f)
+      failed = 11;
+   PGXP_SetModes(0);
    stub_project_terrain = NULL;
    MainRAM              = NULL;
    if (failed)

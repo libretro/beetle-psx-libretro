@@ -21,10 +21,10 @@ void (*stub_project_terrain)(const uint8_t *ram, uint32_t instr,
       int vx, const uint32_t *rotation, int64_t *acc);
 
 void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
-      int vx, const uint32_t *rotation, int64_t *acc)
+      const uint32_t *vertex, const uint32_t *rotation, int64_t *acc)
 {
    if (stub_project_terrain)
-      stub_project_terrain(ram, instr, vx, rotation, acc);
+      stub_project_terrain(ram, instr, (int16_t)vertex[0], rotation, acc);
 }
 
 int patch_manager_take_winding(uint8_t *ram)

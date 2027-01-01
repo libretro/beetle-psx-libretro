@@ -377,9 +377,11 @@ static void apply_pgxp_settings(void)
    /* Geometry Correction (Internal): PGXP's own options set aside. Its
     * NCLIP goes with it: the GTE's own precise screen positions decide
     * which way a small polygon faces, as PGXP's does */
-   else if (geometry == PATCH_MANAGER_GEOMETRY_INTERNAL)
+   else if (geometry == PATCH_MANAGER_GEOMETRY_INTERNAL ||
+            geometry == PATCH_MANAGER_GEOMETRY_PRECISE)
       PGXP_SetModes(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION
-            | PGXP_NCLIP_IMPL);
+            | PGXP_NCLIP_IMPL | (geometry == PATCH_MANAGER_GEOMETRY_PRECISE
+               ? PGXP_PRECISE_PROJECTION : 0));
    else
       PGXP_SetModes(psx_pgxp_mode ? psx_pgxp_mode | psx_pgxp_vertex_caching |
             psx_pgxp_texture_correction | psx_pgxp_nclip |
@@ -8736,9 +8738,12 @@ void retro_run(void)
 
    /* end of Emulate */
 
-   if (MDFN_UNLIKELY(patch_manager_widescreen_scale != patch_manager_last_widescreen)
-         && retro_set_geometry())
-      patch_manager_last_widescreen = patch_manager_widescreen_scale;
+   {
+      uint32_t scale = patch_manager_display_scale();
+      if (MDFN_UNLIKELY(scale != patch_manager_last_widescreen)
+            && retro_set_geometry())
+         patch_manager_last_widescreen = scale;
+   }
 
    // Check if aspect ratio needs to be changed due to display mode change on this frame
    if (MDFN_UNLIKELY((aspect_ratio_setting == 1) && aspect_ratio_dirty))

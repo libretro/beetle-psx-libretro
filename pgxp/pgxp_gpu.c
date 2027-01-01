@@ -862,13 +862,30 @@ static int pgxp_picture_projected(uint32_t offset, const uint32_t *addr)
  * corners are projected together, another object's that lands on the
  * same pixel at another time */
 static int pgxp_picture_vertex(uint32_t offset, const uint32_t *addr,
-		float *x, float *y, float *z)
+		float *x, float *y, float *z, const float *corner)
 {
 	pgxp_picture_cand c[PGXP_PICTURE_CANDS];
 	unsigned n = pgxp_picture_get(&pgxp_pictures, *addr, c);
 	unsigned k = 0;
 	if (!n || !pgxp_picture_projected(offset, addr))
 		return 0;
+	/* A missing store on a split quad. Use only a unique match to
+	 * all three coordinates, allowing for rounding in the sums.
+	 * Otherwise the usual projection order decides. */
+	if (n > 1 && corner && corner[2] > 0.0f)
+	{
+		unsigned i, found = 0;
+		for (i = 0; i < n; i++)
+			if (fabsf(c[i].z - corner[2]) <= corner[2] * 0.000001f &&
+					fabsf(c[i].x * c[i].z - corner[0]) <= corner[2] / 1024 &&
+					fabsf(c[i].y * c[i].z - corner[1]) <= corner[2] / 1024)
+			{
+				k = i;
+				found++;
+			}
+		if (found == 1)
+			goto chosen;
+	}
 	/* a polygon's corners, where its command shows them, are chosen
 	 * together */
 	if (n > 1 && offset)
@@ -948,6 +965,7 @@ static int pgxp_picture_vertex(uint32_t offset, const uint32_t *addr,
 			ref[nref++] = pgxp_picture_last_seq;
 		k = pgxp_picture_nearest(c, n, ref, nref);
 	}
+chosen:
 	pgxp_picture_last_seq = c[k].seq;
 	*x = c[k].x;
 	*y = c[k].y;
@@ -955,7 +973,8 @@ static int pgxp_picture_vertex(uint32_t offset, const uint32_t *addr,
 	return 1;
 }
 
-int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutput, int xOffs, int yOffs)
+static int pgxp_get_vertex(uint32_t offset, const uint32_t *addr,
+		OGLVertex *pOutput, int xOffs, int yOffs, const float *corner)
 {
 	PGXP_value* vert = PGXP_ReadCB(offset);          /* pointer to vertex */
 
@@ -994,7 +1013,7 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 	}
 	else if ((PGXP_GetModes() & PGXP_MODE_PATCH)
 			&& pgxp_picture_vertex(offset, addr,
-				&x, &y, &pOutput->w))
+				&x, &y, &pOutput->w, corner))
 	{
 		/* The picture's own vertex for this screen word */
 		x      += xOffs;
@@ -1041,6 +1060,18 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 #endif
 
 	return 1;
+}
+
+int PGXP_GetVertex(uint32_t offset, const uint32_t *addr, OGLVertex *pOutput,
+		int xOffs, int yOffs)
+{
+	return pgxp_get_vertex(offset, addr, pOutput, xOffs, yOffs, NULL);
+}
+
+int PGXP_GetQuadVertex(uint32_t offset, const uint32_t *addr,
+		OGLVertex *pOutput, const float *corner)
+{
+	return pgxp_get_vertex(offset, addr, pOutput, 0, 0, corner);
 }
 
 size_t PGXP_GPUStateSize(void)

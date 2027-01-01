@@ -156,7 +156,28 @@ static INLINE void gpu_pgxp_vertex(PS_GPU *g, uint32_t idx,
       vert->valid_w = (uint8_t)side[3];
       return;
    }
-   PGXP_GetVertex(idx, cb, vert, 0, 0);
+   /* A quad's fourth corner comes in a separate command. In a
+    * parallelogram the opposite sums of (x*z, y*z, z) agree. Return
+    * the retained positions to native units before comparing them
+    * with the picture's projections. */
+   if (g->InCmd == INCMD_QUAD && !g->InQuad_invalidW &&
+         (PGXP_GetModes() & (PGXP_MODE_PATCH | PGXP_PRECISE_PROJECTION)) ==
+         (PGXP_MODE_PATCH | PGXP_PRECISE_PROJECTION) &&
+         g->InQuad_projection == PGXP_ProjectionMode())
+   {
+      const float *a = g->InQuad_F3Vertices[0].precise;
+      const float *b = g->InQuad_F3Vertices[1].precise;
+      const float *c = g->InQuad_F3Vertices[2].precise;
+      float corner[3];
+      corner[2] = b[2] + c[2] - a[2];
+      corner[0] = (b[0]*b[2] + c[0]*c[2] - a[0]*a[2]) / g->upscale_factor
+         - g->OffsX * corner[2];
+      corner[1] = (b[1]*b[2] + c[1]*c[2] - a[1]*a[2]) / g->upscale_factor
+         - g->OffsY * corner[2];
+      PGXP_GetQuadVertex(idx, cb, vert, corner);
+   }
+   else
+      PGXP_GetVertex(idx, cb, vert, 0, 0);
    if (g->role == GPU_ROLE_FRONT)
    {
       side = g->pgxp_side + 4 * g->pgxp_side_n++;

@@ -85,6 +85,8 @@ extern "C" {
 
 	void	PGXP_SetAddress(uint32_t addr);
 	int		PGXP_GetVertices(const uint32_t* addr, void* pOutput, int xOffs, int yOffs);
+	int		PGXP_GetQuadVertex(uint32_t offset, const uint32_t *addr,
+			OGLVertex *pOutput, const float *corner);
 	int		PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutput, int xOffs, int yOffs);
 
 	/* Look up the precise (pre-ColorFIFO-saturation) color for the GP0
