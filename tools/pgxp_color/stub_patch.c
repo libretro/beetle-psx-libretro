@@ -27,6 +27,13 @@ void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
       stub_project_terrain(ram, instr, vx, rotation, acc);
 }
 
+int patch_manager_near_front(const uint8_t *ram, const uint32_t *dr,
+      const uint32_t *cr)
+{
+   (void)ram; (void)dr; (void)cr;
+   return 0;
+}
+
 int patch_manager_take_winding(uint8_t *ram)
 {
    (void)ram;

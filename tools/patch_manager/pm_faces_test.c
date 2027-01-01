@@ -74,6 +74,13 @@ int PGXP_NCLIP_valid(uint32_t a, uint32_t b, uint32_t c)
 }
 int PGXP_NCLIP_sign(void) { return 0; }
 int PGXP_NCLIP_screen_sign(void) { return 0; }
+int patch_manager_near_front(const uint8_t *ram, const uint32_t *dr,
+      const uint32_t *cr)
+{
+   (void)ram; (void)dr; (void)cr;
+   return 0;
+}
+
 int patch_manager_take_winding(uint8_t *ram)
 {
    (void)ram;

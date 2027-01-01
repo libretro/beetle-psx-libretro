@@ -2133,6 +2133,13 @@ static int32_t NCLIP(uint32_t instr)
       }
    }
 
+   /* A saturated divide or screen coordinate in the preceding RTPT
+    * can reverse the facing of a triangle before the game splits it. */
+   if (instr == PATCH_MANAGER_NCLIP_NEAR && sum <= 0 && MainRAM &&
+         (CR[31] & ((1u << 17) | (3u << 13))) &&
+         patch_manager_near_front(MainRAM->data8, DR, CR))
+      sum = PGXP_NCLIP_preserve_magnitude(sum, 1);
+
    SET_MAC(0, sum);
 
    return(8);

@@ -315,6 +315,11 @@ RETRO_BEGIN_DECLS
 #define PATCH_MANAGER_NCLIP_WORD 0x4b400046u
 #define PATCH_MANAGER_NCLIP_EMITTER_MASK 0x700u
 
+/* A face due for subdivision can straddle the camera plane. */
+#define PATCH_MANAGER_NCLIP_NEAR 0x4b400086u
+int patch_manager_near_front(const uint8_t *ram, const uint32_t *dr,
+      const uint32_t *cr);
+
 /* RTPS with unused bits identifying the projection units. X16 is a
  * repeat of a normal projection. The close pass scales SZ itself. */
 #define PATCH_MANAGER_RTPS_X16       0x4a180041u
@@ -679,8 +684,6 @@ int patch_manager_stock_time(double console, unsigned *presents,
  * PATCH_MANAGER_GEOMETRY_*, 0 for none */
 unsigned patch_manager_geometry(void);
 
-/* Frontend aspect follows selection. Projection also requires the
- * installed patch to mark the current guest draw. */
 /* The selected widescreen setting's scale (Q16) and frontend aspect,
  * 0 for none */
 extern uint32_t patch_manager_widescreen_scale;
@@ -689,6 +692,9 @@ extern float patch_manager_widescreen_aspect;
  * ready, NULL otherwise: not zero while it draws the wider scene */
 extern const uint32_t *patch_manager_widescreen_word;
 int patch_manager_widescreen_project(void);
+/* Resolve the frontend aspect after the guest has selected the
+ * displayed buffer. The current draw can be for a later picture. */
+void patch_manager_present(void);
 /* The scale (Q16, 4:3 over the aspect) a widescreen patch set to Auto
  * takes, 0 for none: the core's Widescreen (Hint) where its Widescreen
  * Mode Type is Auto. Set before the patches' options are selected */
