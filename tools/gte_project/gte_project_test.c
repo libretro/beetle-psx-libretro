@@ -56,6 +56,11 @@ int patch_manager_take_winding(uint8_t *ram)
    (void)ram;
    return 0;
 }
+void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
+      int vx, const uint32_t *rotation, int64_t *acc)
+{
+   (void)ram; (void)instr; (void)vx; (void)rotation; (void)acc;
+}
 float PGXP_PictureVertex(uint32_t v, float x, float y, float z)
 {
    (void)v; (void)x; (void)y;
