@@ -947,7 +947,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       BEETLE_OPT(adaptive_smoothing),
       "Adaptive Smoothing",
       NULL,
-      "Smooth out 2D artwork and UI elements without blurring 3D rendered objects. Has an effect above 1x internal resolution. Supported by all hardware renderers but Direct3D 9.",
+      "Smooth out 2D artwork and UI elements without blurring 3D rendered objects. Has an effect above 1x internal resolution. Supported by all hardware renderers.",
       NULL,
       "video",
       {

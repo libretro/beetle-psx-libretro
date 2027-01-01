@@ -164,6 +164,7 @@ static uint16_t                    rhi_d3d9_upload_words[RHI_D3D9_VRAM_W * RHI_D
 /* A part of the picture with an upload in it, and what was made of it.
  * With more of them than this the last one takes in the rest. */
 struct rhi_d3d9_reuse { struct rhi_d3d9_area reuse_of, reuse_made; };
+#define RHI_D3D9_HALVES       4          /* Adaptive Smoothing at 16x */
 #define RHI_D3D9_MAX_REUSES   64
 /* Places in the picture made from what was drawn from a texture. With more
  * of them than this the last one takes in the rest. */
@@ -213,6 +214,12 @@ static struct
    IDirect3DTexture9     *d3d9_light;
    IDirect3DPixelShader9 *d3d9_ps_average_across, *d3d9_ps_average_down;
    bool d3d9_average_wanted, d3d9_average_refused;
+   /* Adaptive Smoothing, in the same way: what is displayed halved once,
+    * twice and so on down to native size, how flat it is there, and the
+    * shaders. */
+   IDirect3DTexture9     *d3d9_halves[RHI_D3D9_HALVES], *d3d9_flatness;
+   IDirect3DPixelShader9 *d3d9_ps_smooth_first, *d3d9_ps_smooth_halve, *d3d9_ps_smooth_blur, *d3d9_ps_smooth;
+   bool d3d9_smooth_wanted, d3d9_smooth_refused;
 
    IDirect3DVertexDeclaration9 *d3d9_rect_decl, *d3d9_draw_decl;
    IDirect3DVertexShader9      *d3d9_vs_rect, *d3d9_vs_color, *d3d9_vs_texture;
@@ -422,6 +429,10 @@ void rhi_d3d9_refresh_variables(void)
    var.key   = BEETLE_OPT(super_sampling);
    var.value = NULL;
    rhi_d3d9.d3d9_average_wanted = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var)
+         && var.value && !strcmp(var.value, "enabled");
+   var.key   = BEETLE_OPT(adaptive_smoothing);
+   var.value = NULL;
+   rhi_d3d9.d3d9_smooth_wanted = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var)
          && var.value && !strcmp(var.value, "enabled");
    rhi_d3d9.d3d9_sprites_nearest = rhi_d3d9_option_nearest(BEETLE_OPT(filter_exclude_sprite));
    rhi_d3d9.d3d9_flat_nearest    = rhi_d3d9_option_nearest(BEETLE_OPT(filter_exclude_2d_polygon));
@@ -2215,6 +2226,19 @@ static void rhi_d3d9_mark_written_rows(void)
 
 #define RHI_D3D9_RELEASE(p) do { if (p) { IUnknown_Release((IUnknown *)(p)); (p) = NULL; } } while (0)
 
+/* With the device held: nothing of Adaptive Smoothing's is there */
+static void rhi_d3d9_release_smoothing(void)
+{
+   unsigned i;
+   for (i = 0; i < RHI_D3D9_HALVES; i++)
+      RHI_D3D9_RELEASE(rhi_d3d9.d3d9_halves[i]);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_flatness);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_smooth_first);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_smooth_halve);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_smooth_blur);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_smooth);
+}
+
 /* With the device held. */
 static void rhi_d3d9_release_all(void)
 {
@@ -2235,6 +2259,8 @@ static void rhi_d3d9_release_all(void)
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_average_across);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_average_down);
    rhi_d3d9.d3d9_average_refused = false;
+   rhi_d3d9_release_smoothing();
+   rhi_d3d9.d3d9_smooth_refused = false;
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_upload_staged);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_upload);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_move);
@@ -3176,6 +3202,141 @@ static void rhi_d3d9_set_average(bool across, float texel)
       rhi_d3d9_set_shown_levels();
 }
 
+/* With the device held: how many times the frame is halved for Adaptive
+ * Smoothing, 0 without it, and what that takes is there. (Halving comes out
+ * at native size from a power of two alone, which every scale there is is.) */
+static unsigned rhi_d3d9_smooths(void)
+{
+   static const DWORD *const code[RHI_D3D9_HALVES] = {
+      rhi_d3d9_code_ps_smooth, rhi_d3d9_code_ps_smooth2, rhi_d3d9_code_ps_smooth3, rhi_d3d9_code_ps_smooth4
+   };
+   IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
+   const unsigned scale = rhi_d3d9.d3d9_scale;
+   unsigned i, levels = 0;
+   while (levels < RHI_D3D9_HALVES && (2u << levels) <= scale)
+      levels++;
+   if (!rhi_d3d9.d3d9_smooth_wanted && rhi_d3d9.d3d9_ps_smooth)
+      rhi_d3d9_release_smoothing();   /* (a hundred megabytes at 16x) */
+   if (!rhi_d3d9.d3d9_smooth_wanted || !levels || (1u << levels) != scale || rhi_d3d9.d3d9_smooth_refused)
+      return 0;
+   if (rhi_d3d9.d3d9_ps_smooth)
+      return levels;
+   for (i = 0; i < levels; i++)
+      if (!rhi_d3d9_made(IDirect3DDevice9_CreateTexture(device, MEDNAFEN_CORE_GEOMETRY_MAX_W * (scale >> (i + 1)),
+                  MEDNAFEN_CORE_GEOMETRY_MAX_H * (scale >> (i + 1)), 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
+                  D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_halves[i], NULL), "halved picture", scale))
+         break;
+   /* (the last one made is what says that all of it is there) */
+   if (     i == levels
+         && rhi_d3d9_made(IDirect3DDevice9_CreateTexture(device, MEDNAFEN_CORE_GEOMETRY_MAX_W,
+                  MEDNAFEN_CORE_GEOMETRY_MAX_H, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
+                  D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_flatness, NULL), "picture's flatness", scale)
+         && rhi_d3d9_made(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_smooth_first,
+                  &rhi_d3d9.d3d9_ps_smooth_first), "smoothing shader", scale)
+         && (levels == 1 || rhi_d3d9_made(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_smooth_halve,
+                  &rhi_d3d9.d3d9_ps_smooth_halve), "smoothing shader", scale))
+         && rhi_d3d9_made(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_smooth_blur,
+                  &rhi_d3d9.d3d9_ps_smooth_blur), "smoothing shader", scale)
+         && rhi_d3d9_made(IDirect3DDevice9_CreatePixelShader(device, code[levels - 1],
+                  &rhi_d3d9.d3d9_ps_smooth), "smoothing shader", scale))
+      return levels;
+   rhi_d3d9_release_smoothing();
+   rhi_d3d9.d3d9_smooth_refused = true;
+   return 0;
+}
+
+/* After a begin: sampler @sampler reads @texture between its texels, and
+ * past its edges the texels there. */
+static void rhi_d3d9_sample_between(DWORD sampler, IDirect3DTexture9 *texture)
+{
+   IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
+   IDirect3DDevice9_SetTexture(device, sampler, (IDirect3DBaseTexture9 *)texture);
+   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_SRGBTEXTURE, FALSE);
+}
+
+/* The last place to read at in @width by @height native pixels from the
+ * corner of a texture of the largest frame, @times as large as native */
+static void rhi_d3d9_last_texel(float *constant, unsigned width, unsigned height, unsigned times)
+{
+   constant[0] = ((float)width - 0.5f / (float)times) / (float)MEDNAFEN_CORE_GEOMETRY_MAX_W;
+   constant[1] = ((float)height - 0.5f / (float)times) / (float)MEDNAFEN_CORE_GEOMETRY_MAX_H;
+   constant[2] = 0.0f;
+   constant[3] = 0.0f;
+}
+
+/* With the device held: what is displayed, @width by @height native pixels,
+ * halved @levels times, and the flatness of the last (smooth.ps.asm) */
+static void rhi_d3d9_halve(unsigned levels, unsigned width, unsigned height)
+{
+   IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
+   IDirect3DTexture9 *from = rhi_d3d9.d3d9_picture;
+   unsigned across = RHI_D3D9_VRAM_W * rhi_d3d9.d3d9_scale;
+   unsigned down   = RHI_D3D9_VRAM_H * rhi_d3d9.d3d9_scale;
+   unsigned i, times = rhi_d3d9.d3d9_scale;
+   float u = (float)(rhi_d3d9.d3d9_display_x * times);
+   float v = (float)(rhi_d3d9.d3d9_display_y * times);
+   float constants[2][4];
+   for (i = 0; i < levels; i++)
+   {
+      times /= 2;
+      rhi_d3d9_begin(rhi_d3d9.d3d9_halves[i], MEDNAFEN_CORE_GEOMETRY_MAX_W * times,
+            MEDNAFEN_CORE_GEOMETRY_MAX_H * times, i ? rhi_d3d9.d3d9_ps_smooth_halve : rhi_d3d9.d3d9_ps_smooth_first,
+            from, 1.0f / (float)across, 1.0f / (float)down);
+      if (!i)
+         rhi_d3d9_set_shown_levels();
+      constants[0][0] = -0.5f / (float)across;
+      constants[0][1] = -0.5f / (float)down;
+      constants[0][2] = 0.5f / (float)across;
+      constants[0][3] = 0.5f / (float)down;
+      IDirect3DDevice9_SetPixelShaderConstantF(device, 1, constants[0], 1);
+      rhi_d3d9_rect(0.0f, 0.0f, (float)(width * times), (float)(height * times), u, v,
+            u + (float)(width * times * 2), v + (float)(height * times * 2));
+      from   = rhi_d3d9.d3d9_halves[i];
+      across = MEDNAFEN_CORE_GEOMETRY_MAX_W * times;
+      down   = MEDNAFEN_CORE_GEOMETRY_MAX_H * times;
+      u      = 0.0f;
+      v      = 0.0f;
+   }
+   rhi_d3d9_begin(rhi_d3d9.d3d9_flatness, across, down, rhi_d3d9.d3d9_ps_smooth_blur, from,
+         1.0f / (float)across, 1.0f / (float)down);
+   rhi_d3d9_sample_between(0, from);
+   constants[0][0] = -0.5f / (float)across;
+   constants[0][1] = -0.5f / (float)down;
+   constants[0][2] = 0.5f / (float)across;
+   constants[0][3] = 0.5f / (float)down;
+   rhi_d3d9_last_texel(constants[1], width, height, 1);
+   IDirect3DDevice9_SetPixelShaderConstantF(device, 1, constants[0], 2);
+   rhi_d3d9_rect(0.0f, 0.0f, (float)width, (float)height, 0.0f, 0.0f, (float)width, (float)height);
+}
+
+/* What the frame is made of with Adaptive Smoothing, after its begin. Its
+ * textures are unbound again by rhi_d3d9_draw_frame. */
+static void rhi_d3d9_set_smoothing(unsigned levels, unsigned width, unsigned height)
+{
+   float constants[7][4];
+   unsigned i;
+   memset(constants, 0, sizeof(constants));
+   constants[0][0] = (float)levels;
+   constants[0][1] = (float)MEDNAFEN_CORE_GEOMETRY_MAX_W / (float)RHI_D3D9_VRAM_W;
+   constants[0][2] = (float)rhi_d3d9.d3d9_display_x / (float)RHI_D3D9_VRAM_W;
+   constants[0][3] = (float)rhi_d3d9.d3d9_display_y / (float)RHI_D3D9_VRAM_H;
+   constants[1][0] = (float)MEDNAFEN_CORE_GEOMETRY_MAX_H / (float)RHI_D3D9_VRAM_H;
+   rhi_d3d9_sample_between(1, rhi_d3d9.d3d9_flatness);
+   for (i = 0; i < levels; i++)
+   {
+      rhi_d3d9_sample_between(2 + i, rhi_d3d9.d3d9_halves[i]);
+      rhi_d3d9_last_texel(constants[2 + i], width, height, rhi_d3d9.d3d9_scale >> (i + 1));
+   }
+   rhi_d3d9_last_texel(constants[6], width, height, 1);
+   IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 1, constants[0], 7);
+   rhi_d3d9_set_shown_levels();
+}
+
 /* With the device held: the frame, into @frame. Its size comes back in
  * @width and @height. */
 static void rhi_d3d9_draw_frame(IDirect3DTexture9 *frame, unsigned *width, unsigned *height)
@@ -3185,11 +3346,14 @@ static void rhi_d3d9_draw_frame(IDirect3DTexture9 *frame, unsigned *width, unsig
    /* (a frame's pixels to a native one) */
    const bool     averaged = rhi_d3d9_averages();
    const unsigned shown = averaged ? 1 : scale;
+   const unsigned smoothed = averaged || rhi_d3d9.d3d9_display_24bpp || rhi_d3d9.d3d9_display_off
+      ? 0 : rhi_d3d9_smooths();
    const struct rhi_display_rect rect = rhi_display_rect_compute(&rhi_d3d9.d3d9_layout);
    unsigned frame_width  = rect.rect_width * shown;
    unsigned frame_height = rect.rect_height * shown;
    uint16_t shown_width, shown_height;
    float x0, y0, x1, y1;
+   unsigned i;
 
    rhi_display_resolution(&rhi_d3d9.d3d9_layout, &shown_width, &shown_height);
    if (frame_width > MEDNAFEN_CORE_GEOMETRY_MAX_W * shown)
@@ -3240,16 +3404,30 @@ static void rhi_d3d9_draw_frame(IDirect3DTexture9 *frame, unsigned *width, unsig
       x1 = x0 + (float)shown_width;
       y1 = y0 + (float)shown_height;
    }
+   else if (smoothed)
+   {
+      if (shown_width > MEDNAFEN_CORE_GEOMETRY_MAX_W)
+         shown_width = MEDNAFEN_CORE_GEOMETRY_MAX_W;
+      if (shown_height > MEDNAFEN_CORE_GEOMETRY_MAX_H)
+         shown_height = MEDNAFEN_CORE_GEOMETRY_MAX_H;
+      if (shown_width && shown_height)
+         rhi_d3d9_halve(smoothed, shown_width, shown_height);
+      rhi_d3d9_begin(frame, frame_width, frame_height, rhi_d3d9.d3d9_ps_smooth, rhi_d3d9.d3d9_picture,
+            1.0f / (float)MEDNAFEN_CORE_GEOMETRY_MAX_W, 1.0f / (float)MEDNAFEN_CORE_GEOMETRY_MAX_H);
+      rhi_d3d9_set_smoothing(smoothed, shown_width, shown_height);
+      x1 = x0 + (float)shown_width * (float)scale;
+      y1 = y0 + (float)shown_height * (float)scale;
+   }
    else
       rhi_d3d9_begin(frame, frame_width, frame_height, rhi_d3d9.d3d9_ps_show, rhi_d3d9.d3d9_picture,
             1.0f / (float)(RHI_D3D9_VRAM_W * scale), 1.0f / (float)(RHI_D3D9_VRAM_H * scale));
-   if (!rhi_d3d9.d3d9_display_24bpp && !averaged)
+   if (!rhi_d3d9.d3d9_display_24bpp && !averaged && !smoothed)
       rhi_d3d9_set_shown_levels();
    /* (what the display does not cover is black) */
    IDirect3DDevice9_Clear(device, 0, NULL, D3DCLEAR_TARGET, 0xff000000ul, 1.0f, 0);
    if (rhi_d3d9.d3d9_display_off || !shown_width || !shown_height)
       return;
-   if (rhi_d3d9.d3d9_display_24bpp)
+   if (rhi_d3d9.d3d9_display_24bpp || smoothed)
       rhi_d3d9_rect(x0, y0, x1, y1, 0.0f, 0.0f, (float)shown_width, (float)shown_height);
    else if (averaged)
       rhi_d3d9_rect(x0, y0, x1, y1, 0.0f, 0.0f, (float)shown_width, (float)shown_height * (float)scale);
@@ -3260,6 +3438,9 @@ static void rhi_d3d9_draw_frame(IDirect3DTexture9 *frame, unsigned *width, unsig
       rhi_d3d9_rect(x0, y0, x1, y1, u0, v0,
             u0 + (float)shown_width * (float)scale, v0 + (float)shown_height * (float)scale);
    }
+   /* (the next frame draws into these) */
+   for (i = 0; smoothed && i <= smoothed; i++)
+      IDirect3DDevice9_SetTexture(device, 1 + i, NULL);
 }
 
 /* The frontend hears of a frame size it has not been told. */

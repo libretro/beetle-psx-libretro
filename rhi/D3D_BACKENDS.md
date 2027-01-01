@@ -475,7 +475,9 @@ The order of work:
    above it. A quarter is cut to five bits in the shader first.
    Supersampling averages what is displayed to native pixels, as light, in
    two passes by way of a half float picture (`average.ps.asm`), made when it
-   is first shown.
+   is first shown. Adaptive Smoothing halves it down to native size
+   (`smooth.ps.asm`), a texture for each size, since Direct3D 9 does not read
+   one level of a texture while it draws another.
    With Internal Color Depth at 32 bpp the picture has all eight bits of
    what is drawn, as the other renderers' has, and is shown as it is; what
    is brought over from VRAM is widened, and what was drawn is cut to five
