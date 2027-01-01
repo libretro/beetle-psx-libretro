@@ -1,9 +1,9 @@
 /* RTPS and RTPT keep what a vertex leaves for the one after it out of the
  * registers (ProjectVertices in mednafen/psx/gte.c). Every register and
- * flag has to be what the vertices one by one give, which is how they go
- * while PGXP is on: the GTE is built in here with a PGXP that does nothing,
- * and each command is run both ways from the same registers, drawn at
- * random around the ends of every range there is.
+ * flag has to be what the vertices one by one give, and so has all that PGXP
+ * is told of each while it is on: the GTE is built in here with a PGXP that
+ * only writes that down, and each command is run both ways from the same
+ * registers, drawn at random around the ends of every range there is.
  *
  * With "bench" the time of a command either way is shown.
  *
@@ -40,9 +40,28 @@ void PGXP_pushRGBf(float r, float g, float b, uint32_t v)
 {
    (void)r; (void)g; (void)b; (void)v;
 }
+/* What PGXP is told: vertices, a picture's, and the depth there then */
+static struct
+{
+   float    at[8][3];
+   uint32_t word[8], depth[8];
+   unsigned n;
+} told, told_one;
+static void tell(float x, float y, float z, uint32_t v)
+{
+   if (told.n < 8)
+   {
+      told.at[told.n][0]  = x;
+      told.at[told.n][1]  = y;
+      told.at[told.n][2]  = z;
+      told.word[told.n]   = v;
+      told.depth[told.n] = GTE_ReadDR(19);
+   }
+   told.n++;
+}
 void PGXP_pushSXYZ2f(float x, float y, float z, uint32_t v)
 {
-   (void)x; (void)y; (void)z; (void)v;
+   tell(x, y, z, v);
 }
 int PGXP_NCLIP_valid(uint32_t a, uint32_t b, uint32_t c)
 {
@@ -67,8 +86,30 @@ int patch_manager_project_far(void)
 }
 float PGXP_PictureVertex(uint32_t v, float x, float y, float z)
 {
-   (void)v; (void)x; (void)y;
+   tell(x, y, z, v);
    return z;
+}
+
+/* RTPS and RTPT a vertex at a time */
+static void one_by_one(uint32_t instr)
+{
+   const unsigned count = (instr & 0x3F) == 0x30 ? 3 : 1;
+   unsigned i;
+   DECODE_FIELDS;
+
+   FLAGS = 0;
+   for (i = 0; i < count; i++)
+   {
+      int64_t acc[3], h_div_sz;
+      MultiplyMatrixByVector_PT(Matrices_Rot, i, CRVectors_T, sf, lm, acc);
+      h_div_sz = Divide(H, Z_FIFO(3));
+      TransformXY(h_div_sz, acc, instr);
+      if (i == count - 1)
+         TransformDQ(h_div_sz);
+   }
+   if (FLAGS & 0x7f87e000)
+      FLAGS |= 1u << 31;
+   CR[31] = FLAGS;
 }
 
 static uint32_t rng = 1;
@@ -118,6 +159,11 @@ int main(int argc, char **argv)
    static const uint32_t ops[] = {
       0x4A280030u, 0x4A180001u, 0x4A280430u, 0x4A200030u, 0x4A180401u
    };
+   static const uint32_t modes[] = {
+      0, PGXP_MODE_MEMORY | PGXP_MODE_GTE, PGXP_MODE_PATCH,
+      PGXP_MODE_MEMORY | PGXP_MODE_GTE | PGXP_DEPTH_NORMALIZATION
+         | PGXP_TEXTURE_CORRECTION
+   };
    uint32_t regs[65], one[65], many[65];
    unsigned long n, count = argc > 2 ? strtoul(argv[2], NULL, 0) : 4000000ul;
    unsigned long quick = 0;
@@ -131,8 +177,6 @@ int main(int argc, char **argv)
    for (n = 0; n < count; n++)
    {
       const uint32_t op = ops[(rnd() >> 5) % 5];
-      int32_t cycles;
-
       for (i = 0; i < 64; i++)
          regs[i] = rnd_word();
       regs[64] = 0;
@@ -148,16 +192,18 @@ int main(int argc, char **argv)
       widescreen_hack = (rnd() & 0x700) == 0;
       widescreen_hack_aspect_ratio_setting = (int)((rnd() >> 9) % 7);
 
-      gMode = PGXP_MODE_GTE;
+      gMode = modes[(rnd() >> 9) & 3];
+      memset(&told, 0, sizeof(told));
       GTE_PutBack(regs);
-      cycles = GTE_Instruction(op);
+      one_by_one(op);
       GTE_Keep(one);
-      gMode = 0;
+      told_one = told;
       GTE_PutBack(regs);
       if (ProjectVertices(op, (op & 0x3F) == 0x30 ? 3 : 1))
          quick++;
+      memset(&told, 0, sizeof(told));
       GTE_PutBack(regs);
-      if (cycles != GTE_Instruction(op))
+      if (GTE_Instruction(op) != ((op & 0x3F) == 0x30 ? 22 : 14))
       {
          printf("[gte_project] command %08x: the time differs: FAIL\n",
                (unsigned)op);
@@ -172,6 +218,15 @@ int main(int argc, char **argv)
                   (unsigned)many[i], (unsigned)one[i]);
             return 1;
          }
+      if (memcmp(&told, &told_one, sizeof(told)))
+      {
+         printf("[gte_project] command %08x, number %lu: PGXP is told of"
+               " %g %g %g %08x, not %g %g %g %08x: FAIL\n", (unsigned)op, n,
+               told.at[0][0], told.at[0][1], told.at[0][2],
+               (unsigned)told.word[0], told_one.at[0][0], told_one.at[0][1],
+               told_one.at[0][2], (unsigned)told_one.word[0]);
+         return 1;
+      }
    }
    if (quick < count / 4)
    {
@@ -200,11 +255,16 @@ int main(int argc, char **argv)
       {
          double t;
 
-         gMode = way ? 0 : PGXP_MODE_GTE;
+         gMode = 0;
          GTE_PutBack(regs);
          t = seconds();
          for (n = 0; n < 20000000ul; n++)
-            GTE_Instruction(0x4A280030u);
+         {
+            if (way)
+               GTE_Instruction(0x4A280030u);
+            else
+               one_by_one(0x4A280030u);
+         }
          t = seconds() - t;
          printf("[gte_project] %s: %.1f ns\n", way ? "at once" : "one by one",
                t / 20000000.0 * 1e9);

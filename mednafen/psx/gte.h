@@ -39,10 +39,13 @@ typedef struct gte_place
    uint32_t xy;     /* as SXY2 has it */
    uint32_t z;      /* SZ3 */
    uint32_t flags;  /* of FLAG's, but the depth cue's */
+   float    precise[3]; /* while PGXP is on, where that has it: X, Y and the
+                         * depth, as PGXP_pushSXYZ2f() is given them */
 } gte_place_t;
 
-/* False if there is no such view: PGXP follows the vertices, or a
- * translation is so large that a sum could overflow */
+/* False if there is no such view: PGXP places vertices by more than the
+ * console does (PGXP_PRECISE_PROJECTION), or a translation is so large that
+ * a sum could overflow. PGXP is told of no vertex placed by a view. */
 bool GTE_ViewTake(gte_view_t *view);
 
 /* xy and z: the vertex as VXY0 and VZ0 hold it */

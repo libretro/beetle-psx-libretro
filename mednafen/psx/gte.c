@@ -1316,6 +1316,62 @@ int32_t GTE_ScreenAspect(void)
    return gte_screen_aspect();
 }
 
+/* Where PGXP has a vertex from the results the console places it by: X and
+ * Y before the divide (their limits kept), and the full Z */
+static INLINE void pgxp_corner(int32_t x, int32_t y, int64_t z_acc,
+      int32_t aspect_q16, float p[3])
+{
+   const float fofx   = (float)OFX / (float)(1 << 16);
+   const float fofy   = (float)OFY / (float)(1 << 16);
+   /* Use the same Q16 aspect as the native projection. */
+   const float aspect = aspect_q16 ? (float)aspect_q16 / 65536.0f : 1.0f;
+   const float z      = pgxp_precise_z(z_acc);
+   const float screen = pgxp_screen_h_div_sz(z_acc, z);
+
+   p[0] = fofx + (float)x * screen * aspect;
+   p[1] = fofy + (float)y * screen;
+   p[2] = z;
+}
+
+/* Clamp precision values to valid range */
+static INLINE void pgxp_corner_clamp(float p[3])
+{
+   p[0] = float_max(-0x400, float_min(p[0], 0x3ff));
+   p[1] = float_max(-0x400, float_min(p[1], 0x3ff));
+}
+
+/* And the vertex given to PGXP, with the screen word it goes by */
+static INLINE void pgxp_corner_push(int32_t x, int32_t y, int64_t z_acc,
+      int32_t aspect_q16, float p[3], uint32_t value)
+{
+   pgxp_corner_clamp(p);
+   if (!(PGXP_GetModes() & PGXP_MODE_PATCH))
+      PGXP_pushSXYZ2f(p[0], p[1], p[2], value);
+   else
+   {
+      /* Past the depth SZ3 holds, the shadow above is where the vertex
+       * truly is, but the console drew it with its depth clamped to
+       * 0xffff, up to many pixels from there, and a game can rely on
+       * that (a sky's corners). The vertex the picture gets is the
+       * console's, with that depth for its perspective as well */
+      if (z_acc >= (INT64_C(65536) << 12))
+      {
+         const float fofx   = (float)OFX / (float)(1 << 16);
+         const float fofy   = (float)OFY / (float)(1 << 16);
+         const float aspect = aspect_q16 ? (float)aspect_q16 / 65536.0f : 1.0f;
+         const float clamp_h_div_sz = pgxp_precise_h_div_sz(65535.0f);
+         p[0] = fofx + ((float)x * clamp_h_div_sz) * aspect;
+         p[1] = fofy + ((float)y * clamp_h_div_sz);
+         p[2] = 65535.0f;
+         pgxp_corner_clamp(p);
+      }
+      /* The register's shadow is the picture's vertex too: a store
+       * of the register carries it to the polygon it is a corner of */
+      PGXP_pushSXYZ2f(p[0], p[1],
+            PGXP_PictureVertex(value, p[0], p[1], p[2]), value);
+   }
+}
+
 static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
 {
    int32_t  aspect_q16 = gte_screen_aspect();
@@ -1382,64 +1438,32 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
       bool precise = (instr & (1u << 19)) && (PGXP_GetModes() & PGXP_PRECISE_PROJECTION);
       bool use_x = precise && (acc[0] >> 12) == screen_x;
       bool use_y = precise && (acc[1] >> 12) == IR2;
-      float precise_z, ratio, screen, x, y, precise_x, precise_y;
-      float fofx       = ((float)OFX / (float)(1 << 16));
-      float fofy       = ((float)OFY / (float)(1 << 16));
-      /* Use the same Q16 aspect as the native projection. */
-      float aspect     = widescreen ? (float)aspect_q16 / 65536.0f : 1.0f;
-      uint32_t value;
+      float p[3];
 
       if (use_x && use_y && (instr & 0x1c0u) &&
             (instr & ~0x1c0u) == 0x4a180001u && MainRAM)
          patch_manager_project_terrain(MainRAM->data8, instr, Vectors(0, 0), CR, acc);
 
-      precise_z = pgxp_precise_z(acc[2]);
-      ratio = precise ? pgxp_precise_h_div_sz(precise_z) : 0.f;
-      screen = use_x && use_y ? ratio : pgxp_screen_h_div_sz(acc[2], precise_z);
-      x = use_x ? (float)acc[0] * (1.f / 4096.f) * ratio : (float)screen_x * screen;
-      y = use_y ? (float)acc[1] * (1.f / 4096.f) * ratio : (float)IR2 * screen;
-      precise_x = fofx + x * aspect;
-      precise_y = fofy + y;
-
-      /* Pack the freshly-written XY_FIFO[3] into a u32 for PGXP. The
-       * previous code did `*((uint32*)&XY_FIFO[3])` which is a strict
-       * aliasing violation; memcpy is well-defined and modern compilers
-       * fold it into a single mov. */
-      memcpy(&value, &XY_FIFO(3), sizeof(value));
-
-      /* A marked repeat supplies a new screen position in sixteenth
-       * units. Return its depth to the units of the first projection. */
-      if (precise && instr == PATCH_MANAGER_RTPS_X16)
-         precise_z *= 1.f / 16.f;
-
-      /* Clamp precision values to valid range */
-      precise_x = float_max(-0x400, float_min(precise_x, 0x3ff));
-      precise_y = float_max(-0x400, float_min(precise_y, 0x3ff));
-
-      if (!(PGXP_GetModes() & PGXP_MODE_PATCH))
-         PGXP_pushSXYZ2f(precise_x, precise_y, precise_z, value);
+      if (!precise)
+         pgxp_corner(screen_x, IR2, acc[2], aspect_q16, p);
       else
       {
-         /* Past the depth SZ3 holds, the shadow above is where the vertex
-          * truly is, but the console drew it with its depth clamped to
-          * 0xffff, up to many pixels from there, and a game can rely on
-          * that (a sky's corners). The vertex the picture gets is the
-          * console's, with that depth for its perspective as well */
-         if (acc[2] >= (INT64_C(65536) << 12))
-         {
-            float clamp_h_div_sz = pgxp_precise_h_div_sz(65535.0f);
-            precise_z = 65535.0f;
-            precise_x = float_max(-0x400, float_min(
-                     fofx + ((float)screen_x * clamp_h_div_sz) * aspect, 0x3ff));
-            precise_y = float_max(-0x400, float_min(
-                     fofy + ((float)IR2 * clamp_h_div_sz), 0x3ff));
-         }
-         /* The register's shadow is the picture's vertex too: a store
-          * of the register carries it to the polygon it is a corner of */
-         PGXP_pushSXYZ2f(precise_x, precise_y,
-               PGXP_PictureVertex(value, precise_x, precise_y, precise_z),
-               value);
+         const float z      = pgxp_precise_z(acc[2]);
+         const float ratio  = pgxp_precise_h_div_sz(z);
+         const float screen = use_x && use_y ? ratio
+            : pgxp_screen_h_div_sz(acc[2], z);
+         const float aspect = widescreen ? (float)aspect_q16 / 65536.0f : 1.0f;
+         const float x = use_x ? (float)acc[0] * (1.f / 4096.f) * ratio
+            : (float)screen_x * screen;
+         const float y = use_y ? (float)acc[1] * (1.f / 4096.f) * ratio
+            : (float)IR2 * screen;
+         p[0] = (float)OFX / (float)(1 << 16) + x * aspect;
+         p[1] = (float)OFY / (float)(1 << 16) + y;
+         /* A marked repeat supplies a new screen position in sixteenth
+          * units. Return its depth to the units of the first projection. */
+         p[2] = instr == PATCH_MANAGER_RTPS_X16 ? z * (1.f / 16.f) : z;
       }
+      pgxp_corner_push(screen_x, IR2, acc[2], aspect_q16, p, XY_FIFO(3));
    }
 }
 
@@ -1455,11 +1479,12 @@ typedef struct gte_step
 {
    int32_t  mac1, mac2, mac3, ir1, ir2, ir3;
    uint32_t xy, sz, h_div_sz;
+   int64_t  z;       /* mac3 and its fraction */
 } gte_step_t;
 
 /* RTPS and RTPT as games use them, with a fraction of 12 bits and results of
- * either sign. False if PGXP has to see each vertex, or a sum could leave
- * the 44 bits of the accumulators: three products are at most 3 * 2^30, so
+ * either sign. False if PGXP places vertices by the full results
+ * (PGXP_PRECISE_PROJECTION), or a sum could leave the 44 bits of the accumulators: three products are at most 3 * 2^30, so
  * not with a translation this far from the end of its 32 bits. */
 #define GTE_TR_EXACT(tr) ((uint32_t)(tr) + 0x7FF00000u <= 0xFFE00000u)
 
@@ -1469,7 +1494,8 @@ static INLINE bool view_take(gte_view_t *v)
    v->ty = (int32_t)CR[CRV_T + 1];
    v->tz = (int32_t)CR[CRV_T + 2];
    if (     !GTE_TR_EXACT(v->tx) || !GTE_TR_EXACT(v->ty)
-         || !GTE_TR_EXACT(v->tz) || PGXP_GetModes())
+         || !GTE_TR_EXACT(v->tz)
+         || (PGXP_GetModes() & PGXP_PRECISE_PROJECTION))
       return false;
 
    v->r11 = (int16_t)CR[0];
@@ -1498,8 +1524,9 @@ static INLINE uint32_t view_step(const gte_view_t *v, int32_t vx, int32_t vy,
             + v->r12 * vy + v->r13 * vz) >> 12);
    const int32_t mac2 = (int32_t)(((int64_t)v->ty * 4096 + v->r21 * vx
             + v->r22 * vy + v->r23 * vz) >> 12);
-   const int32_t mac3 = (int32_t)(((int64_t)v->tz * 4096 + v->r31 * vx
-            + v->r32 * vy + v->r33 * vz) >> 12);
+   const int64_t acc3 = (int64_t)v->tz * 4096 + v->r31 * vx
+      + v->r32 * vy + v->r33 * vz;
+   const int32_t mac3 = (int32_t)(acc3 >> 12);
    int32_t  ir1 = mac1, ir2 = mac2, ir3 = mac3, px, py;
    uint32_t sz = (uint32_t)mac3, h_div_sz = 0x1FFFF, flags = 0;
    int64_t  sx, sy;
@@ -1568,6 +1595,7 @@ static INLINE uint32_t view_step(const gte_view_t *v, int32_t vx, int32_t vy,
    to->xy       = (uint16_t)px | ((uint32_t)(uint16_t)py << 16);
    to->sz       = sz;
    to->h_div_sz = h_div_sz;
+   to->z        = acc3;
    return flags;
 }
 
@@ -1585,6 +1613,11 @@ void GTE_ViewPlace(const gte_view_t *view, uint32_t xy, uint32_t z,
          &step);
    to->xy    = step.xy;
    to->z     = step.sz;
+   if (PGXP_GetModes())
+   {
+      pgxp_corner(step.ir1, step.ir2, step.z, view->aspect_q16, to->precise);
+      pgxp_corner_clamp(to->precise);
+   }
 }
 
 /* RTPS and RTPT through a view: whatever a vertex leaves for the one after
@@ -1594,6 +1627,7 @@ static INLINE bool ProjectVertices(uint32_t instr, unsigned count)
 {
    gte_view_t view;
    gte_step_t step;
+   const uint32_t modes = PGXP_GetModes();
    uint32_t xy[4], z[4], flags = 0;
    int64_t  depth;
    unsigned i;
@@ -1618,6 +1652,15 @@ static INLINE bool ProjectVertices(uint32_t instr, unsigned count)
       z[1]   = z[2];
       z[2]   = z[3];
       z[3]   = step.sz;
+      if (modes)
+      {
+         float p[3];
+         /* (the depth is there as its vertex is given) */
+         SET_Z_FIFO(3, step.sz);
+         pgxp_corner(step.ir1, step.ir2, step.z, view.aspect_q16, p);
+         pgxp_corner_push(step.ir1, step.ir2, step.z, view.aspect_q16, p,
+               step.xy);
+      }
    }
 
    depth = (int64_t)DQB + DQA * (int64_t)step.h_div_sz;
