@@ -221,16 +221,22 @@ void PGXP_pushSXYZ2f(float _x, float _y, float _z, uint32_t _v)
 #endif
 }
 
-void PGXP_StoreVertex(uint32_t addr, float _x, float _y, float _z, uint32_t _v)
+static PGXP_value *store_vertex(uint32_t addr, float _x, float _y, float _z, uint32_t _v)
 {
 	PGXP_value *to = PGXP_GetMemForWrite(addr);
 
 	if (!to)
-		return;
+		return NULL;
 	vertex_set(to, PGXP_GetModes(), _x, _y, _z, _v, vertex_push_count++);
 	to->gFlags = 0;
 	to->lFlags = 0;
 	to->hFlags = 0;
+	return to;
+}
+
+void PGXP_StoreVertex(uint32_t addr, float x, float y, float z, uint32_t xy)
+{
+	store_vertex(addr, x, y, z, xy);
 }
 
 void PGXP_PlaceVertex(uint32_t addr, unsigned reg, const float p[3],
@@ -249,6 +255,25 @@ void PGXP_PlaceVertex(uint32_t addr, unsigned reg, const float p[3],
 void PGXP_CountVertices(uint32_t n)
 {
 	vertex_push_count += n;
+}
+
+/* Store both words of a projected corner. The GPU still sees the
+ * original palette/page and byte UVs, including on a precision miss. */
+void PGXP_StoreTexturedVertex(uint32_t addr, float x, float y, float z,
+		uint32_t xy, float u, float v, uint32_t uv)
+{
+	const PGXP_value *vertex = store_vertex(addr, x, y, z, xy);
+	PGXP_value *tex = PGXP_GetMemForWrite(addr + 4);
+	if (!tex)
+		return;
+	memset(tex, 0, sizeof(*tex));
+	if (!vertex)
+		return;
+	tex->x = u;
+	tex->y = v;
+	tex->value = uv;
+	tex->count = vertex->count;
+	tex->flags = PGXP_UV;
 }
 
 void PGXP_pushSXYZ2s(int64_t _x, int64_t _y, int64_t _z, uint32_t v)

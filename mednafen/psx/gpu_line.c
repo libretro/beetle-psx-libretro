@@ -214,13 +214,16 @@ DEFINE_DrawLine(g1_BMaddq_ME1,   1, BMaddq,   1)
  * Command_DrawLine macro since it conditionally compiles based on
  * backend availability and we want the macro body compact. */
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES) || defined(HAVE_VULKAN)
-#define GPU_LINE_RHI_PUSH_HOOK(gpu, points, BM_VAL, MASKEVAL_LIT) \
+#define GPU_LINE_RHI_PUSH_HOOK(gpu, points, BM_VAL, MASKEVAL_LIT, SEGMENT) \
    do { \
       if (GPU_ON_EMU_THREAD(gpu) \
             && (rhi_intf_is_type() == RHI_OPENGL || rhi_intf_is_type() == RHI_VULKAN)) \
       { \
-         rhi_intf_push_line(  (points)[0].x, (points)[0].y, \
-               (points)[1].x, (points)[1].y, \
+         float xy[4]; \
+         const float *precise = (SEGMENT) && (PGXP_GetModes() & PGXP_MODE_PATCH) && \
+               PGXP_Line(cb - 4, xy, (gpu)->OffsX, (gpu)->OffsY) ? xy : NULL; \
+         rhi_intf_push_line((points)[0].x, (points)[0].y, \
+               (points)[1].x, (points)[1].y, precise, \
                ((uint32_t)(points)[0].r) | ((uint32_t)(points)[0].g << 8) | ((uint32_t)(points)[0].b << 16), \
                ((uint32_t)(points)[1].r) | ((uint32_t)(points)[1].g << 8) | ((uint32_t)(points)[1].b << 16), \
                DitherEnabled(gpu), \
@@ -230,7 +233,7 @@ DEFINE_DrawLine(g1_BMaddq_ME1,   1, BMaddq,   1)
       } \
    } while (0)
 #else
-#define GPU_LINE_RHI_PUSH_HOOK(gpu, points, BM_VAL, MASKEVAL_LIT) ((void)0)
+#define GPU_LINE_RHI_PUSH_HOOK(gpu, points, BM_VAL, MASKEVAL_LIT, SEGMENT) ((void)0)
 #endif
 
 /*
@@ -305,7 +308,8 @@ static void Command_DrawLine_##SUFFIX(PS_GPU *gpu, const uint32_t *cb) \
       return; \
    if (delta_y >= 512) \
       return; \
-   GPU_LINE_RHI_PUSH_HOOK(gpu, points, BM_VAL, MASKEVAL_LIT); \
+   GPU_LINE_RHI_PUSH_HOOK(gpu, points, BM_VAL, MASKEVAL_LIT, \
+         !POLYLINE_LIT && GOURAUD_LIT && cc == 0x50); \
    /* A line costs two per step along its longer axis, charged here where \
     * nothing draws it on this thread or at all */ \
    if (gpu->role == GPU_ROLE_FRONT || !GPU_HAS_SW(gpu)) \

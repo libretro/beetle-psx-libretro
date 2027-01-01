@@ -111,6 +111,7 @@ void rhi_intf_push_triangle(float p0x, float p0y, float p0w,
                              * GTE's pre-saturation colour, which can exceed
                              * white; only meaningful on an fp16 target. */
                             const float *precise_rgb,
+                            const uint32_t *uv_fraction,
                             uint16_t t0x, uint16_t t0y,
                             uint16_t t1x, uint16_t t1y,
                             uint16_t t2x, uint16_t t2y,
@@ -163,7 +164,7 @@ void rhi_intf_push_quad(float p0x, float p0y, float p0w,
                         uint32_t uv_offset);
 
 void rhi_intf_push_line(int16_t p0x, int16_t p0y,
-                        int16_t p1x, int16_t p1y,
+                        int16_t p1x, int16_t p1y, const float *precise,
                         uint32_t c0,
                         uint32_t c1,
                         bool dither,

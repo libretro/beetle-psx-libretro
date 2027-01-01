@@ -50,6 +50,7 @@ void rhi_gl_push_triangle(float p0x, float p0y, float p0w,
                           uint32_t c1,
                           uint32_t c2,
       const float *precise_rgb,
+      const uint32_t *uv_fraction,
                           uint16_t t0x, uint16_t t0y,
                           uint16_t t1x, uint16_t t1y,
                           uint16_t t2x, uint16_t t2y,
@@ -90,8 +91,8 @@ void rhi_gl_push_quad(float p0x, float p0y, float p0w,
                       bool is_sprite, bool may_be_2d,
                       uint32_t uv_offset);
 
-void rhi_gl_push_line(int16_t p0x, int16_t p0y,
-                      int16_t p1x, int16_t p1y,
+void rhi_gl_push_line(float p0x, float p0y,
+                      float p1x, float p1y,
                       uint32_t c0,
                       uint32_t c1,
                       bool dither,
@@ -127,6 +128,7 @@ void rhi_gl_toggle_display(bool status);
 bool rhi_gl_has_software_renderer(void);
 bool rhi_gl_context_ready(void);
 bool rhi_gl_on_console_grid(void);
+unsigned rhi_gl_render_scale(void);
 
 bool rhi_gl_snapshot_save(uint32_t *slot, uint32_t *gen);
 bool rhi_gl_snapshot_valid(uint32_t slot, uint32_t gen);

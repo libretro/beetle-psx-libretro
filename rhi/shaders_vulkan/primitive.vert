@@ -83,6 +83,9 @@ void main()
    else
       vUV = vec2(UV.xy);
 #endif
+   // Outside native planes, the word holds two signed UV offsets.
+   if ((uint(Param.z) & 0x0008u) == 0u && UVPlane != 0u)
+      vUV += vec2(ivec2(int(UVPlane << 16u), int(UVPlane)) >> 16) * (1.0 / 32768.0);
    uvec2 low = uvec2(Position.y, UVPlane);
    uvec2 high = uvec2(Position.w, Fog.w);
    vUVOrigin = low & 0xfffffu;

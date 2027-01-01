@@ -9,6 +9,7 @@
 #include "../../mednafen/psx/gte.h"
 #include "../../mednafen/psx/psx_mem.h"
 #include "../../patch_manager/patch_manager.h"
+#include "../../patch_manager/toca/projection.h"
 #include "../../pgxp/pgxp_gpu.h"
 #include "../../pgxp/pgxp_gte.h"
 #include "../../pgxp/pgxp_main.h"
@@ -674,6 +675,321 @@ static int marked_projection(void)
    return failed;
 }
 
+/* Read through the picture store, just as the GPU does. The track
+ * remainder can move a vertex without changing its packed position. */
+static int track_projection(void)
+{
+   uint32_t view[TOCA_VIEW_WORDS] = {0};
+   uint32_t *road = view + PATCH_MANAGER_ROAD_FRACTION;
+   uint32_t *mark = view + PATCH_MANAGER_MARK_FRACTION;
+   uint32_t word = 0;
+   unsigned i;
+   int failed = 0;
+   patch_manager_race_view = view;
+   road[0] = 1024;
+   road[1] = (uint32_t)-2048;
+   road[2] = 1024;
+   road[3] = 1;
+   mark[0] = (uint32_t)-5120;
+   mark[1] = 6144;
+   mark[2] = 5120;
+   mark[3] = 1;
+   PGXP_SetModes(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION | PGXP_NCLIP_IMPL);
+   for (i = 0; i < 7; i++)
+   {
+      unsigned j;
+      OGLVertex v;
+      int track = i == 1, skid = i == 4 || i == 5;
+      float z = track ? 256.75f : skid ? 257.75f : 256.5f;
+      configure_fractional(128, 256);
+      for (j = 0; j < 3; j++)
+         set_input(j, 20, -10, 1);
+      if (i == 2)
+         road[3] = 0;
+      if (i == 3)
+      {
+         road[3] = 1;
+         patch_manager_race_view = NULL;
+      }
+      if (i == 4)
+         patch_manager_race_view = view;
+      if (i == 6)
+         mark[3] = 0;
+      GTE_Instruction(i == 4 ? PATCH_MANAGER_RTPS_MARK :
+            i >= 5 ? PATCH_MANAGER_RTPT_MARK :
+            i ? PATCH_MANAGER_RTPT_ROAD : 0x4a280030u);
+      if (!i)
+         word = GTE_ReadDR(14);
+      PGXP_PictureStore(14, word, 0x10600);
+      PGXP_PictureEnd();
+      memset(&v, 0, sizeof(v));
+      PGXP_WriteCB(ReadMem(0x10600), 0);
+      PGXP_GetVertex(0, &word, &v, 0, 0);
+      if (!v.valid_w || GTE_ReadDR(14) != word || GTE_ReadDR(19) != 256 ||
+            !patch_near(v.x, track ? 20.25f * 128 / z : skid ? 18.75f * 128 / z : 10.f) ||
+            !patch_near(v.y, track ? -10.5f * 128 / z : skid ? -8.5f * 128 / z : -5.f) ||
+            !patch_near(v.w, z))
+         failed = 1;
+   }
+   PGXP_SetModes(0);
+   return failed;
+}
+
+/* Two transforms can have the same native XY and different fractions.
+ * Verify the command actually submitted, including invalidation and a
+ * shadow point whose original coordinates no longer match its vector. */
+static int scene_projection(void)
+{
+   uint32_t view[TOCA_VIEW_WORDS] = {0};
+   unsigned pass, i;
+   int failed = 0;
+   patch_manager_race_view = view;
+   PGXP_SetModes(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION);
+   for (i = TOCA_WORLD; i <= TOCA_OBJECT; i += 16)
+   {
+      view[i] = 1;
+      view[i + 1] = view[i + 7] = view[i + 13] = 1u << 24;
+      view[i + 4] = i == TOCA_WORLD ? 1u << 22 : 1u << 23;
+      view[i + 15] = 1;
+   }
+   view[PATCH_MANAGER_MARK_FRACTION + 3] = 1;
+   view[TOCA_SHADOW + 9] = 20 * 2048 + 1024;
+   view[TOCA_SHADOW + 10] = (uint32_t)(-10 * 2048);
+   view[TOCA_SHADOW + 11] = 2048;
+   for (pass = 0; pass < 6; pass++)
+   {
+      OGLVertex v;
+      uint32_t word;
+      float x = pass == 0 ? 20.5f : pass == 1 ? 20.25f : pass == 2 ? 20.75f : 20.f;
+      float z = pass < 3 ? 257.f : 256.5f;
+      configure_fractional(128, 256);
+      for (i = 0; i < 3; i++)
+         set_input(i, 20, -10, 1);
+      if (pass == 3)
+         view[TOCA_SHADOW + 9] = 0;
+      if (pass == 4)
+         view[TOCA_OBJECT] = 0;
+      GTE_Instruction(pass == 1 ? PATCH_MANAGER_RTPT_MARK :
+            pass == 2 || pass == 3 ? PATCH_MANAGER_RTPS_SHADOW :
+            pass == 5 ? 0x4a280030u : PATCH_MANAGER_RTPT_OBJECT);
+      word = GTE_ReadDR(14);
+      PGXP_PictureStore(14, word, 0x10700);
+      PGXP_PictureEnd();
+      memset(&v, 0, sizeof(v));
+      PGXP_WriteCB(ReadMem(0x10700), 0);
+      PGXP_GetVertex(0, &word, &v, 0, 0);
+      if (!v.valid_w || !patch_near(v.x, pass < 3 ? x * 128 / z : 10.f) ||
+            !patch_near(v.w, z) || GTE_ReadDR(19) != 256)
+         failed = 1;
+   }
+   patch_manager_race_view = NULL;
+   PGXP_SetModes(0);
+   return failed;
+}
+
+/* Exercise the two stores through the FIFO. A matching packed word
+ * alone must not lend its position to the line. */
+static int grid_projection(void)
+{
+   uint32_t view[TOCA_VIEW_WORDS] = {0};
+   uint32_t *mark = view + PATCH_MANAGER_MARK_FRACTION;
+   uint32_t cb[4] = {0x50AFAFAFu, 0, 0x00AFAFAFu, 0};
+   float xy[4];
+   unsigned pass, j;
+   int failed = 0;
+   patch_manager_race_view = view;
+   PGXP_SetModes(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION);
+   configure_fractional(128, 256);
+   mark[0] = (uint32_t)-5120;
+   mark[1] = 6144;
+   mark[2] = 5120;
+   for (pass = 0; pass < 4; pass++)
+   {
+      mark[3] = pass != 1;
+      for (j = 0; j < 2; j++)
+      {
+         unsigned k = 1 + 2 * j;
+         set_input(0, 20 + j * 10, -10, 1);
+         GTE_Instruction(pass == 2 && j ? PATCH_MANAGER_RTPS_MARK : PATCH_MANAGER_RTPS_GRID);
+         cb[k] = GTE_ReadDR(14);
+         PGXP_PictureStore(14, cb[k], 0x10600 + j * 4);
+         PGXP_WriteFIFO(ReadMem(0x10600 + j * 4), k);
+         PGXP_WriteCB(PGXP_ReadFIFO(k), k);
+      }
+      PGXP_PictureEnd();
+      if (pass == 1 || pass == 2)
+      {
+         if (PGXP_Line(cb, xy, 160, 120))
+            failed = 1;
+         continue;
+      }
+      if (!PGXP_Line(cb, xy, 160, 120) ||
+            !patch_near(xy[0], 159.5f + 18.75f * 128 / 257.75f) ||
+            !patch_near(xy[1], 119.5f - 8.5f * 128 / 257.75f) ||
+            !patch_near(xy[2], 159.5f + 28.75f * 128 / 257.75f) ||
+            xy[3] != xy[1])
+         failed = 1;
+      cb[3] ^= 1;
+      if (PGXP_Line(cb, xy, 160, 120))
+         failed = 1;
+      cb[3] ^= 1;
+      PGXP_ReadFIFO(1)->count--;
+      if (PGXP_Line(cb, xy, 160, 120))
+         failed = 1;
+      PGXP_ReadFIFO(1)->count++;
+      if (!PGXP_Line(cb, xy, 160, 120))
+         failed = 1;
+      if (!pass)
+      {
+         PGXP_InitGPU();
+         if (PGXP_Line(cb, xy, 160, 120))
+            failed = 1;
+      }
+   }
+   for (j = 0; j < 3; j++)
+   {
+      GTE_Instruction(0x4a180001u);
+      PGXP_PictureEnd();
+   }
+   if (PGXP_Line(cb, xy, 160, 120))
+      failed = 1;
+   patch_manager_race_view = NULL;
+   PGXP_SetModes(0);
+   return failed;
+}
+
+/* The race uses centered coordinates. At depth 32768 and H = 128,
+ * X = +/-49152 projects to +/-192, or +/-144 at 16:9. IR1 itself
+ * must still saturate. Check the GPU command and its PGXP shadow. */
+static int race_projection(void)
+{
+   uint32_t view[TOCA_VIEW_WORDS] = {0, 49152};
+   int failed = 0, sign;
+   PGXP_SetModes(PGXP_MODE_MEMORY | PGXP_MODE_GTE |
+         PGXP_TEXTURE_CORRECTION | PGXP_PRECISE_PROJECTION);
+   patch_manager_race_view = view;
+   for (sign = -1; sign <= 1; sign += 2)
+   {
+      OGLVertex v;
+      uint32_t word;
+      unsigned i;
+      configure_fractional(128, 32768);
+      GTE_WriteCR(5, (uint32_t)(sign * 49152));
+      for (i = 0; i < 3; i++)
+         set_input(i, 0, 0, 0);
+      view[1] = 49152;
+      GTE_Instruction(0x4a280030u);
+      word = GTE_ReadDR(14);
+      v = recover(14, word);
+      if ((int16_t)word != sign * 144 || !v.valid_w ||
+            v.x != sign * 144.f || v.w != 32768.f ||
+            (int16_t)GTE_ReadDR(9) != (sign < 0 ? -32768 : 32767))
+         failed = 1;
+      view[1] = 24576;
+      GTE_WriteCR(5, (uint32_t)(sign * 131072));
+      GTE_Instruction(0x4a280030u);
+      word = GTE_ReadDR(14);
+      v = recover(14, word);
+      if ((int16_t)word != sign * 192 || !v.valid_w ||
+            v.x != sign * 192.f || v.w != 32768.f)
+         failed = 1;
+      GTE_WriteCR(5, (uint32_t)(sign * 49152));
+      view[1] = 0;
+      view[0] = 1;
+      GTE_Instruction(0x4a280030u);
+      if ((int16_t)GTE_ReadDR(14) != sign * 192)
+         failed = 1;
+      GTE_Instruction(0x4a180001u);
+      word = GTE_ReadDR(14);
+      view[0] = 0;
+      GTE_Instruction(0x4a280030u);
+      if (GTE_ReadDR(14) != word ||
+            (int16_t)word != (sign < 0 ? -128 : 127))
+         failed = 1;
+   }
+   /* H/Z = 1/512. Even beyond SZ3, the 32:9 projection of X
+    * = +/-262144 stays at +/-192. Only the sort depth is compressed. */
+   view[0] = 1;
+   view[1] = 24576;
+   for (sign = -1; sign <= 1; sign += 2)
+   {
+      uint32_t word;
+      OGLVertex v;
+      configure_fractional(192, 98304);
+      GTE_WriteCR(5, (uint32_t)(sign * 262144));
+      GTE_WriteCR(6, (uint32_t)(sign * 49152));
+      GTE_Instruction(0x4a280030u);
+      word = GTE_ReadDR(14);
+      v = recover(14, word);
+      if ((int16_t)word != sign * 192 || (int16_t)(word >> 16) != sign * 96 ||
+            GTE_ReadDR(19) != 54613 || !v.valid_w || v.w != 98304.f ||
+            v.x != sign * 192.f || v.y != sign * 96.f)
+         failed = 1;
+   }
+   GTE_Instruction(0x4a180001u);
+   if (GTE_ReadDR(19) != 65535)
+      failed = 1;
+   view[0] = 0;
+   GTE_Instruction(0x4a280030u);
+   if (GTE_ReadDR(19) != 65535)
+      failed = 1;
+   view[0] = 1;
+   configure_fractional(192, 32768);
+   set_input(0, 0, 0, -2);
+   set_input(1, 0, 0, 0);
+   set_input(2, 0, 0, 6);
+   GTE_Instruction(0x4a280030u);
+   if (GTE_ReadDR(17) != 32767 || GTE_ReadDR(18) != 32768 ||
+         GTE_ReadDR(19) != 32769)
+      failed = 1;
+   PGXP_SetModes(0);
+   configure_fractional(128, 32768);
+   GTE_WriteCR(5, 49152);
+   view[1] = 49152;
+   GTE_Instruction(0x4a280030u);
+   if (GTE_ReadDR(14) != 144 || GTE_ReadDR(9) != 32767)
+      failed = 1;
+   patch_manager_race_view = NULL;
+   return failed;
+}
+
+/* A FIFO entry owns the fraction even after RAM is reused. Losing one
+ * half of a pair must fall back for the entire triangle. */
+static int patch_texture(void)
+{
+   uint32_t packet[7] = {0x24808080, 1, 0x12340201, 2, 0x56780201, 3, 0x0201};
+   uint32_t fraction[3];
+   unsigned i;
+   PGXP_SetModes(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION);
+   for (i = 1; i <= 5; i += 2)
+   {
+      uint32_t addr = 0x10700 + 4 * i;
+      PGXP_StoreTexturedVertex(addr, (float)i, 0, 256, packet[i],
+            1.25f, 1.5f, packet[i + 1]);
+      PGXP_WriteFIFO(ReadMem(addr), i);
+      PGXP_WriteFIFO(ReadMem(addr + 4), i + 1);
+      PGXP_WriteCB(PGXP_ReadFIFO(i), i);
+      PGXP_WriteCB(PGXP_ReadFIFO(i + 1), i + 1);
+      PGXP_StoreTexturedVertex(addr, (float)i, 0, 256, packet[i],
+            0.75f, 2.25f, packet[i + 1]);
+   }
+   if (!PGXP_TriangleUV(packet, fraction) || fraction[0] != 0xc0002000 ||
+       fraction[1] != fraction[0] || fraction[2] != fraction[0])
+      return 1;
+   packet[4] ^= 0x10000;
+   if (PGXP_TriangleUV(packet, fraction))
+      return 1;
+   packet[4] ^= 0x10000;
+   PGXP_WriteFIFO(ReadMem(0x10718), 6);
+   if (PGXP_TriangleUV(packet, fraction))
+      return 1;
+   PGXP_WriteFIFO(ReadMem(0x10714), 5);
+   if (!PGXP_TriangleUV(packet, fraction) || fraction[2] != 0x2000e000)
+      return 1;
+   PGXP_InvalidateFIFO(2);
+   return PGXP_TriangleUV(packet, fraction) != NULL;
+}
+
 int main(void)
 {
    static const uint32_t operations[] = {0x01, 0x30};
@@ -697,6 +1013,26 @@ int main(void)
          failed = 1;
       }
    }
+   if (scene_projection())
+   {
+      fprintf(stderr, "scene projection failed\n");
+      failed = 1;
+   }
+   if (grid_projection())
+   {
+      fprintf(stderr, "grid projection failed\n");
+      failed = 1;
+   }
+   if (track_projection())
+   {
+      fprintf(stderr, "track projection failed\n");
+      failed = 1;
+   }
+   if (race_projection())
+   {
+      fprintf(stderr, "race projection failed\n");
+      failed = 1;
+   }
    if (repeated_projection())
    {
       fprintf(stderr, "repeated projection failed\n");
@@ -719,6 +1055,7 @@ int main(void)
    failed |= lwc2_sources();
    failed |= vertex_cache();
    failed |= patch_stores();
+   failed |= patch_texture();
    PGXP_Shutdown();
    return failed;
 }

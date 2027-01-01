@@ -9067,7 +9067,9 @@ static void gl_build_native_triangle_interpolants(gl_renderer *renderer,
    if (!denom)
       return;
    anchor = rhi_triangle_anchor(x);
-   if (v[0].texture_blend_mode != 0 && gl_native_texturing(renderer, v, hd))
+   if (v[0].texture_blend_mode != 0 &&
+       !(v[0].native_uv[0] | v[1].native_uv[0] | v[2].native_uv[0]) &&
+       gl_native_texturing(renderer, v, hd))
    {
       for (c = 0; c < 2; c++)
       {
@@ -10898,6 +10900,7 @@ void rhi_gl_push_triangle(
       uint32_t c1,
       uint32_t c2,
       const float *precise_rgb,
+      const uint32_t *uv_fraction,
       uint16_t t0x, uint16_t t0y,
       uint16_t t1x, uint16_t t1y,
       uint16_t t2x, uint16_t t2y,
@@ -11006,6 +11009,9 @@ void rhi_gl_push_triangle(
       {
          uint32_t colors[3] = {c0, c1, c2};
          unsigned i;
+         if (uv_fraction)
+            for (i = 0; i < 3; i++)
+               v[i].native_uv[0] = uv_fraction[i];
          if ((renderer->internal_upscaling > 1 || renderer->msaa.color.id) &&
              renderer->scaled_uv_offset &&
              !may_be_2d)
@@ -11288,8 +11294,8 @@ static void gl_build_line_quad(gl_command_vertex output[4],
 }
 
 void rhi_gl_push_line(
-      int16_t p0x, int16_t p0y,
-      int16_t p1x, int16_t p1y,
+      float p0x, float p0y,
+      float p1x, float p1y,
       uint32_t c0, uint32_t c1,
       bool dither,
       int blend_mode,
@@ -11335,7 +11341,7 @@ void rhi_gl_push_line(
    {
       gl_command_vertex v[2] = {
          {
-            {(float)p0x, (float)p0y, 0., 1.0}, /* position */
+            {p0x, p0y, 0., 1.0}, /* position */
             {
                gl_vcol(NULL, 0, 0, c0),
                gl_vcol(NULL, 0, 1, c0),
@@ -11350,7 +11356,7 @@ void rhi_gl_push_line(
             semi_transparent,
          },
          {
-            {(float)p1x, (float)p1y, 0., 1.0}, /* position */
+            {p1x, p1y, 0., 1.0}, /* position */
             {
                gl_vcol(NULL, 1, 0, c1),
                gl_vcol(NULL, 1, 1, c1),
@@ -13255,6 +13261,11 @@ bool rhi_gl_context_ready(void)
 {
    return static_renderer.state != GL_STATE_INVALID
       && static_renderer.state_data != NULL;
+}
+
+unsigned rhi_gl_render_scale(void)
+{
+   return rhi_gl_context_ready() ? static_renderer.state_data->internal_upscaling : 0;
 }
 
 bool rhi_gl_on_console_grid(void)

@@ -101,7 +101,12 @@ extern "C" {
 #define PGXP_HALF_X (1u << 17)
 #define PGXP_HALF_Y (1u << 18)
 #define PGXP_HALF_DEPTH (PGXP_HALF_X | PGXP_HALF_Y)
-#define PGXP_VALUE_TAGS (PGXP_COLOR | PGXP_DEPTH_TAGS | PGXP_XY_SHIFT_MASK | PGXP_HALF_DEPTH)
+/* A clipped UV word belongs to the projection with the same count.
+ * Neither half is a screen coordinate. */
+#define PGXP_UV (1u << 19)
+/* An endpoint projected for a two-point line, carried by its SXY store. */
+#define PGXP_LINE (1u << 20)
+#define PGXP_VALUE_TAGS (PGXP_LINE | PGXP_UV | PGXP_COLOR | PGXP_DEPTH_TAGS | PGXP_XY_SHIFT_MASK | PGXP_HALF_DEPTH)
 #define INV_VALID_ALL  (ALL ^ (VALID_ALL | PGXP_VALUE_TAGS))
 //} PGXP_value_flags;
 

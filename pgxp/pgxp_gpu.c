@@ -785,6 +785,27 @@ int PGXP_PictureFresh(uint32_t count)
 	return (now - count) <= (now - pgxp_picture_sent[PGXP_PICTURE_SENT - 1]);
 }
 
+/* A Gouraud segment gets both of its own projections or neither. A
+ * screen-word lookup can find an unrelated corner on the same pixel.
+ * The line expanders take pixel origins and add half a pixel to get
+ * the centre, whereas the projected point is already the centre. */
+int PGXP_Line(const uint32_t *cb, float xy[4], int xOffs, int yOffs)
+{
+	const PGXP_value *a = PGXP_ReadCB(1);
+	const PGXP_value *b = PGXP_ReadCB(3);
+	if (!a || !b || a->flags != (VALID_ALL | PGXP_LINE) ||
+			b->flags != (VALID_ALL | PGXP_LINE) ||
+			a->value != cb[1] || b->value != cb[3] ||
+			b->count != a->count + 1u || !PGXP_PictureFresh(a->count) ||
+			!PGXP_PictureFresh(b->count))
+		return 0;
+	xy[0] = a->x + xOffs - 0.5f;
+	xy[1] = a->y + yOffs - 0.5f;
+	xy[2] = b->x + xOffs - 0.5f;
+	xy[3] = b->y + yOffs - 0.5f;
+	return 1;
+}
+
 void PGXP_PictureEnd(void)
 {
 	uint32_t now = PGXP_VertexPushCount();
@@ -953,6 +974,38 @@ static int pgxp_picture_vertex(uint32_t offset, const uint32_t *addr,
 	*y = c[k].y;
 	*z = c[k].z;
 	return 1;
+}
+
+/* Flat textured triangles only. Accept a complete set of direct pairs,
+ * never an XY recovered from a picture or vertex cache. The shadow of
+ * the UV word travels through the same FIFO as its paired projection. */
+const uint32_t *PGXP_TriangleUV(const uint32_t *packet, uint32_t fraction[3])
+{
+	unsigned i;
+	uint32_t any = 0;
+	if (!(PGXP_GetModes() & PGXP_MODE_PATCH))
+		return NULL;
+	for (i = 0; i < 3; i++)
+	{
+		unsigned pos = 1 + 2 * i;
+		const PGXP_value *xy = PGXP_ReadCB(pos);
+		const PGXP_value *uv = PGXP_ReadCB(pos + 1);
+		float du, dv;
+		if (!uv || !xy || uv->flags != PGXP_UV || uv->value != packet[pos + 1] ||
+				xy->flags != VALID_ALL || xy->value != packet[pos] ||
+				uv->count != xy->count || !PGXP_PictureFresh(xy->count) ||
+				!isfinite(xy->x) || !isfinite(xy->y) || !isfinite(xy->z) || xy->z <= 0.f)
+			return NULL;
+		du = uv->x - (float)(uv->value & 255);
+		dv = uv->y - (float)((uv->value >> 8) & 255);
+		if (!(fabsf(du) <= 0.5f && fabsf(dv) <= 0.5f))
+			return NULL;
+		/* Two signed 1.15 offsets from the rounded GP0 coordinates. */
+		fraction[i] = (uint16_t)(int)roundf(du * 32768.f) |
+				((uint32_t)(uint16_t)(int)roundf(dv * 32768.f) << 16);
+		any |= fraction[i];
+	}
+	return any ? fraction : NULL;
 }
 
 int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutput, int xOffs, int yOffs)

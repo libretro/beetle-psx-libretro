@@ -61,6 +61,7 @@ extern "C" {
 	void	PGXP_AllocPictures(void);
 	void	PGXP_FreePictures(void);
 	int	PGXP_PictureFresh(uint32_t count);
+	int	PGXP_Line(const uint32_t *cb, float xy[4], int xOffs, int yOffs);
 	float	PGXP_PictureVertex(uint32_t value, float x, float y, float z);
 	void	PGXP_PictureEnd(void);
 	void	PGXP_PictureBegin(void);
@@ -83,6 +84,7 @@ extern "C" {
 	 * paid for out of. */
 	void	PGXP_GetVertexCacheStats(uint32_t stats[7]);
 
+	const uint32_t *PGXP_TriangleUV(const uint32_t *packet, uint32_t fraction[3]);
 	void	PGXP_SetAddress(uint32_t addr);
 	int		PGXP_GetVertices(const uint32_t* addr, void* pOutput, int xOffs, int yOffs);
 	int		PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutput, int xOffs, int yOffs);
