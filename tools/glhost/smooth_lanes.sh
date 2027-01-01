@@ -82,6 +82,7 @@ python3 tools/glhost/gen_mix_exe.py "$OUT/mix.exe" tex+gouraud+rects+semi+line 3
 A=adaptive_smoothing=enabled
 S=super_sampling=enabled
 for how in "2x;$S" "4x;$S" "2x;$S;msaa=4x" "4x;$S;filter=bilinear" \
+      "4x;$S;color_format=30bit_hdr" "4x;$S;color_format=64bit_scrgb" \
       "4x;$S;video_cable=composite" "4x;$S;depth=native" \
       "2x;$A" "4x;$A" "8x;$A" "4x;$A;msaa=4x" \
       "2x;$A;depth=32bpp" "4x;$A;color_format=30bit_hdr"; do

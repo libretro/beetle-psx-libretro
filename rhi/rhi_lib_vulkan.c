@@ -6360,6 +6360,9 @@ static bool owned_u32_empty(const struct OwnedU32Buf *b) { return b->n == 0; }
          ImageHandle bias_framebuffer;
          ImageHandle framebuffer;
          ImageHandle framebuffer_ssaa;
+         /* The same with HDR output, which has colours a word cannot hold:
+          * made when it is first shown (renderer_ssaa_wide) */
+         ImageHandle framebuffer_ssaa_wide;
          ImageViewHandleVec scaled_views;
          FBAtlas atlas;
          struct VramProvenance vram_gpu_written;
@@ -7532,6 +7535,7 @@ static void renderer_init(Renderer *self,
    self->ahead_fence.data             = NULL;
    self->ahead.count                  = 0;
    self->framebuffer_ssaa.data        = NULL;
+   self->framebuffer_ssaa_wide.data   = NULL;
    /* self->render_state's default member initializers were moved out when
     * RenderState seed them here (was implicit at construction). */
    render_state_init(&self->render_state);
@@ -8989,6 +8993,72 @@ static void renderer_ssaa_framebuffer(Renderer *self)
       VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+}
+
+/* Supersampling with HDR output: what is displayed, averaged as light in
+ * native pixels as renderer_ssaa_framebuffer does, but not cut to the words
+ * of VRAM, which end at white and have 32 levels up to there. The pass is
+ * the cable's that does the same to its source. @rect is read by the
+ * fragment stage already, resolved if it is multisampled. False when there
+ * is no image for it. */
+static bool renderer_ssaa_wide(Renderer *self, const TTRect *rect)
+{
+   struct { float src_size[2]; float native_size[2]; int32_t sdr_eotf; } push;
+   CommandBuffer *cmd;
+   RenderPassInfo rp;
+   VkViewport vp;
+   ImageCreateInfo info = image_create_info_render_target(FB_WIDTH, FB_HEIGHT,
+         VK_FORMAT_R16G16B16A16_SFLOAT);
+   info.initial_layout  = VK_IMAGE_LAYOUT_UNDEFINED;
+   info.usage           = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+   renderer_take_image(self, &self->framebuffer_ssaa_wide, &info);
+   if (!ih_is_valid(&self->framebuffer_ssaa_wide))
+      return false;
+   renderer_ensure_command_buffer(self);
+   cmd = cbh_get(&self->cmd);
+
+   push.src_size[0]    = (float)(FB_WIDTH * self->scaling);
+   push.src_size[1]    = (float)(FB_HEIGHT * self->scaling);
+   push.native_size[0] = (float)FB_WIDTH;
+   push.native_size[1] = (float)FB_HEIGHT;
+   push.sdr_eotf       = psx_hdr_sdr_eotf;
+
+   commandbuffer_image_barrier(cmd, ih_get(&self->framebuffer_ssaa_wide),
+      VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+      VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
+      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+
+   render_pass_info_defaults(&rp);
+   rp.color_attachments[0]      = image_get_view(ih_get(&self->framebuffer_ssaa_wide));
+   rp.num_color_attachments     = 1;
+   rp.store_attachments         = 1;
+   rp.render_area.offset.x      = (int)rect->x;
+   rp.render_area.offset.y      = (int)rect->y;
+   rp.render_area.extent.width  = rect->width;
+   rp.render_area.extent.height = rect->height;
+   commandbuffer_begin_render_pass(cmd, &rp, VK_SUBPASS_CONTENTS_INLINE);
+   commandbuffer_set_quad_state(cmd);
+   vp.x        = 0.0f;
+   vp.y        = 0.0f;
+   vp.width    = (float)FB_WIDTH;
+   vp.height   = (float)FB_HEIGHT;
+   vp.minDepth = 0.0f;
+   vp.maxDepth = 1.0f;
+   commandbuffer_set_viewport(cmd, &vp);
+   commandbuffer_set_program(cmd, self->pipelines.analog_downsample);
+   commandbuffer_set_texture_view_stock(cmd, 0, 0,
+      iv_get(imageview_vec_at(&self->scaled_views, 0)), StockSampler_NearestClamp);
+   commandbuffer_push_constants(cmd, &push, 0, sizeof(push));
+   commandbuffer_set_vertex_binding(cmd, 0, bh_get(&self->quad), 0, 8, VK_VERTEX_INPUT_RATE_VERTEX);
+   commandbuffer_set_vertex_attrib(cmd, 0, 0, VK_FORMAT_R32G32_SFLOAT, 0);
+   commandbuffer_set_primitive_topology(cmd, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
+   commandbuffer_draw(cmd, 4, 1, 0, 0);
+   commandbuffer_end_render_pass(cmd);
+   commandbuffer_image_barrier(cmd, ih_get(&self->framebuffer_ssaa_wide),
+      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+      VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+   return true;
 }
 
 static TTRect renderer_compute_vram_framebuffer_rect(Renderer *self)
@@ -10469,6 +10539,7 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
 
    { bool bpp24 = self->render_state.scanout_mode == ScanoutMode_BGR24;
    bool ssaa = self->render_state.scanout_filter == ScanoutFilter_SSAA && self->scaling != 1;
+   const bool ssaa_wide = ssaa && !bpp24 && psx_hdr_active;
 
    TTRect read_rect = *rect;
    if (rect->x + rect->width > FB_WIDTH)
@@ -10493,15 +10564,17 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
       fbatlas_read_fragment(&self->atlas, Domain_Unscaled, &tmp);
       self->scanout_read = tmp;
    }
-   else if (ssaa)
+   else if (ssaa && !ssaa_wide)
       fbatlas_read_compute(&self->atlas, Domain_Scaled, &read_rect);
    else
       fbatlas_read_fragment(&self->atlas, Domain_Scaled, &read_rect);
 
-   if (!bpp24 && ssaa)
+   if (!bpp24 && ssaa && !ssaa_wide)
       renderer_ssaa_framebuffer(self);
    else if (!bpp24 && self->msaa > 1)
       renderer_resolve_scanout_msaa(self, &read_rect);
+   if (ssaa_wide && !renderer_ssaa_wide(self, &read_rect))
+      return ih_make(NULL);
 
    if (self->render_state.adaptive_smoothing && !bpp24 && !ssaa && self->scaling != 1)
       renderer_mipmap_framebuffer(self);
@@ -10568,6 +10641,19 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
          commandbuffer_set_program(cbh_get(&self->cmd), hdr_quad ? self->pipelines.hdr_bpp24_quad_blitter : self->pipelines.bpp24_quad_blitter);
       commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 0, image_get_view(ih_get(&self->framebuffer)), StockSampler_NearestWrap);
    }
+   else if (ssaa_wide)
+   {
+      /* The averages have shades between a byte's already, over which the
+       * plain quad would lay its grain. Adaptive smoothing's encodes what it
+       * is given, and with no bias takes it as it is. */
+      using_mipmap = hdr_quad;
+      commandbuffer_set_program(cbh_get(&self->cmd), hdr_quad ? self->pipelines.hdr_mipmap_resolve : self->pipelines.scaled_quad_blitter);
+      commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 0,
+            image_get_view(ih_get(&self->framebuffer_ssaa_wide)), StockSampler_NearestWrap);
+      if (hdr_quad)
+         commandbuffer_set_texture_view_stock(cbh_get(&self->cmd), 0, 1,
+               image_get_view(ih_get(&self->framebuffer_ssaa_wide)), StockSampler_NearestWrap);
+   }
    else if (ssaa)
    {
       commandbuffer_set_program(cbh_get(&self->cmd), hdr_quad ? self->pipelines.hdr_unscaled_quad_blitter : self->pipelines.unscaled_quad_blitter);
@@ -10611,7 +10697,7 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
                 { (float)(rect->width) / FB_WIDTH, (float)(rect->height) / FB_HEIGHT },
                 { (rect->x + 0.5f) / FB_WIDTH, (rect->y + 0.5f) / FB_HEIGHT },
                 { (rect->x + rect->width - 0.5f) / FB_WIDTH, (rect->y + rect->height - 0.5f) / FB_HEIGHT },
-                self->scaling_lod };
+                ssaa ? 0.0f : self->scaling_lod };
 
    if (hdr_quad && using_mipmap)
    {
@@ -15068,6 +15154,7 @@ static void renderer_fini(Renderer *self)
    ih_reset(&self->bias_framebuffer);
    ih_reset(&self->framebuffer);
    ih_reset(&self->framebuffer_ssaa);
+   ih_reset(&self->framebuffer_ssaa_wide);
    ih_reset(&self->palette_cache);
    { unsigned _si; for (_si = 0; _si < RENDERER_SNAPSHOTS; _si++)
    {
@@ -15635,12 +15722,14 @@ static void renderer_prepare_display(Renderer *self, bool analog)
    DISPLAY_QUAD(mipmap_resolve);
 #undef DISPLAY_QUAD
 
+   /* (the cable's source in native pixels, and Supersampling's with HDR) */
+   if (self->scaling > 1 && (analog || psx_hdr_active))
+      renderer_prepare_quad(self, VK_FORMAT_R16G16B16A16_SFLOAT,
+            self->pipelines.analog_downsample, 0, false);
    if (analog)
    {
       const VkFormat rg   = VK_FORMAT_R16G16_SFLOAT;
       const VkFormat rgba = VK_FORMAT_R16G16B16A16_SFLOAT;
-      if (self->scaling > 1)
-         renderer_prepare_quad(self, rgba, self->pipelines.analog_downsample, 0, false);
       renderer_prepare_quad(self, rgba, self->pipelines.analog_rgb,        0, false);
       renderer_prepare_quad(self, rgba, self->pipelines.analog_rgb_pal,    0, false);
       renderer_prepare_quad(self, rg,   self->pipelines.analog_encode,     0, false);
