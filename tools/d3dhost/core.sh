@@ -1095,6 +1095,10 @@ two lane9gl d3d9-msaa-2x "$S9;${P}_internal_resolution=2x" mix9edges "80 20"
 two lane9gl d3d9-msaa-reset "$S9;${P}_internal_resolution=2x" mix9edges "80 20" D3D9HOST_RESET_AT=17
 two lane9gl d3d9-msaa-rectangles "$S9" mix9sprites 4
 two lane9gl d3d9-msaa-supersampled "$S9;${P}_super_sampling=enabled;${P}_internal_resolution=2x" mix9sprites 4
+# A copy down over itself has the rows it has just made copied again, at the
+# internal resolution.
+mix9 mix9copies gouraud+copy 5
+two lane9gl d3d9-copies-2x "$Q;${P}_internal_resolution=2x;${P}_depth=32bpp" mix9copies 4
 # Slanted triangles at 1x have the texel the console steps to: of the noise
 # another texel is another colour.
 mix9 mix9slanted tex 1

@@ -164,6 +164,7 @@ static uint16_t                    rhi_d3d9_upload_words[RHI_D3D9_VRAM_W * RHI_D
 /* A part of the picture with an upload in it, and what was made of it.
  * With more of them than this the last one takes in the rest. */
 struct rhi_d3d9_reuse { struct rhi_d3d9_area reuse_of, reuse_made; };
+#define RHI_D3D9_MAX_STRIPS   16         /* of a copy down over itself */
 #define RHI_D3D9_MARGIN       8          /* around what has samples */
 #define RHI_D3D9_HALVES       4          /* Adaptive Smoothing at 16x */
 #define RHI_D3D9_MAX_REUSES   64
@@ -2048,8 +2049,11 @@ static bool rhi_d3d9_copy_in_parts(const struct rhi_d3d9_area *from, const struc
       return true;
    if (to->area_y0 == from->area_y0)
       return to->area_x0 < from->area_x0;
-   return to->area_y0 < from->area_y0
-         && (to->area_x0 <= from->area_x0 || to->area_x1 - to->area_x0 <= RHI_D3D9_COPY_SIZE);
+   /* (down: a row copied from is one copied to before, so no more of them at
+    * a time than it is moved by, and not in too many goes) */
+   if (to->area_y0 > from->area_y0)
+      return to->area_y1 - to->area_y0 <= (to->area_y0 - from->area_y0) * RHI_D3D9_MAX_STRIPS;
+   return (to->area_x0 <= from->area_x0 || to->area_x1 - to->area_x0 <= RHI_D3D9_COPY_SIZE);
 }
 
 /* A copy: of the picture, if what is copied is not brought over from the
@@ -2969,13 +2973,17 @@ static void rhi_d3d9_draw_copy(const struct rhi_d3d9_op *op)
    const unsigned scale = rhi_d3d9.d3d9_scale, size = RHI_D3D9_COPY_SIZE;
    IDirect3DSurface9 *picture = rhi_d3d9_drawn_on(rhi_d3d9.d3d9_picture);
    IDirect3DSurface9 *copied  = rhi_d3d9_drawn_on(rhi_d3d9.d3d9_copied);
+   /* (rhi_d3d9_copy_in_parts) */
+   const unsigned down = op->op_y0 > op->op_from_y ? op->op_y0 - op->op_from_y : size;
+   const unsigned rows = down < size && op->op_y1 - op->op_y0 > down
+      && op->op_x0 < op->op_from_x + (op->op_x1 - op->op_x0) && op->op_from_x < op->op_x1 ? down : size;
    unsigned x, y;
    if (picture && copied)
-      for (y = op->op_y0; y < op->op_y1; y += size)
+      for (y = op->op_y0; y < op->op_y1; y += rows)
          for (x = op->op_x0; x < op->op_x1; x += size)
          {
             const unsigned x1 = x + size < op->op_x1 ? x + size : op->op_x1;
-            const unsigned y1 = y + size < op->op_y1 ? y + size : op->op_y1;
+            const unsigned y1 = y + rows < op->op_y1 ? y + rows : op->op_y1;
             RECT from, to;
             from.left   = (LONG)((op->op_from_x + x - op->op_x0) * scale + rhi_d3d9.d3d9_margin);
             from.top    = (LONG)((op->op_from_y + y - op->op_y0) * scale + rhi_d3d9.d3d9_margin);
