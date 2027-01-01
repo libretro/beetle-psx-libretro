@@ -486,6 +486,10 @@ The order of work:
    has its pixels' middles tested then, as more has. The surface has a margin
    on the left and on top, where a rectangle along a target's edge would lose
    half of the first pixel's samples.
+   MDEC YUV Chroma Filter unpacks a display in 24 bits into a texture at its
+   own size (`scan24.ps.asm`) and reads that between its pixels
+   (`movie.ps.asm`), five times a pixel of the frame, where a pixel's words
+   taken out of VRAM for each would be 34.
    With Internal Color Depth at 32 bpp the picture has all eight bits of
    what is drawn, as the other renderers' has, and is shown as it is; what
    is brought over from VRAM is widened, and what was drawn is cut to five

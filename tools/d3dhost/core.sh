@@ -917,7 +917,7 @@ two lane9depth groups 0
 two_end
 menu9() { tr -d '\r' < "$T/$1.log" | grep "not in the menu: ${P}_$2\$" > /dev/null; }
 menu9_ok=1
-for option9 in depth super_sampling adaptive_smoothing msaa filter filter_exclude_sprite filter_exclude_2d_polygon image_offset_cycles pgxp_vertex; do
+for option9 in depth super_sampling adaptive_smoothing msaa mdec_yuv filter filter_exclude_sprite filter_exclude_2d_polygon image_offset_cycles pgxp_vertex; do
    menu9 d3d9_d3d9-shapes "$option9" && { echo "d3d9-menu: $option9 is not in the menu"; menu9_ok=0; }
    menu9 ref9_d3d9-shapes "$option9" || { echo "d3d9-menu: $option9 is in the software renderer's menu"; menu9_ok=0; }
 done
@@ -1095,6 +1095,17 @@ two lane9gl d3d9-msaa-2x "$S9;${P}_internal_resolution=2x" mix9edges "80 20"
 two lane9gl d3d9-msaa-reset "$S9;${P}_internal_resolution=2x" mix9edges "80 20" D3D9HOST_RESET_AT=17
 two lane9gl d3d9-msaa-rectangles "$S9" mix9sprites 4
 two lane9gl d3d9-msaa-supersampled "$S9;${P}_super_sampling=enabled;${P}_internal_resolution=2x" mix9sprites 4
+# MDEC YUV Chroma Filter, on a display in 24 bits: from a place in VRAM, with
+# 480 lines, and wider than it is with PAL's; with the device reset.
+S9="$Q;${P}_mdec_yuv=enabled"
+for movie9 in "rgb24+stay 3" "lace+rgb24+stay 2" "rgb24+range+pal+stay 5"; do
+   # shellcheck disable=SC2086
+   python3 tools/glhost/gen_display_exe.py "$T/movie9_${movie9##* }.exe" $movie9
+done
+two lane9gl d3d9-movie "$S9" movie9_3 2
+two lane9gl d3d9-movie-4x "$S9;${P}_internal_resolution=4x" movie9_3 2 D3D9HOST_RESET_AT=17
+two lane9gl d3d9-movie-480-2x "$S9;${P}_internal_resolution=2x" movie9_2 2
+two lane9gl d3d9-movie-pal "$S9" movie9_5 2
 # A copy down over itself has the rows it has just made copied again, at the
 # internal resolution.
 mix9 mix9copies gouraud+copy 5

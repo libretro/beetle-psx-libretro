@@ -4,7 +4,8 @@ same twice, shown in one random way after another (GP1 05h to 08h), each for
 some six frames: from any place in VRAM, over its edges too, 256 to 640
 wide, with ranges wider and narrower than the picture; kinds, joined by +:
   lace (480 lines), rgb24, range (narrower and wider horizontal and vertical
-  ranges), pal (PAL's timing, up to 288 lines).
+  ranges), pal (PAL's timing, up to 288 lines), stay (one way alone, and for
+  good: the first with the lace and rgb24 asked for).
 usage: gen_display_exe.py out.exe <kinds> [seed]   (SHOW=1 prints the ways)"""
 import os, random, struct, sys
 BASE = 0xA0010000
@@ -95,11 +96,15 @@ for i in range(12):
     if 'range' in opts and R(4):
         x0 += R(-60, 200); x1 += R(-300, 100); y0 += R(-10, 40); y1 += R(-60, 1)
     if os.environ.get('SHOW'): print(i, 'mode %02x hres %d lace %d rgb %d at %d,%d h %x-%x v %d-%d' % (mode, hres, lace, rgb, x, y, x0, x1, y0, y1), file=sys.stderr)
+    if 'stay' in opts and (('lace' in opts and not lace) or ('rgb24' in opts and not rgb)): continue
     gp1(0x08000000 | mode); gp1(0x05000000 | (y << 10) | x)
     gp1(0x06000000 | (x1 << 12) | x0); gp1(0x07000000 | (y1 << 10) | y0)
     li32(S2, 300000)
     w = here()
     emit(addiu(S2, S2, -1)); emit(bne(S2, ZERO, (w - here() - 4) >> 2)); emit(NOP)
+    if 'stay' in opts:
+        emit(j(here() - 8)); emit(NOP)
+        break
 emit(j(start)); emit(NOP)
 
 text = b''.join(struct.pack('<I', w) for w in code)

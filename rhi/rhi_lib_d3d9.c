@@ -165,6 +165,8 @@ static uint16_t                    rhi_d3d9_upload_words[RHI_D3D9_VRAM_W * RHI_D
  * With more of them than this the last one takes in the rest. */
 struct rhi_d3d9_reuse { struct rhi_d3d9_area reuse_of, reuse_made; };
 #define RHI_D3D9_MAX_STRIPS   16         /* of a copy down over itself */
+#define RHI_D3D9_MOVIE_W      (MEDNAFEN_CORE_GEOMETRY_MAX_W + 2)   /* what the filter reads past the last */
+#define RHI_D3D9_MOVIE_H      (MEDNAFEN_CORE_GEOMETRY_MAX_H + 2)
 #define RHI_D3D9_MARGIN       8          /* around what has samples */
 #define RHI_D3D9_HALVES       4          /* Adaptive Smoothing at 16x */
 #define RHI_D3D9_MAX_REUSES   64
@@ -233,6 +235,11 @@ static struct
    IDirect3DTexture9     *d3d9_halves[RHI_D3D9_HALVES], *d3d9_flatness;
    IDirect3DPixelShader9 *d3d9_ps_smooth_first, *d3d9_ps_smooth_halve, *d3d9_ps_smooth_blur, *d3d9_ps_smooth;
    bool d3d9_smooth_wanted, d3d9_smooth_refused;
+   /* MDEC YUV Chroma Filter, in the same way: the pixels of a display in 24
+    * bits, and the shader that smooths their colour. */
+   IDirect3DTexture9     *d3d9_movie;
+   IDirect3DPixelShader9 *d3d9_ps_movie;
+   bool d3d9_movie_wanted, d3d9_movie_refused;
 
    IDirect3DVertexDeclaration9 *d3d9_rect_decl, *d3d9_draw_decl;
    IDirect3DVertexShader9      *d3d9_vs_rect, *d3d9_vs_color, *d3d9_vs_texture;
@@ -454,6 +461,10 @@ void rhi_d3d9_refresh_variables(void)
    var.key   = BEETLE_OPT(super_sampling);
    var.value = NULL;
    rhi_d3d9.d3d9_average_wanted = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var)
+         && var.value && !strcmp(var.value, "enabled");
+   var.key   = BEETLE_OPT(mdec_yuv);
+   var.value = NULL;
+   rhi_d3d9.d3d9_movie_wanted = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var)
          && var.value && !strcmp(var.value, "enabled");
    var.key   = BEETLE_OPT(adaptive_smoothing);
    var.value = NULL;
@@ -2292,6 +2303,9 @@ static void rhi_d3d9_release_all(void)
    rhi_d3d9.d3d9_average_refused = false;
    rhi_d3d9_release_smoothing();
    rhi_d3d9.d3d9_smooth_refused = false;
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_movie);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_movie);
+   rhi_d3d9.d3d9_movie_refused = false;
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_upload_staged);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_upload);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_move);
@@ -3455,6 +3469,38 @@ static void rhi_d3d9_resolve_shown(unsigned width, unsigned height)
    IDirect3DSurface9_Release(picture);
 }
 
+/* With the device held: whether a display in 24 bits has its colour
+ * smoothed, and what that takes is there. (Asked for each frame, so that
+ * nothing is made when a movie starts.) */
+static bool rhi_d3d9_smooths_movies(void)
+{
+   IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
+   if (!rhi_d3d9.d3d9_movie_wanted || rhi_d3d9.d3d9_movie_refused)
+      return false;
+   if (rhi_d3d9.d3d9_ps_movie)
+      return true;
+   if (     rhi_d3d9_made(IDirect3DDevice9_CreateTexture(device, RHI_D3D9_MOVIE_W, RHI_D3D9_MOVIE_H, 1,
+                  D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_movie, NULL),
+                  "movie texture", 1)
+         && rhi_d3d9_made(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_movie, &rhi_d3d9.d3d9_ps_movie),
+                  "movie shader", 1))
+      return true;
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_movie);
+   rhi_d3d9.d3d9_movie_refused = true;
+   return false;
+}
+
+/* After a begin with the 24 bit shader: where in VRAM the display is */
+static void rhi_d3d9_set_scan24(void)
+{
+   float where[4];
+   where[0] = (float)rhi_d3d9.d3d9_display_x;
+   where[1] = (float)rhi_d3d9.d3d9_display_y;
+   where[2] = 1.0f / RHI_D3D9_VRAM_W;
+   where[3] = 1.0f / RHI_D3D9_VRAM_H;
+   IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 0, where, 1);
+}
+
 /* With the device held: the frame, into @frame. Its size comes back in
  * @width and @height. */
 static void rhi_d3d9_draw_frame(IDirect3DTexture9 *frame, unsigned *width, unsigned *height)
@@ -3464,6 +3510,7 @@ static void rhi_d3d9_draw_frame(IDirect3DTexture9 *frame, unsigned *width, unsig
    /* (a frame's pixels to a native one) */
    const bool     averaged = rhi_d3d9_averages();
    const unsigned shown = averaged ? 1 : scale;
+   const bool     movie = rhi_d3d9_smooths_movies();
    const unsigned smoothed = averaged || rhi_d3d9.d3d9_display_24bpp || rhi_d3d9.d3d9_display_off
       ? 0 : rhi_d3d9_smooths();
    const struct rhi_display_rect rect = rhi_display_rect_compute(&rhi_d3d9.d3d9_layout);
@@ -3490,16 +3537,36 @@ static void rhi_d3d9_draw_frame(IDirect3DTexture9 *frame, unsigned *width, unsig
    y1 = (float)frame_height - (float)rect.rect_y * (float)shown;
    y0 = y1 - (float)shown_height * (float)shown;
 
-   if (rhi_d3d9.d3d9_display_24bpp)
+   if (rhi_d3d9.d3d9_display_24bpp && movie)
    {
-      float where[4];
+      float size[4];
+      if (shown_width > MEDNAFEN_CORE_GEOMETRY_MAX_W)
+         shown_width = MEDNAFEN_CORE_GEOMETRY_MAX_W;
+      if (shown_height > MEDNAFEN_CORE_GEOMETRY_MAX_H)
+         shown_height = MEDNAFEN_CORE_GEOMETRY_MAX_H;
+      if (!rhi_d3d9.d3d9_display_off && shown_width && shown_height)
+      {
+         const float across = (float)shown_width + 2.0f, down = (float)shown_height + 2.0f;
+         rhi_d3d9_begin(rhi_d3d9.d3d9_movie, RHI_D3D9_MOVIE_W, RHI_D3D9_MOVIE_H, rhi_d3d9.d3d9_ps_scan24,
+               rhi_d3d9.d3d9_vram, 1.0f, 1.0f);
+         rhi_d3d9_set_scan24();
+         rhi_d3d9_rect(0.0f, 0.0f, across, down, 0.0f, 0.0f, across, down);
+      }
+      rhi_d3d9_begin(frame, frame_width, frame_height, rhi_d3d9.d3d9_ps_movie, rhi_d3d9.d3d9_movie, 1.0f, 1.0f);
+      rhi_d3d9_sample_between(0, rhi_d3d9.d3d9_movie);
+      size[0] = 1.0f / (float)RHI_D3D9_MOVIE_W;
+      size[1] = 1.0f / (float)RHI_D3D9_MOVIE_H;
+      size[2] = 0.0f;
+      size[3] = 0.0f;
+      IDirect3DDevice9_SetPixelShaderConstantF(device, 0, size, 1);
+      x1 = x0 + (float)shown_width * (float)shown;
+      y1 = y0 + (float)shown_height * (float)shown;
+   }
+   else if (rhi_d3d9.d3d9_display_24bpp)
+   {
       rhi_d3d9_begin(frame, frame_width, frame_height, rhi_d3d9.d3d9_ps_scan24, rhi_d3d9.d3d9_vram,
             1.0f, 1.0f);
-      where[0] = (float)rhi_d3d9.d3d9_display_x;
-      where[1] = (float)rhi_d3d9.d3d9_display_y;
-      where[2] = 1.0f / RHI_D3D9_VRAM_W;
-      where[3] = 1.0f / RHI_D3D9_VRAM_H;
-      IDirect3DDevice9_SetPixelShaderConstantF(device, 0, where, 1);
+      rhi_d3d9_set_scan24();
    }
    else if (averaged)
    {

@@ -992,7 +992,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       BEETLE_OPT(mdec_yuv),
       "MDEC YUV Chroma Filter",
       NULL,
-      "Improve the quality of FMV playback by reducing 'macroblocking' artifacts (squares/jagged edges). Supported by the OpenGL, Vulkan, Direct3D and Metal renderers.",
+      "Improve the quality of FMV playback by reducing 'macroblocking' artifacts (squares/jagged edges). Supported by all hardware renderers.",
       NULL,
       "video",
       {
