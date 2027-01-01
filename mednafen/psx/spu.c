@@ -1017,6 +1017,47 @@ static INLINE int32_t SPU_Interpolate(const int16_t *buf, const uint32_t pos,
 #endif
 }
 
+#if defined(SPU_REVERB_SSE2)
+#define SPU_TWO_AT_ONCE
+/* Two samples' at once */
+static INLINE void SPU_InterpolateTwo(const int16_t *buf, const uint32_t pos,
+      const uint32_t phase, const uint32_t pos2, const uint32_t phase2,
+      int32_t *first, int32_t *second)
+{
+   const __m128i in = _mm_unpacklo_epi64(
+         _mm_loadl_epi64((const __m128i*)&buf[pos]),
+         _mm_loadl_epi64((const __m128i*)&buf[pos2]));
+   const __m128i by = _mm_unpacklo_epi64(
+         _mm_loadl_epi64((const __m128i*)FIR_Table[phase >> 4]),
+         _mm_loadl_epi64((const __m128i*)FIR_Table[phase2 >> 4]));
+   const __m128i lo = _mm_mullo_epi16(in, by);
+   const __m128i hi = _mm_mulhi_epi16(in, by);
+   const __m128i a  = _mm_srai_epi32(_mm_unpacklo_epi16(lo, hi), 14);
+   const __m128i b  = _mm_srai_epi32(_mm_unpackhi_epi16(lo, hi), 14);
+   __m128i v        = _mm_add_epi32(_mm_unpacklo_epi64(a, b),
+         _mm_unpackhi_epi64(a, b));
+   v                = _mm_add_epi32(v, _mm_srli_epi64(v, 32));
+   *first           = _mm_cvtsi128_si32(v) >> 1;
+   *second          = _mm_cvtsi128_si32(_mm_unpackhi_epi64(v, v)) >> 1;
+}
+#elif defined(SPU_REVERB_NEON)
+#define SPU_TWO_AT_ONCE
+static INLINE void SPU_InterpolateTwo(const int16_t *buf, const uint32_t pos,
+      const uint32_t phase, const uint32_t pos2, const uint32_t phase2,
+      int32_t *first, int32_t *second)
+{
+   const int32x4_t a = vshrq_n_s32(vmull_s16(vld1_s16(&buf[pos]),
+            vld1_s16(FIR_Table[phase >> 4])), 14);
+   const int32x4_t b = vshrq_n_s32(vmull_s16(vld1_s16(&buf[pos2]),
+            vld1_s16(FIR_Table[phase2 >> 4])), 14);
+   const int32x2_t v = vpadd_s32(
+         vadd_s32(vget_low_s32(a), vget_high_s32(a)),
+         vadd_s32(vget_low_s32(b), vget_high_s32(b)));
+   *first            = vget_lane_s32(v, 0) >> 1;
+   *second           = vget_lane_s32(v, 1) >> 1;
+}
+#endif
+
 static INLINE void SPU_CheckIRQAddr(uint32_t addr)
 {
    if(SPUControl & 0x40)
@@ -2181,6 +2222,23 @@ static void SPU_RunVoiceRow(const unsigned voice_num, const uint32_t n)
             const uint32_t first = s, end = s + left;
             do
             {
+#ifdef SPU_TWO_AT_ONCE
+               /* The next one too, if no word is decoded before it */
+               const uint32_t next = phase + pitch;
+               if(s + 1 < end && avail - (next >> 12) >= 11)
+               {
+                  const uint32_t pos2 = (pos + (next >> 12)) & 0x1F;
+                  int32_t one, two;
+                  SPU_InterpolateTwo(buf, pos, phase, pos2, next & 0xFFF,
+                        &one, &two);
+                  out[s++] = (one * level) >> 15;
+                  avail   -= next >> 12;
+                  pos      = pos2;
+                  phase    = next & 0xFFF;
+                  out[s++] = (two * level) >> 15;
+               }
+               else
+#endif
                out[s++] = (SPU_Interpolate(buf, pos, phase) * level) >> 15;
                phase += pitch;
                avail -= phase >> 12;
