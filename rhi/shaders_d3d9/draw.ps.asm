@@ -208,15 +208,34 @@ cmp r4.x, r4.x, r11.x, c6.z
 mad r8, r3, r4.x, r8
 add r9.x, r9.x, r4.x
 .endmacro
-; r3.w: 1 for a texel that is drawn, 0 for a word of nought
+; r3, the texel the place is in: r7.w its mask bit, or -1 where it is a word
+; of nought, which has none. r13.z: what opaque has seen, nothing so far
+.macro owned
+dp4 r4.x, r3, c3.w
+sub r4.x, r4.x, c1.y
+cmp r7.w, r4.x, r3.w, -c13.x
+mov r13.z, c6.z
+.endmacro
+; r3.w: 1 for a texel that is drawn, 0 for a word of nought. r13.z: half the
+; drawn ones with the mask bit less half of those without
 .macro opaque
+sub r13.w, r3.w, c1.y
 dp4 r3.w, r3, c3.w
 sub r3.w, r3.w, c1.y
+cmp r13.w, r3.w, r13.w, c13.y
+add r13.z, r13.z, r13.w
 cmp r3.w, r3.w, c13.x, c13.y
+.endmacro
+; r7.w: the mask bit, where the texel has none that of most of those seen
+.macro most
+cmp r4.y, r13.z, c13.x, c13.y
+cmp r7.w, r7.w, r7.w, r4.y
 .endmacro
 ; r3 filtered with w how much of it is drawn: what is not has no part in
 ; the colour, and where it is less than half nothing is drawn. The mask bit
-; is the texel's the place is in, r7.w.
+; is the texel's the place is in, or where that is not drawn most of the
+; drawn ones' around it: without it the soft edge of something that is
+; blended was drawn over what is there.
 .macro filtered
 sub r4.x, r3.w, c1.y
 max r5.x, r3.w, c2.w
@@ -371,7 +390,7 @@ frc r10.zw, r0.xyxy
 sub r10.xy, r0, r10.zwzw
 mov r0.xy, r10
 .use fetch
-mov r7.w, r3.w
+.use owned
 .use opaque
 mov r14, r3
 add r0.xy, r10, c20.yx
@@ -421,6 +440,7 @@ sub r6.xyz, r14, r30
 dp3 r6.x, r6_abs, c3.w
 sub r5.x, r6.x, r5.x
 cmp r3, r5.x, r30, r29
+.use most
 .use filtered
 .else
 .if XBR
@@ -431,7 +451,7 @@ sub r10.xy, r0, r10.zwzw
 sub r10.zw, r10, c1.y
 mov r0.xy, r10
 .use fetch
-mov r7.w, r3.w
+.use owned
 .use opaque
 .use seen r18
 mov r25, r3
@@ -479,6 +499,7 @@ mov r29, c6.z
 .use sum r29.x r17
 .use far c21.yx
 .use sum r29.x r15
+.use most
 ; r8: D-B, B-F, F-H and H-D; r9: E to A, C, I and G; r11: E to B, F, H and
 ; D; r12: A-B, B-C, C-F and F-I; r13: I-H, H-G, G-D and D-A
 .use apart r8.x r17 r15
@@ -545,7 +566,7 @@ mad r0.xy, v1, r0.z, c1.y
 frc r10.xy, r0
 sub r0.xy, r0, r10
 .use fetch
-mov r7.w, r3.w
+.use owned
 rcp r0.z, v1.z
 mul r0.xy, v1, r0.z
 frc r10.zw, r0.xyxy
@@ -573,6 +594,7 @@ max r18, r16, r18
 min r18, r18, r19
 sub r18, r18, r16
 mad r3, r18, c42.z, r16
+.use most
 .use filtered
 .else
 .if FILTERED

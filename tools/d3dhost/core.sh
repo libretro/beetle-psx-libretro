@@ -958,6 +958,34 @@ two lane9filter d3d9-jinc2-2x 2 JINC2 "${P}_filter=JINC2"
 two lane9filter d3d9-bilinear-excluded-2x 2 nearest \
    "${P}_filter=bilinear;${P}_filter_exclude_sprite=all;${P}_filter_exclude_2d_polygon=all"
 
+# The soft edge a filter gives a sprite that is blended is blended too, all
+# of it: none of it is the sprite's own colour over what is there.
+python3 tools/rhi_coherence/gen_edge_exe.py "$T/soft9.exe" soft
+lane9soft()
+{
+   # $1 name, $2 filter
+   mkdir -p "$T/save9_$1"
+   (cd "$T" && D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=4x;${P}_filter=$2" \
+      D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$1" \
+      timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+      soft9.exe 24 "d3d9_$1" > "d3d9_$1.log" 2>&1) ||
+      { grep -v "not in the menu" "$T/d3d9_$1.log" | tail -4; echo "$1: the Direct3D 9 host failed"; fail=1; return; }
+   python3 - "$T/d3d9_$1/frame_0024.ppm" "$1" <<'EOF' || fail=1
+import sys
+d = open(sys.argv[1], 'rb').read()
+w, h = (int(v) for v in d.split(None, 3)[1:3])
+d = d[len(d) - w * h * 3:]
+red = [d[i:i + 3] for i in range(0, len(d), 3) if d[i] != d[i + 1]]
+over = sum(p[0] > 240 and p[1] < 9 for p in red)
+print('%s: %d pixels of the sprite, %d not blended' % (sys.argv[2], len(red), over))
+sys.exit(len(red) < 10000 or over != 0)
+EOF
+}
+for f9 in bilinear 3-point SABR xBR JINC2; do
+   two lane9soft "d3d9-soft-edge-$f9" "$f9"
+done
+two_end
+
 # Against the OpenGL renderer (tools/glhost): the frame is laid out as
 # that renderer lays it out - its size, and where in it the display lies -
 # whatever the crop options (rhi/rhi_display_rect.h is both renderers').
