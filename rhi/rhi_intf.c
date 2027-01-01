@@ -2079,7 +2079,7 @@ float rhi_common_get_aspect_ratio(bool pal_content, int crop_overscan,
    if (vram_override)
       return 2.0 / 1.0;
 
-   if (patch_manager_widescreen_aspect)
+   if (patch_manager_widescreen_aspect && patch_manager_display_scale())
       return patch_manager_widescreen_aspect;
 
    if (widescreen_override)

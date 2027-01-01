@@ -321,10 +321,11 @@ RETRO_BEGIN_DECLS
 #define PATCH_MANAGER_RTPS_TERRAIN   0x4a180081u
 #define PATCH_MANAGER_RTPS_CLOSE_X16 0x4a1800c1u
 #define PATCH_MANAGER_RTPS_FAR       0x4a180101u
+#define PATCH_MANAGER_RTPS_MAP       0x4a180141u
 
 /* Restore the fractional translation only in the PGXP projection. */
 void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
-      int vx, const uint32_t *rotation, int64_t *acc);
+      const uint32_t *vertex, const uint32_t *rotation, int64_t *acc);
 
 /* RTPT with unused bit 6 set. Only a marked, extended scene can
  * project X beyond the range of IR1. */
@@ -414,6 +415,8 @@ typedef struct patch_manager_value
 /* Track packed corners through CPU copies and correct winding only at
  * the game's marked drawing instructions. */
 #define PATCH_MANAGER_GEOMETRY_TRACKED  3u
+/* Picture matching with projection from the unrounded GTE accumulators. */
+#define PATCH_MANAGER_GEOMETRY_PRECISE  4u
 
 /* patch_manager_patch_t.flags */
 /* The game keeps the console's own time at every setting: its vertical
@@ -689,6 +692,7 @@ extern float patch_manager_widescreen_aspect;
  * ready, NULL otherwise: not zero while it draws the wider scene */
 extern const uint32_t *patch_manager_widescreen_word;
 int patch_manager_widescreen_project(void);
+uint32_t patch_manager_display_scale(void);
 /* The scale (Q16, 4:3 over the aspect) a widescreen patch set to Auto
  * takes, 0 for none: the core's Widescreen (Hint) where its Widescreen
  * Mode Type is Auto. Set before the patches' options are selected */

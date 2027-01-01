@@ -70,6 +70,7 @@
 
 #include "../../patch_manager/patch_manager.h"
 #include "../../patch_manager/ff7/ff_magic.h"
+#include "../../patch_manager/armored_core/addresses.h"
 #include "../../patch_manager/cmr2/addresses.h"
 
 #ifdef _WIN32
@@ -691,6 +692,9 @@ static void geometry_perspective_test(uint8_t *ram,
    patch_manager_set_game(NULL);
 }
 
+static const uint32_t vertex_left[2] = {0xffffu, 0};
+static const uint32_t vertex_zero[2] = {0, 0};
+
 static void spyro_projection_test(uint8_t *ram, const struct spyro_disc *d)
 {
    static const uint32_t identity[5] = {4096, 0, 4096, 0, 4096};
@@ -702,27 +706,116 @@ static void spyro_projection_test(uint8_t *ram, const struct spyro_disc *d)
    wr32(ram, d->camera, 13);
    wr32(ram, d->camera + 4, 6);
    wr32(ram, d->camera + 8, 11);
-   patch_manager_project_terrain(ram, 0x4a180001u, -1, identity, acc);
+   patch_manager_project_terrain(ram, 0x4a180001u, vertex_left, identity, acc);
    check(!acc[0] && !acc[1] && !acc[2], "ordinary projection stays unmarked");
-   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_TERRAIN, -1, identity, acc);
+   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_TERRAIN, vertex_left, identity, acc);
    check(acc[0] == 2048 && acc[1] == 7168 && acc[2] == -1024,
          "detail projection recovers quarter units and the packing borrow");
    memset(acc, 0, sizeof(acc));
-   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_FAR, 0, identity, acc);
+   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_FAR, vertex_zero, identity, acc);
    check(acc[0] == 1536 && acc[1] == 2816 && acc[2] == -3328,
          "distant projection recovers sixteenths without a borrow");
    memset(acc, 0, sizeof(acc));
-   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_CLOSE_X16, -1, identity, acc);
+   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_CLOSE_X16, vertex_left, identity, acc);
    check(acc[0] == 32768 && acc[1] == 114688 && acc[2] == -16384,
          "close projection scales the entire correction");
    memset(acc, 0, sizeof(acc));
-   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_X16, 0, identity, acc);
+   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_X16, vertex_zero, identity, acc);
    check(acc[0] == 32768 && acc[1] == 49152 && acc[2] == -16384,
          "repeated projection uses the scaled input");
    memset(acc, 0, sizeof(acc));
-   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_TERRAIN, 0, rotation, acc);
+   patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_TERRAIN, vertex_zero, rotation, acc);
    check(acc[0] == -2 && acc[1] == 19 && acc[2] == 10,
          "rotate signed camera fractions before truncating toward zero");
+}
+
+static void ac_widescreen_test(uint8_t *ram, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *p = patch_named(game, "_widescreen");
+   const patch_manager_patch_t *geometry = patch_named(game, "_geometry");
+   const patch_manager_patch_t *fps = patch_named(game, "_fps");
+   unsigned i, pass;
+
+   memset(ram, 0, RAM_SIZE);
+   memset(unit_pmem, 0, PATCH_MANAGER_MEM_SIZE);
+   patch_manager_set_game(game);
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   patch_manager_select((unsigned)(p - game->patches), "16:9");
+   patch_manager_select((unsigned)(geometry - game->patches), "enabled");
+   patch_manager_select((unsigned)(fps - game->patches), "60");
+   plant(ram, p);
+   hold_ready = 1;
+   for (i = 0; i < p->num_groups; i++)
+      for (pass = 0; pass < 2; pass++)
+      {
+         const patch_manager_group_t *view = &p->groups[i];
+         const patch_manager_group_t *map = &geometry->groups[i];
+         const patch_manager_group_t *draw = &fps->groups[i];
+         /* Screen dimensions may already match before initialization. */
+         wr32(ram, view->ready.address + (i == 2 ? 12 : 8),
+               i == 2 ? 0x0078009eu : 0x00f00140u);
+         group_put(ram, view, GROUP_OWN);
+         group_put(ram, map, GROUP_OWN);
+         group_put(ram, draw, GROUP_OWN);
+         frame(ram);
+         frame(ram);
+         check(group_is(ram, view, GROUP_OWN) && group_is(ram, map, GROUP_OWN)
+               && group_is(ram, draw, GROUP_OWN), "wait for the overlay checksum");
+         set_ready(ram, &view->ready, 1);
+         frame(ram);
+         frame(ram);
+         check(group_is(ram, view, GROUP_PATCHED), "patch the initialized battle overlay");
+         check(group_is(ram, draw, GROUP_PATCHED), "patch the battle draw calls");
+         /* In the scenario overlay the first view call is one of the
+          * words sampled for the map group's settling check. */
+         frame(ram);
+         check(group_is(ram, map, GROUP_PATCHED), "mark map projections");
+         set_ready(ram, &view->ready, 0);
+      }
+   hold_ready = 0;
+   check(patch_manager_geometry() == PATCH_MANAGER_GEOMETRY_PRECISE,
+         "Armored Core corrects the picture's vertices without tracking CPU or memory");
+   wr32(ram, AC_WIDE_STATE, 1);
+   check(patch_manager_widescreen_project() && !patch_manager_display_scale(),
+         "project the first wide view while the menu is still on screen");
+   wr32(ram, AC_WIDE_STATE, 0);
+   wr32(ram, AC_WIDE_PRESENT, 1);
+   check(!patch_manager_widescreen_project() && patch_manager_display_scale() == 49152u,
+         "keep the presented battle view wide between draws");
+   wr32(ram, AC_WIDE_PRESENT, 0);
+   check(!patch_manager_display_scale() && sites_are(ram, p, 1),
+         "the menu returns to its own aspect with the display hook still in place");
+   {
+      /* A shared floor corner in a rotated block and a distant block. */
+      static const uint32_t a[2] = {(uint16_t)-5000, (uint16_t)-3000};
+      static const uint32_t b[2] = {(uint16_t)-3000, (uint16_t)-5000};
+      static const uint32_t identity[5] = {4096, 0, 4096, 0, 4096};
+      int64_t acc[3] = {0, 0, 0};
+      uint32_t block = 0x80060000u, camera = 0x80061000u;
+      wr32(ram, AC_MAP_STATE, block);
+      wr32(ram, AC_MAP_STATE + 4, camera);
+      for (i = 0; i < 5; i++)
+         wr32(ram, camera + 4 * i, identity[i]);
+      wr32(ram, camera + 24, -4u);
+      wr32(ram, camera + 28, -3000u);
+      wr32(ram, block + 20, (3u << 16) | (uint16_t)-2500);
+      patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_MAP, a, identity, acc);
+      check(acc[0] == -3000 * 4096 && acc[1] == 16 * 4096 && acc[2] == 7000 * 4096,
+            "rotate near block around its own origin");
+      memset(acc, 0, sizeof(acc));
+      wr32(ram, block + 20, 0);
+      patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_MAP, b, identity, acc);
+      check(acc[0] == -3000 * 4096 && acc[1] == 16 * 4096 && acc[2] == 7000 * 4096,
+            "far block reaches the same corner");
+      memset(acc, 0, sizeof(acc));
+      patch_manager_project_terrain(ram, 0x4a180001u, b, identity, acc);
+      check(!acc[0] && !acc[1] && !acc[2], "ignore ordinary projections");
+      patch_manager_select((unsigned)(geometry - game->patches), NULL);
+      frame(ram);
+      patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_MAP, b, identity, acc);
+      check(!acc[0] && !acc[1] && !acc[2], "ignore a disabled map marker");
+   }
+   patch_manager_set_game(NULL);
 }
 
 static void cmr2_widescreen_test(uint8_t *ram, const patch_manager_game_t *game)
@@ -832,7 +925,7 @@ static void spyro_region_test(uint8_t *ram, const patch_manager_game_t *game)
    {
       int64_t acc[3] = {0, 0, 0};
       static const uint32_t identity[5] = {4096, 0, 4096, 0, 4096};
-      patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_TERRAIN, -1, identity, acc);
+      patch_manager_project_terrain(ram, PATCH_MANAGER_RTPS_TERRAIN, vertex_left, identity, acc);
       check(!acc[0] && !acc[1] && !acc[2], "disabling geometry ignores a stale tag");
    }
 
@@ -1572,6 +1665,8 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
    with_image_read_test(game);
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
+   if (!strcmp(serial, "SCUS-94182") || !strcmp(serial, "SCUS-A4182"))
+      ac_widescreen_test(ram, game);
    if (spyro_frame_user(game->patches))
       spyro_region_test(ram, game);
    if (!strcmp(serial, "SLUS-01222") || !strcmp(serial, "SLES-02605")

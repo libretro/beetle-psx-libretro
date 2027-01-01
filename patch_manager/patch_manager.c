@@ -2829,7 +2829,7 @@ static const patch_manager_write_t lane_time_writes[] = {
    {0x80000FF0u, 0x00000001u, 0x00000000u}
 };
 
-static const patch_manager_value_t lane_time_values[] = {
+static const patch_manager_value_t stock_time_ntsc_values[] = {
    {"59.83",  "59.83fps",  2, 0,   0,      0, 0, 0, 0},
    {"60",     "60fps",     2, 0,   60000,  0, 0, 0, 0},
    {"90",     "90fps",     3, 0,   90000,  0, 0, 0, 0},
@@ -2891,12 +2891,12 @@ static const patch_manager_patch_t lane_patches[] = {
       BEETLE_OPT(patch_lane_time),
       "Lane: stock time",
       "The test lane's.",
-      lane_time_values,
+      stock_time_ntsc_values,
       lane_time_writes,
       NULL, 0, 0, 0,
       NULL, 0,
       0, 0,
-      COUNT(lane_time_values),
+      COUNT(stock_time_ntsc_values),
       COUNT(lane_time_writes),
       NULL, 0, 0,
       PATCH_MANAGER_STOCK_TIME,
@@ -2919,12 +2919,12 @@ static const patch_manager_patch_t lane_patches[] = {
       BEETLE_OPT(patch_lane_fps),
       "Lane: FPS Unlock",
       "The test lane's.",
-      lane_time_values,
+      stock_time_ntsc_values,
       NULL,
       NULL, 0, 0, 0,
       NULL, 0,
       0, 0,
-      COUNT(lane_time_values),
+      COUNT(stock_time_ntsc_values),
       0,
       NULL, 0, 0,
       PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_FPS_TYPE,
@@ -3082,7 +3082,200 @@ CMR2_PATCHES(us, US, ntsc, 0x80050898u)
 CMR2_PATCHES(jp, JP, ntsc, 0x80050898u)
 CMR2_PATCHES(eu, EU, pal,  0x80050888u)
 
+/* Armored Core (USA). Both boot serials use the same three FDAT
+ * overlays. Wait for the game to verify and initialize each overlay
+ * before changing any of its instructions. */
+#include "armored_core/addresses.h"
+#include "armored_core/code.h"
+
+static const patch_manager_write_t ac_display_writes[] = {
+   {0x8002c974u, JAL(AC_WIDE_DISPLAY_ORIGIN_HOOK), 0x0040f809u}
+};
+
+static const patch_manager_write_t ac_scenario_writes[] = {
+   {0x80062c6cu, JAL(AC_WIDE_BEGIN_SINGLE), 0x0c004fd7u},
+   {0x80062fb8u, JAL(AC_WIDE_SUBMIT_SCENARIO), 0x0c015c7cu},
+   {0x80078764u, JAL(AC_WIDE_DRAW_PAUSE), 0x0c00b162u}
+};
+
+static const patch_manager_write_t ac_link_writes[] = {
+   {0x800620b4u, JAL(AC_WIDE_BEGIN_SINGLE), 0x0c004fd7u},
+   {0x80062458u, JAL(AC_WIDE_SUBMIT_LINK), 0x0c015afbu},
+   {0x800774dcu, JAL(AC_WIDE_DRAW_PAUSE), 0x0c00b162u}
+};
+
+static const patch_manager_write_t ac_split_writes[] = {
+   {0x80061bc4u, JAL(AC_WIDE_BEGIN_SPLIT), 0x0c01b597u},
+   {0x80062280u, JAL(AC_WIDE_SUBMIT_SPLIT), 0x0c015897u},
+   {0x80077358u, JAL(AC_WIDE_DRAW_PAUSE), 0x0c00b162u}
+};
+
+/* Each overlay assigns its first ordering table after its checksum.
+ * The clip dimensions alone can match an earlier drawing environment.
+ * Waiting for the current frame pointer misses the first camera call. */
+#define AC_BATTLE_GROUPS(scenario, link, split) \
+   {scenario, COUNT(scenario), {0x801a5e1cu, 0xffffffffu, 0x801887c8u}}, \
+   {link, COUNT(link), {0x8019d854u, 0xffffffffu, 0x80184730u}}, \
+   {split, COUNT(split), {0x801ada4cu, 0xffffffffu, 0x80184960u}}
+
+static const patch_manager_group_t ac_wide_groups[] = {
+   AC_BATTLE_GROUPS(ac_scenario_writes, ac_link_writes, ac_split_writes)
+};
+
+/* Install each view builder together with its sound and sync hooks.
+ * The mission script also starts CD audio directly from the view.
+ * Leave all three voice commands to the real pass. */
+static const patch_manager_write_t ac_fps_scenario[] = {
+   {0x8004c604u, JAL(AC_FPS_SCENARIO), 0x0c018af6u},
+   {0x800507ecu, JAL(AC_FPS_CLOCK), 0x0c00499cu},
+   {0x80050818u, JAL(AC_FPS_CLOCK), 0x0c00499cu},
+   {0x800532ecu, JAL(AC_FPS_SOUND_VOICE), 0x0c0136c6u},
+   {0x80053318u, JAL(AC_FPS_SOUND_VOICE), 0x0c0136c6u},
+   {0x800534ccu, JAL(AC_FPS_SOUND_VOICE), 0x0c0136c6u},
+   {0x800557f0u, JAL(AC_FPS_POSE_SCENARIO), 0x0c015183u},
+   {0x800571d8u, JAL(AC_FPS_SOUND_SCENARIO), 0x0c01373eu},
+   {0x800571fcu, JAL(AC_FPS_SYNC), 0x0c00affau}
+};
+
+static const patch_manager_write_t ac_fps_link[] = {
+   {0x8004c7e8u, JAL(AC_FPS_LINK), 0x0c018808u},
+   {0x80051144u, JAL(AC_FPS_CLOCK), 0x0c00499cu},
+   {0x80051170u, JAL(AC_FPS_CLOCK), 0x0c00499cu},
+   {0x800551ecu, JAL(AC_FPS_POSE_LINK), 0x0c015002u},
+   {0x80056bd4u, JAL(AC_FPS_SOUND_LINK), 0x0c0137c5u},
+   {0x80056bf8u, JAL(AC_FPS_SYNC), 0x0c00affau}
+};
+
+static const patch_manager_write_t ac_fps_split[] = {
+   {0x8004c650u, JAL(AC_FPS_SPLIT), 0x0c0186b5u},
+   {0x8005483cu, JAL(AC_FPS_POSE_SPLIT), 0x0c014d96u},
+   {0x80056244u, JAL(AC_FPS_SOUND_SPLIT), 0x0c01377eu},
+   {0x80056268u, JAL(AC_FPS_SYNC), 0x0c00affau},
+   {0x80061facu, JAL(AC_FPS_CLOCK), 0x0c00499cu},
+   {0x80061fd8u, JAL(AC_FPS_CLOCK), 0x0c00499cu}
+};
+
+static const patch_manager_group_t ac_fps_groups[] = {
+   AC_BATTLE_GROUPS(ac_fps_scenario, ac_fps_link, ac_fps_split)
+};
+
+/* Each overlay carries the same block and subdivision routines, with
+ * one displacement up to the view builder and another after it. Tag
+ * the lit and unlit paths, including the extra vertices of split faces. */
+#define AC_MAP_VERTEX(pc) {pc, PATCH_MANAGER_RTPS_MAP, 0x4a180001u}
+#define AC_MAP_WRITES(first, second) \
+   {0x8005b0e8u - (first), JAL(AC_GEOMETRY_LIST), JAL(0x8005b1d0u - (first))}, \
+   AC_MAP_VERTEX(0x8005b14cu - (first)), \
+   AC_MAP_VERTEX(0x8005b198u - (first)), \
+   {0x8005cbf8u - (first), JAL(AC_GEOMETRY_NEAR), 0x0c009f11u}, \
+   {0x8005cc50u - (first), JAL(AC_GEOMETRY_FAR), 0x0c009f11u}, \
+   AC_MAP_VERTEX(0x80063014u - (second)), \
+   {0x80063b38u - (second), JAL(AC_GEOMETRY_DISTANT), JAL(0x8006308cu - (second))}, \
+   {0x80063b54u - (second), JAL(AC_GEOMETRY_LIT), JAL(0x80063be8u - (second))}, \
+   AC_MAP_VERTEX(0x80063bacu - (second)), AC_MAP_VERTEX(0x80064c04u - (second)), \
+   AC_MAP_VERTEX(0x80067bbcu - (second)), AC_MAP_VERTEX(0x80067c58u - (second)), \
+   AC_MAP_VERTEX(0x80068a20u - (second)), AC_MAP_VERTEX(0x80068abcu - (second)), \
+   AC_MAP_VERTEX(0x80069c78u - (second)), AC_MAP_VERTEX(0x80069d48u - (second)), \
+   AC_MAP_VERTEX(0x80069e18u - (second)), AC_MAP_VERTEX(0x8006a3dcu - (second)), \
+   AC_MAP_VERTEX(0x8006a4acu - (second)), AC_MAP_VERTEX(0x8006a57cu - (second)), \
+   AC_MAP_VERTEX(0x8006a64cu - (second)), AC_MAP_VERTEX(0x8006a6fcu - (second)), \
+   AC_MAP_VERTEX(0x8006ad10u - (second)), AC_MAP_VERTEX(0x8006ae40u - (second)), \
+   AC_MAP_VERTEX(0x8006af70u - (second)), AC_MAP_VERTEX(0x8006b664u - (second)), \
+   AC_MAP_VERTEX(0x8006b794u - (second)), AC_MAP_VERTEX(0x8006b8c4u - (second)), \
+   AC_MAP_VERTEX(0x8006b9f4u - (second)), AC_MAP_VERTEX(0x8006bb04u - (second)), \
+   AC_MAP_VERTEX(0x8006c1d4u - (second)), AC_MAP_VERTEX(0x8006c304u - (second)), \
+   AC_MAP_VERTEX(0x8006c434u - (second)), AC_MAP_VERTEX(0x8006caf4u - (second)), \
+   AC_MAP_VERTEX(0x8006cc24u - (second)), AC_MAP_VERTEX(0x8006cd54u - (second)), \
+   AC_MAP_VERTEX(0x8006ce84u - (second)), AC_MAP_VERTEX(0x8006cf94u - (second))
+
+static const patch_manager_write_t ac_map_scenario[] = {
+   AC_MAP_WRITES(0, 0)
+};
+
+static const patch_manager_write_t ac_map_link[] = {
+   AC_MAP_WRITES(0x610u, 0xb60u)
+};
+
+static const patch_manager_write_t ac_map_split[] = {
+   AC_MAP_WRITES(0xe5cu, 0xd24u)
+};
+
+#undef AC_MAP_WRITES
+#undef AC_MAP_VERTEX
+
+static const patch_manager_group_t ac_map_groups[] = {
+   AC_BATTLE_GROUPS(ac_map_scenario, ac_map_link, ac_map_split)
+};
+
+#undef AC_BATTLE_GROUPS
+
+static const uint32_t ac_vsync[] = {
+   0x8fa20010u, 0x00000000u, 0x2442ffffu, 0xafa20010u, 0x8fa20010u,
+   0x00000000u, 0x1443000cu, 0x00000000u, 0x3c048001u, 0x24841888u,
+   0x0c00a906u, 0x00000000u, 0x0c00a6f4u, 0x00002021u, 0x24040003u,
+   0x0c00a6f8u, 0x00002821u, 0x0800a3d6u, 0x00000000u, 0x3c028004u,
+   0x8c428e74u, 0x00000000u, 0x0044102au, 0x1440ffe8u, 0x00000000u
+};
+
+static const patch_manager_loop_t ac_loops[] = {
+   {0x80028ef4u, ac_vsync, COUNT(ac_vsync)}
+};
+static const patch_manager_shared_t ac_waits = {ac_loops, COUNT(ac_loops)};
+static const patch_manager_shared_t *const ac_shared[] = {&ac_waits};
+
+static const patch_manager_value_t ac_geometry_values[] = {
+   {"enabled", "ON", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_PRECISE}
+};
+
+static const patch_manager_patch_t ac_patches[] = {
+   {
+      BEETLE_OPT(patch_ac_fps),
+      "FPS Unlock",
+      "Draws intermediate battle views between updates. Interpolates cameras, "
+      "poses, shots and instruments while controls and game time keep "
+      "their original rate.",
+      stock_time_ntsc_values, NULL, ac_fps_code,
+      AC_FPS_SCENARIO, AC_FPS_STATE, AC_FPS_STATE, NULL, 0,
+      COUNT(ac_fps_code), 0x1c01, COUNT(stock_time_ntsc_values), 0,
+      NULL, 0, 0, PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_EXACT_WORDS,
+      NULL, 0, NULL, ac_shared, COUNT(ac_shared), ac_fps_groups, COUNT(ac_fps_groups)
+   },
+   {
+      BEETLE_OPT(patch_ac_widescreen),
+      "Widescreen (Restart)",
+      "Widens the battle view and keeps the instruments at the edges. "
+      "Menus keep their original aspect. Auto follows Widescreen (Hint).",
+      pm_widescreen_values, ac_display_writes, ac_wide_code,
+      AC_WIDE_DISPLAY_ORIGIN_HOOK, AC_WIDE_STATE, AC_WIDE_STATE + 4, NULL, 0,
+      COUNT(ac_wide_code), 6, COUNT(pm_widescreen_values), COUNT(ac_display_writes),
+      NULL, 0, 0, PATCH_MANAGER_WIDESCREEN | PATCH_MANAGER_WIDESCREEN_IN |
+      PATCH_MANAGER_EXACT_WORDS,
+      NULL, 0, PM_WIDESCREEN_AUTO, NULL, 0, ac_wide_groups, COUNT(ac_wide_groups)
+   },
+   {
+      BEETLE_OPT(patch_ac_geometry),
+      "Geometry Correction",
+      "Corrects projected positions and texture perspective using the "
+      "game's vertices, independently of the global PGXP settings.",
+      ac_geometry_values, NULL, ac_geometry_code,
+      AC_GEOMETRY_NEAR, AC_MAP_STATE, AC_MAP_STATE + 8, NULL, 0,
+      COUNT(ac_geometry_code), 3, COUNT(ac_geometry_values), 0, NULL, 0, 0,
+      PATCH_MANAGER_EXACT_WORDS, NULL, 0, NULL, NULL, 0,
+      ac_map_groups, COUNT(ac_map_groups)
+   },
+   {
+      BEETLE_OPT(patch_ac_opt),
+      "Code Optimizations",
+      CO_INFO_WAITS("The saving is in the menus. Battles wait on a timer."),
+      pm_on_values, NULL, NULL, 0, 0, 0, NULL, 0,
+      0, 0, COUNT(pm_on_values), 0, NULL, 0, 0, 0, NULL, 0,
+      "enabled", ac_shared, COUNT(ac_shared)
+   }
+};
+
 static const patch_manager_game_t patch_manager_games[] = {
+   {"SCUS-94182", ac_patches, COUNT(ac_patches)},
+   {"SCUS-A4182", ac_patches, COUNT(ac_patches)},
    {"SLUS-01222", cmr2_us_patches, COUNT(cmr2_us_patches)},
    {"SLPS-02878", cmr2_jp_patches, COUNT(cmr2_jp_patches)},
    {"SLES-02605", cmr2_eu_patches, COUNT(cmr2_eu_patches)},
@@ -3758,6 +3951,16 @@ static uint32_t pm_read(const uint8_t *ram, uint32_t address)
       | ((uint32_t)p[3] << 24);
 }
 
+/* Projection belongs to the view being built. The frontend follows the
+ * buffer the game chose to display, which may still contain a menu. */
+uint32_t patch_manager_display_scale(void)
+{
+   if (pm_game && pm_game->patches == ac_patches &&
+         !pm_read(NULL, AC_WIDE_PRESENT))
+      return 0;
+   return patch_manager_widescreen_scale;
+}
+
 int patch_manager_project_far(void)
 {
    return pm_game && (pm_game->patches == cmr2_us_patches
@@ -3796,18 +3999,69 @@ static void pm_write(uint8_t *ram, uint32_t address, uint32_t value)
    p[3]       = (uint8_t)(value >> 24);
 }
 
+/* Two adjacent blocks can pass through different projection loops.
+ * The distance loop divides the whole matrix by eight before rotating
+ * the block origin and vertices separately. Rotate the complete point
+ * once in the original camera's units, leaving guest SXY and SZ alone. */
+static void ac_project_map(const uint8_t *ram, const uint32_t *vertex,
+      int64_t *acc)
+{
+   uint32_t block = pm_read(NULL, AC_MAP_STATE);
+   uint32_t camera = pm_read(NULL, AC_MAP_STATE + 4);
+   uint32_t xy, za;
+   int x, y, z, tmp;
+   unsigned i;
+   if (((block | camera) & 3) || block - 0x80000000u > 0x200000u - 24 ||
+         camera - 0x80000000u > 0x200000u - 32)
+      return;
+   xy = pm_read(ram, block + 16);
+   za = pm_read(ram, block + 20);
+   x = (int16_t)vertex[0];
+   y = (int16_t)(vertex[0] >> 16);
+   z = (int16_t)vertex[1];
+   if (za & 0x10000)
+   {
+      tmp = x;
+      x = -z;
+      z = tmp;
+   }
+   if (za & 0x20000)
+   {
+      x = -x;
+      z = -z;
+   }
+   x += 4 * ((int16_t)xy - (int16_t)pm_read(ram, camera + 20));
+   y += 4 * ((int16_t)(xy >> 16) - (int16_t)pm_read(ram, camera + 24));
+   z += 4 * ((int16_t)za - (int16_t)pm_read(ram, camera + 28));
+   for (i = 0; i < 3; i++)
+   {
+      uint32_t a = pm_read(ram, camera + (i * 3 / 2) * 4);
+      uint32_t b = pm_read(ram, camera + (i * 3 / 2 + 1) * 4);
+      int dx = (int16_t)(i == 1 ? a >> 16 : a);
+      int dy = (int16_t)(i == 1 ? b : a >> 16);
+      int dz = (int16_t)(i == 1 ? b >> 16 : b);
+      acc[i] = (int64_t)dx * x + (int64_t)dy * y + (int64_t)dz * z;
+   }
+}
+
 /* The terrain passes subtract the camera after shifting it right by
  * two (detail) or four (distant mesh). Rotate the missing fraction
  * into the three Q12 accumulators. The game packs (-Y, -Z, X) and
  * adds signed VX to VY << 16, borrowing one from VY for negative VX.
  * Undo that borrow in the same units as the missing translation. */
 void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
-      int vx, const uint32_t *rotation, int64_t *acc)
+      const uint32_t *vertex, const uint32_t *rotation, int64_t *acc)
 {
    const uint8_t *camera;
    int mask, scale, x, y, z;
    unsigned i;
 
+   if (instr == PATCH_MANAGER_RTPS_MAP)
+   {
+      if (pm_game && pm_game->patches == ac_patches && pm_value_in(2))
+         ac_project_map(ram, vertex, acc);
+      return;
+   }
    if (!pm_spyro || !pm_value_in(0))
       return;
 
@@ -3834,7 +4088,7 @@ void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
    /* Use sixteenths throughout so each row has a constant divisor.
     * Divide after rotation to keep fractions and truncate toward zero. */
    x = (camera[4] & mask) * scale;
-   y = ((camera[8] & mask) + (vx < 0 ? mask + 1 : 0)) * scale;
+   y = ((camera[8] & mask) + ((int16_t)vertex[0] < 0 ? mask + 1 : 0)) * scale;
    z = -(camera[0] & mask) * scale;
    for (i = 0; i < 3; i++)
    {

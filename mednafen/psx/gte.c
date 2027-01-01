@@ -1438,11 +1438,12 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
       bool precise = (instr & (1u << 19)) && (PGXP_GetModes() & PGXP_PRECISE_PROJECTION);
       bool use_x = precise && (acc[0] >> 12) == screen_x;
       bool use_y = precise && (acc[1] >> 12) == IR2;
+      const int64_t native_z = acc[2];
       float p[3];
 
       if (use_x && use_y && (instr & 0x1c0u) &&
             (instr & ~0x1c0u) == 0x4a180001u && MainRAM)
-         patch_manager_project_terrain(MainRAM->data8, instr, Vectors(0, 0), CR, acc);
+         patch_manager_project_terrain(MainRAM->data8, instr, DR, CR, acc);
 
       if (!precise)
          pgxp_corner(screen_x, IR2, acc[2], aspect_q16, p);
@@ -1463,7 +1464,7 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
           * units. Return its depth to the units of the first projection. */
          p[2] = instr == PATCH_MANAGER_RTPS_X16 ? z * (1.f / 16.f) : z;
       }
-      pgxp_corner_push(screen_x, IR2, acc[2], aspect_q16, p, XY_FIFO(3));
+      pgxp_corner_push(screen_x, IR2, native_z, aspect_q16, p, XY_FIFO(3));
    }
 }
 
