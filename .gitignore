@@ -75,6 +75,8 @@ tools/patch_manager/patch_manager_test
 tools/patch_manager/patch_manager_test.exe
 tools/patch_manager/wo_xram_test
 tools/patch_manager/wo_xram_test.exe
+tools/patch_manager/terrain_order_test
+tools/patch_manager/terrain_order_test.exe
 tools/patch_manager/wo_gfx_test
 tools/patch_manager/wo_gfx_test.exe
 tools/patch_manager/ff_xram_test
