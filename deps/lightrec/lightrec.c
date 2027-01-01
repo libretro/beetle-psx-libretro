@@ -810,7 +810,27 @@ static void lightrec_rw_generic_cb(struct lightrec_state *state, u32 arg)
 		       block->pc);
 		abort();
 	}
+	/* And it is made with them in the end, where nothing jumps to the
+	 * start of the block: it ran in this many runs since. */
+	if (LIGHTREC_FLAGS_GET_IO_MODE(op->flags)) {
+		static u32 pc, run;
+		static unsigned int runs;
+
+		if (pc != block->pc) {
+			pc = block->pc;
+			runs = 0;
+		} else if (run != state->run_target && ++runs == 1000) {
+			pr_err("Block at "PC_FMT" stays without its tags\n",
+			       block->pc);
+			abort();
+		}
+		run = state->run_target;
+	}
 #endif
+	if (LIGHTREC_FLAGS_GET_IO_MODE(op->flags)) {
+		state->stale_pc = block->pc;
+		state->stale = true;
+	}
 	lightrec_rw_helper(state, op->c, &op->flags, block, offset);
 }
 
@@ -2974,6 +2994,27 @@ static void lightrec_print_info(struct lightrec_state *state)
 	}
 }
 
+/* No compiled code runs here. What a worker makes has the entry points inside
+ * of the block as well, once installed. Where there is no place for the block
+ * now, its code says so again as it runs. */
+static void lightrec_renew_stale(struct lightrec_state *state)
+{
+	struct block *block = lightrec_find_block(state->block_cache,
+						  state->stale_pc);
+
+	state->stale = false;
+
+	if (!block || !block_has_flag(block, BLOCK_SHOULD_RECOMPILE) ||
+	    block_has_flag(block, BLOCK_IS_DEAD | BLOCK_NEVER_COMPILE))
+		return;
+
+	if (ENABLE_THREADED_COMPILER)
+		lightrec_recompiler_add(state->rec, block);
+	else
+		/* (out of memory, the old code goes on) */
+		lightrec_compile_block(state->cstate, block);
+}
+
 u32 lightrec_execute(struct lightrec_state *state, u32 pc, u32 target_cycle)
 {
 	s32 (*func)(struct lightrec_state *, u32, void *, s32) = (void *)state->dispatcher->function;
@@ -2989,6 +3030,9 @@ u32 lightrec_execute(struct lightrec_state *state, u32 pc, u32 target_cycle)
 	state->target_cycle = target_cycle;
 	state->run_target = target_cycle;
 	state->curr_pc = pc;
+
+	if (unlikely(state->stale))
+		lightrec_renew_stale(state);
 
 	if (lightrec_wait_on(state, pc))
 		return pc;

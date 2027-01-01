@@ -324,6 +324,12 @@ struct lightrec_state {
 	u32 wait_until;
 	u32 wait_cycle;
 	u32 wait_target;
+	/* Code that an access's tag has outdated ran: the block it is of, to
+	 * be compiled again before code is next entered. A loop inside of a
+	 * block is gone back to at an entry point of its own, and would never
+	 * ask for it. */
+	u32 stale_pc;
+	_Bool stale;
 	u32 old_cycle_counter;
 	u32 cycles_per_op;
 	u32 cycles_per_op_mem;

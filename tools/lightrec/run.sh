@@ -46,7 +46,8 @@
 #
 # The lanes with workers, and the single-core one, are built with
 # LIGHTREC_TEST_TAGS: code the LUT has that was compiled without a tag its
-# block has stops the core.
+# block has stops the core, and so does code that is never made again with
+# them (gen_inner_exe.py: a loop inside of a block, which nothing leaves).
 #
 # usage: tools/lightrec/run.sh [frames]
 set -e
@@ -71,6 +72,7 @@ TAGEXE=/tmp/lightrec_lane_tag.exe
 COPEXE=/tmp/lightrec_lane_cop.exe
 RGB24EXE=/tmp/lightrec_lane_rgb24.exe
 KEYOFFEXE=/tmp/lightrec_lane_keyoff.exe
+INNEREXE=/tmp/lightrec_lane_inner.exe
 SYS=/tmp/lrhost_sys
 # Iterations the two programs complete in 300 frames. They are emulated
 # time, so they do not depend on the host; a change in GPU or CPU timing
@@ -147,6 +149,7 @@ python3 tools/lightrec/gen_tag_exe.py "$TAGEXE"
 python3 tools/lightrec/gen_cop_exe.py "$COPEXE"
 python3 tools/lightrec/gen_rgb24_exe.py "$RGB24EXE"
 python3 tools/lightrec/gen_keyoff_exe.py "$KEYOFFEXE"
+python3 tools/lightrec/gen_inner_exe.py "$INNEREXE"
 
 lane_build() {
 	make clean >/dev/null 2>&1 || true
@@ -237,6 +240,12 @@ lane_run_keyoff() {
 	"$HOST" ./mednafen_psx_libretro.so "$KEYOFFEXE" 120 "$1" "" selfcheck
 }
 
+lane_run_inner() {
+	ASAN_OPTIONS=detect_leaks=1:fast_unwind_on_malloc=0 \
+	TSAN_OPTIONS=halt_on_error=1 \
+	timeout 600 "$HOST" ./mednafen_psx_libretro.so "$INNEREXE" 1200 "$1" "" selfcheck
+}
+
 lane_run_access() {
 	for seed in 1 2 3 4 5 6 7 8; do
 		python3 tools/lightrec/gen_access_exe.py /tmp/lightrec_lane_access.exe $seed
@@ -263,6 +272,7 @@ lane_build DEBUG=1 SANITIZER=thread \
 lane_run execute "$([ "$FRAMES" = 300 ] && echo $EXE_ITER)"
 lane_run_store execute
 lane_run_tag execute
+lane_run_inner execute
 lane_run_revisit execute
 
 echo "== lane 2: ASan+UBSan, 3 workers, 256 KiB code buffer"
@@ -290,6 +300,7 @@ lane_run_store execute
 lane_run_store run_interpreter
 lane_run_tag execute
 lane_run_tag run_interpreter
+lane_run_inner execute
 lane_run_revisit execute
 lane_run_revisit run_interpreter
 lane_run_cop
@@ -303,6 +314,7 @@ echo "== lane 2b: ASan+UBSan, single-core shape (no worker, inline compile)"
 lane_build DEBUG=1 SANITIZER=address,undefined \
 	EXTRA_FLAGS="-fno-sanitize=alignment -DLIGHTREC_TEST_TAGS -DLIGHTREC_TEST_WORKERS=0 -DLIGHTREC_CODEBUFFER_SIZE=262144 -DREAPER_POOL=4"
 lane_run execute
+lane_run_inner execute
 lane_run_revisit execute
 # more blocks queued once than the queue has slots, then a loop: it is
 # compiled and the run ends in time (blocks queued once used to hold every
@@ -317,6 +329,7 @@ lane_run execute "$([ "$FRAMES" = 300 ] && echo $EXE_ITER)"
 lane_run_gpu execute "$([ "$FRAMES" = 300 ] && echo $GPU_ITER)"
 lane_run_store execute
 lane_run_tag execute
+lane_run_inner execute
 lane_run_revisit execute
 
 lane_run_access
