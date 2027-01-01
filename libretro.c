@@ -2794,6 +2794,12 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
       if(A >= 0x1F801100 && A <= 0x1F80113F){ GPU_Unlazy(); TIMER_Write(timestamp, A, V); return; }
       /* (after every device, whose writes it then costs nothing) */
       if(A == PATCH_MANAGER_FREE_PORT){ if (patch_manager_game()) CPU_FreeSection(V > 3 ? 1 : V, timestamp); return; }
+      if(A == TOCA2_TRACK_PORT)
+      {
+         if (patch_manager_game())
+            patch_manager_track(MainRAM->data8, V, CPU_CodeWritten);
+         return;
+      }
       if(A == PATCH_MANAGER_LATER_PORT){ if (patch_manager_game()) CPU_Later(V); return; }
       if(A == PATCH_MANAGER_PICTURE_PORT){ if (patch_manager_game()) GPU_Picture(V); return; }
       if(A == PATCH_MANAGER_GEOMETRY_PORT){ if (patch_manager_game()) PGXP_PictureBegin(); return; }

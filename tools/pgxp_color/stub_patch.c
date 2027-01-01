@@ -35,6 +35,8 @@ int patch_manager_take_winding(uint8_t *ram)
 
 int test_far_draw;
 
+const uint32_t *patch_manager_race_view;
+
 int patch_manager_project_far(void)
 {
    return test_far_draw;

@@ -674,6 +674,100 @@ static int marked_projection(void)
    return failed;
 }
 
+/* TOCA 2 projects both edges beyond IR1, then sorts its extended
+ * track with a compressed depth. Read the vertex the renderer sees. */
+static int race_projection(uint32_t mode)
+{
+   uint32_t view[2] = {0, 0};
+   int failed = 0, sign;
+   unsigned i;
+   PGXP_SetModes(mode);
+   patch_manager_race_view = view;
+   for (sign = -1; sign <= 1; sign += 2)
+   {
+      static const struct
+      {
+         unsigned far_track, scale, h, z, x, y;
+         int sx, sy, depth;
+      } cases[] = {
+         {0, 49152, 128, 32768, 49152, 0, 144, 0, 32768},
+         {0, 24576, 128, 32768, 131072, 0, 192, 0, 32768},
+         {1, 0,     128, 32768, 49152, 0, 192, 0, 32768},
+         {1, 24576, 192, 98304, 262144, 49152, 192, 96, 54613}
+      };
+      uint32_t word;
+      for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+      {
+         OGLVertex v = {0};
+         unsigned j;
+         view[0] = cases[i].far_track;
+         view[1] = cases[i].scale;
+         configure_fractional(cases[i].h, cases[i].z);
+         GTE_WriteCR(5, sign * cases[i].x);
+         GTE_WriteCR(6, sign * cases[i].y);
+         for (j = 0; j < 3; j++)
+            set_input(j, 0, 0, 0);
+         GTE_Instruction(0x4a280030u);
+         word = GTE_ReadDR(14);
+         if (mode & PGXP_MODE_PATCH)
+         {
+            PGXP_PictureStore(14, word, 0x10600);
+            PGXP_PictureEnd();
+            PGXP_WriteCB(ReadMem(0x10600), 0);
+            PGXP_GetVertex(0, &word, &v, 0, 0);
+         }
+         else if (mode)
+            v = recover(14, word);
+         if ((int16_t)word != sign * cases[i].sx ||
+               (int16_t)(word >> 16) != sign * cases[i].sy ||
+               (int16_t)GTE_ReadDR(9) != (sign < 0 ? -32768 : 32767) ||
+               GTE_ReadDR(19) != (uint32_t)cases[i].depth ||
+               (mode && (!v.valid_w || v.w != cases[i].z ||
+                v.x != sign * cases[i].sx || v.y != sign * cases[i].sy)))
+            failed = 1;
+      }
+      GTE_Instruction(0x4a180001u);
+      if (GTE_ReadDR(19) != 65535)
+         failed = 1;
+      view[0] = 0;
+      GTE_Instruction(0x4a280030u);
+      if (GTE_ReadDR(19) != 65535 || (int16_t)GTE_ReadDR(14) != sign * 288)
+         failed = 1;
+      view[1] = 0;
+      GTE_Instruction(0x4a180001u);
+      word = GTE_ReadDR(14);
+      GTE_Instruction(0x4a280030u);
+      if (GTE_ReadDR(19) != 65535 || GTE_ReadDR(14) != word)
+         failed = 1;
+   }
+   view[1] = 1;
+   GTE_Instruction(0x4a280030u);
+   if ((int16_t)GTE_ReadDR(14) != 95)
+      failed = 1;
+   view[1] = 0;
+   view[0] = 1;
+   for (sign = -1; sign <= 1; sign += 2)
+   {
+      configure_fractional(128, 64);
+      GTE_WriteCR(6, sign * 0x60000000);
+      GTE_Instruction(0x4a280030u);
+      if ((int16_t)(GTE_ReadDR(14) >> 16) != (sign < 0 ? -1024 : 1023))
+         failed = 1;
+   }
+   configure_fractional(192, 32768);
+   set_input(0, 0, 0, -2);
+   set_input(1, 0, 0, 0);
+   set_input(2, 0, 0, 6);
+   GTE_Instruction(0x4a280030u);
+   if (GTE_ReadDR(17) != 32767 || GTE_ReadDR(18) != 32768 ||
+         GTE_ReadDR(19) != 32769)
+      failed = 1;
+   patch_manager_race_view = NULL;
+   if (failed)
+      fprintf(stderr, "TOCA 2 projection failed in mode %u\n", (unsigned)mode);
+   return failed;
+}
+
 int main(void)
 {
    static const uint32_t operations[] = {0x01, 0x30};
@@ -712,6 +806,11 @@ int main(void)
    failed |= far_projection(0);
    failed |= far_projection(PGXP_PRECISE_PROJECTION);
    failed |= far_projection_native();
+   failed |= race_projection(0);
+   failed |= race_projection(PGXP_MODE_GTE | PGXP_MODE_MEMORY | PGXP_TEXTURE_CORRECTION);
+   failed |= race_projection(PGXP_MODE_GTE | PGXP_MODE_MEMORY |
+         PGXP_TEXTURE_CORRECTION | PGXP_PRECISE_PROJECTION);
+   failed |= race_projection(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION);
    failed |= fractional_projection(0);
    failed |= fractional_projection(PGXP_MODE_CPU);
    failed |= fractional_projection(PGXP_DEPTH_BUFFER);

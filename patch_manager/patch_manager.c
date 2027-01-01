@@ -237,12 +237,14 @@ static const patch_manager_value_t pm_on_values[] = {
  * core's Widescreen (Hint) where its Widescreen Mode Type is Auto, off
  * otherwise (patch_manager_set_widescreen_hint): its param is no scale */
 #define PM_WIDESCREEN_AUTO "auto"
+#define PM_WIDESCREEN_VALUES(cpu) \
+   {PM_WIDESCREEN_AUTO, "Auto", 0, 0, 0, cpu, 0}, \
+   {"16:9",  "16:9",  49152u, 0, 0, cpu, 0}, \
+   {"16:10", "16:10", 54613u, 0, 0, cpu, 0}, \
+   {"32:9",  "32:9",  24576u, 0, 0, cpu, 0}, \
+   {"21:9",  "21:9",  36864u, 0, 0, cpu, 0}
 static const patch_manager_value_t pm_widescreen_values[] = {
-   {PM_WIDESCREEN_AUTO, "Auto", 0, 0, 0, 0, 0},
-   {"16:9",  "16:9",  49152u, 0, 0, 0, 0},
-   {"16:10", "16:10", 54613u, 0, 0, 0, 0},
-   {"32:9",  "32:9",  24576u, 0, 0, 0, 0},
-   {"21:9",  "21:9",  36864u, 0, 0, 0, 0}
+   PM_WIDESCREEN_VALUES(0)
 };
 
 static const patch_manager_value_t pm_geometry_values[] = {
@@ -2941,7 +2943,7 @@ static const patch_manager_patch_t lane_patches[] = {
 #include "cmr2/addresses.h"
 #include "cmr2/code.h"
 
-static const patch_manager_value_t cmr2_distance_values[] = {
+static const patch_manager_value_t pm_distance_values[] = {
    {"enabled", "ON", 0x3FE0, 0, 0, 250, 1}
 };
 
@@ -3052,10 +3054,10 @@ static const patch_manager_patch_t cmr2_##v##_patches[] = { \
       "Extended Draw Distance", \
       "Draws more distant terrain, trees and other objects in single-player " \
       "stages at a higher CPU cost.", \
-      cmr2_distance_values, cmr2_##v##_distance_writes, cmr2_##v##_distance_code, \
+      pm_distance_values, cmr2_##v##_distance_writes, cmr2_##v##_distance_code, \
       CMR2_DISTANCE_CODE, 0x8080c000u, 0x8080c000u, \
       cmr2_old_distance, COUNT(cmr2_old_distance), \
-      COUNT(cmr2_##v##_distance_code), 2, COUNT(cmr2_distance_values), \
+      COUNT(cmr2_##v##_distance_code), 2, COUNT(pm_distance_values), \
       COUNT(cmr2_##v##_distance_writes), NULL, 0, 0, \
       PATCH_MANAGER_STATE_KEPT | PATCH_MANAGER_EXACT_WORDS, \
       NULL, 0, NULL, NULL, 0, NULL, 0, {0, 0}, \
@@ -3082,7 +3084,136 @@ CMR2_PATCHES(us, US, ntsc, 0x80050898u)
 CMR2_PATCHES(jp, JP, ntsc, 0x80050898u)
 CMR2_PATCHES(eu, EU, pal,  0x80050888u)
 
+/* ---- TOCA 2 - Touring Car Challenge (USA) -------------------------- */
+
+#include "toca2/code.h"
+
+#if TOCA2_PACKETS + 2 * TOCA2_STRIDE > 0x80000000u + PATCH_MANAGER_MEM_BASE + PATCH_MANAGER_MEM_SIZE
+#error TOCA 2 packet buffers exceed patch memory
+#endif
+
+static const uint32_t toca2_vsync[] = {
+   0x8FA20010u, 0x00000000u, 0x2442FFFFu, 0xAFA20010u, 0x8FA20010u,
+   0x00000000u, 0x1443000Bu, 0x00000000u, 0x3C048002u, 0x0C031994u,
+   0x24849990u, 0x0C02DB6Cu, 0x00002021u, 0x24040003u, 0x0C02DB78u,
+   0x00002821u, 0x0802EB78u, 0x00000000u, 0x3C02800Du, 0x8C4253D8u,
+   0x00000000u, 0x0044102Au, 0x1440FFE9u, 0x00000000u
+};
+static const patch_manager_loop_t toca2_loops[] = {
+   {0x800BAD80u, toca2_vsync, COUNT(toca2_vsync)}
+};
+static const patch_manager_shared_t toca2_waits = {
+   toca2_loops, COUNT(toca2_loops)
+};
+static const patch_manager_shared_t *const toca2_shared[] = {&toca2_waits};
+
+/* At 32:9 a full grid at Thruxton can take a third field with a
+ * 250% clock. Leave two fields for each update, including with Far. */
+static const patch_manager_value_t toca2_fps_values[] = {
+   {"59.83",  "59.83fps",  2, 0,   0,      350, 1},
+   {"60",     "60fps",     2, 0,   60000,  350, 1},
+   {"90",     "90fps",     3, 0,   90000,  350, 1},
+   {"119.65", "119.65fps", 4, 120, 0,      350, 1},
+   {"119.88", "119.88fps", 4, 0,   119880, 350, 1},
+   {"120",    "120fps",    4, 0,   120000, 350, 1}
+};
+
+static const patch_manager_write_t toca2_fps_writes[] = {
+   {0x8004AACCu, JAL(TOCA2_FPS_CODE), JAL(0x800A1F90u)},
+   {0x800A1054u, JAL(TOCA2_FPS_CODE + 0x80), JAL(0x800B7DACu)},
+   /* Keep the track camera in the spent vector at sp + 0x40. */
+   {0x800A27FCu, 0xAFB30040u, 0},
+   {0x800A2920u, JAL(TOCA2_FPS_CODE + 0xa0), JAL(0x800C72D0u)},
+   {0x80086E0Cu, JAL(TOCA2_FPS_CODE + 0xb0), JAL(0x800AF330u)},
+   {0x80097E24u, JAL(TOCA2_FPS_CODE + 0xb8), JAL(0x800AF330u)},
+   {0x800A3364u, JAL(TOCA2_FPS_CODE + 0xc0), JAL(0x800B001Cu)}
+};
+static const patch_manager_write_t toca2_wide_writes[] = {
+   {0x8004AAE0u, JAL(TOCA2_WIDE_CODE), JAL(0x800A312Cu)},
+   {0x8006D4C4u, JAL(TOCA2_WIDE_CODE + 0x80), JAL(0x800CB334u)},
+   {0x800138E0u, JAL(TOCA2_WIDE_EXTRA), JAL(0x80012980u)}
+};
+static const patch_manager_write_t toca2_distance_writes[] = {
+   {0x800A3310u, JAL(TOCA2_DISTANCE_CODE), JAL(0x800A26ACu)},
+   {0x8009BF64u, JAL(TOCA2_DISTANCE_EXTRA), JAL(0x800C6D10u)}
+};
+
+/* Every reference uses the same low half, 0x150c. Leave the load
+ * before the sector cutoff and its delay slot in console time. */
+static const patch_manager_write_t toca2_track[] = {
+   {0x8009BFB4u, 0x3C018084u, 0x3C018010u}, /* spiral */
+   {0x8009C470u, 0x3C068084u, 0x3C068010u}, /* find camera */
+   {0x8009C4ACu, 0x3C018084u, 0x3C018010u}, /* append camera */
+   {0x800A2958u, 0x3C018084u, 0x3C018010u}, /* scenery */
+   {0x800A2D14u, 0x3C018084u, 0x3C018010u}, /* road */
+   {0x8009C0D4u, 0x2C4200A0u, 0x2C420040u}, /* 160 sectors plus the camera chain */
+   {0x800A2B2Cu, 0x000F7840u, 0}            /* twice the object range */
+};
+
+/* VSync can exhaust the library's timeout before a field elapses on
+ * a faster clock. As in Spyro, extend only the budget, not the target. */
+static const patch_manager_write_t toca2_timeout = {
+   0x800BACB0u, 0x24050010u, 0x24050001u
+};
+static const patch_manager_value_t toca2_wide_values[] = {
+   PM_WIDESCREEN_VALUES(300)
+};
+
+static const patch_manager_patch_t toca2_patches[] = {
+   {
+      BEETLE_OPT(patch_toca2_fps),
+      "FPS Unlock",
+      "Draws intermediate single-player race views at the selected rate. "
+      "The game updates the cars and the race clock at its own pace.",
+      toca2_fps_values, toca2_fps_writes, toca2_fps_code,
+      TOCA2_FPS_CODE, 0x8082C000u, 0x8082C000u, NULL, 0,
+      COUNT(toca2_fps_code), 0x900, COUNT(toca2_fps_values),
+      COUNT(toca2_fps_writes), NULL, 0, 0,
+      PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_EXACT_WORDS,
+      NULL, 0, NULL, toca2_shared, COUNT(toca2_shared)
+   },
+   {
+      BEETLE_OPT(patch_toca2_widescreen),
+      "Widescreen (Restart)",
+      "Widens the single-player race view and keeps the instruments in "
+      "proportion. Auto follows Widescreen (Hint).",
+      toca2_wide_values, toca2_wide_writes, toca2_wide_code,
+      TOCA2_WIDE_CODE, 0x8080C008u, 0x8080C018u, NULL, 0,
+      COUNT(toca2_wide_code), 10, COUNT(toca2_wide_values),
+      COUNT(toca2_wide_writes), NULL, 0, 0,
+      PATCH_MANAGER_WIDESCREEN | PATCH_MANAGER_WIDESCREEN_IN |
+      PATCH_MANAGER_EXACT_WORDS,
+      NULL, 0, PM_WIDESCREEN_AUTO
+   },
+   {
+      BEETLE_OPT(patch_toca2_distance),
+      "Extended Draw Distance",
+      "Draws more distant track and scenery in single-player races at "
+      "a higher CPU cost.",
+      pm_distance_values, toca2_distance_writes, toca2_distance_code,
+      TOCA2_DISTANCE_CODE, 0x8080C000u, 0x8080C000u, NULL, 0,
+      COUNT(toca2_distance_code), 2, COUNT(pm_distance_values),
+      COUNT(toca2_distance_writes), NULL, 0, 0, PATCH_MANAGER_EXACT_WORDS
+   },
+   {
+      BEETLE_OPT(patch_toca2_geometry),
+      "Geometry Correction",
+      "Internal corrects vertex positions and texture perspective for this "
+      "game independently of the PGXP settings. PGXP uses those settings.",
+      pm_geometry_values, NULL, NULL, 0, 0, 0, NULL, 0,
+      0, 0, COUNT(pm_geometry_values), 0, NULL, 0, 0, 0
+   },
+   {
+      BEETLE_OPT(patch_toca2_opt),
+      "Code Optimizations", CO_INFO_WAITS(""),
+      pm_on_values, NULL, NULL, 0, 0, 0, NULL, 0,
+      0, 0, COUNT(pm_on_values), 0, NULL, 0, 0, 0, NULL, 0,
+      "enabled", toca2_shared, COUNT(toca2_shared)
+   }
+};
+
 static const patch_manager_game_t patch_manager_games[] = {
+   {"SLUS-00996", toca2_patches, COUNT(toca2_patches)},
    {"SLUS-01222", cmr2_us_patches, COUNT(cmr2_us_patches)},
    {"SLPS-02878", cmr2_jp_patches, COUNT(cmr2_jp_patches)},
    {"SLES-02605", cmr2_eu_patches, COUNT(cmr2_eu_patches)},
@@ -3140,6 +3271,7 @@ uint32_t patch_manager_widescreen_scale;
 float patch_manager_widescreen_aspect;
 /* The ready 16:9 patch's state word, lent to the GTE, NULL for none */
 const uint32_t *patch_manager_widescreen_word;
+const uint32_t *patch_manager_race_view;
 /* That patch's state address, 0 while none is in and ready */
 static uint32_t pm_widescreen_state;
 /* Bit n: patch n needs patch memory (see pm_needs_patch_memory) */
@@ -3233,6 +3365,10 @@ uint32_t patch_manager_game_word(uint32_t address, uint32_t word)
 
    if (!pm_game)
       return word;
+   if (pm_game->patches == toca2_patches &&
+         (pm_word_of(toca2_track, COUNT(toca2_track), address, &word) ||
+          pm_word_of(&toca2_timeout, 1, address, &word)))
+      return word;
    for (i = 0; i < pm_game->num_patches && i < PATCH_MANAGER_MAX_PATCHES; i++)
    {
       const patch_manager_patch_t *p = &pm_game->patches[i];
@@ -3282,11 +3418,18 @@ static int pm_needs_patch_memory(const patch_manager_patch_t *p)
    return 0;
 }
 
+static void pm_lend_race_view(void)
+{
+   patch_manager_race_view = pm_mem && pm_game && pm_game->patches == toca2_patches
+      ? (const uint32_t *)(pm_mem + pm_patch_offset(TOCA2_TRACK_ACTIVE)) : NULL;
+}
+
 void patch_manager_set_game(const patch_manager_game_t *game)
 {
    unsigned i;
 
    pm_game = game;
+   pm_lend_race_view();
    pm_base = game;
    pm_spyro = !game ? NULL
       : game->patches == spyro_us_patches ? &spyro_us_layout
@@ -3483,6 +3626,7 @@ static void pm_lend_widescreen(void)
 void patch_manager_set_memory(uint8_t *mem, uint32_t size)
 {
    pm_mem = size >= PATCH_MANAGER_MEM_SIZE ? mem : NULL;
+   pm_lend_race_view();
    pm_update_widescreen();
    pm_lend_widescreen();
 }
@@ -3565,7 +3709,8 @@ int patch_manager_any_in(void)
    for (i = 0; i < PATCH_MANAGER_MAX_PATCHES; i++)
       if (pm_in[i] || (pm_selected[i] && pm_value(i)))
          return 1;
-   return 0;
+   /* A restored TOCA draw may be finishing with both options off. */
+   return patch_manager_race_view && pm_free_n;
 }
 
 static const patch_manager_value_t *pm_value_in(unsigned patch)
@@ -4004,6 +4149,38 @@ static void pm_write_words(uint8_t *ram, const patch_manager_write_t *writes,
    }
 }
 
+static void toca2_release_track(uint8_t *ram,
+      void (*code_written)(uint32_t address, uint32_t words))
+{
+   unsigned i;
+   /* Finish the draw even if an overlay replaced one of the sites.
+    * Only give back the words that are still ours. */
+   for (i = 0; i < COUNT(toca2_track); i++)
+      if (pm_read(ram, toca2_track[i].address) == toca2_track[i].value)
+         pm_write_words(ram, &toca2_track[i], 1, 0, code_written);
+}
+
+/* A restore can turn the option on between construction and use of
+ * the stock sector list. Switch only inside the guest draw wrapper,
+ * with the instruction cache and the recompiler seeing the same words. */
+void patch_manager_track(uint8_t *ram, uint32_t on,
+      void (*code_written)(uint32_t address, uint32_t words))
+{
+   if (!patch_manager_race_view || on > 1 || patch_manager_race_view[0] == on)
+      return;
+   if (on)
+   {
+      if (!pm_words_are(ram, NULL, toca2_distance_writes,
+               COUNT(toca2_distance_writes), PM_CURRENT) ||
+            !pm_words_are(ram, NULL, toca2_track, COUNT(toca2_track), PM_ORIGINAL))
+         return;
+      pm_write_words(ram, toca2_track, COUNT(toca2_track), 1, code_written);
+   }
+   else
+      toca2_release_track(ram, code_written);
+   pm_write(ram, TOCA2_TRACK_ACTIVE, on);
+}
+
 static void pm_write_all(uint8_t *ram, const patch_manager_patch_t *p, int on,
       void (*code_written)(uint32_t address, uint32_t words))
 {
@@ -4222,6 +4399,12 @@ static void pm_spyro_frame(uint8_t *ram,
       pm_write_words(ram, call, 1, on, code_written);
 }
 
+static int toca2_race_view(const uint8_t *ram)
+{
+   uint32_t screen = pm_read(ram, TOCA2_SCREEN);
+   return TOCA2_RACING(pm_read(ram, TOCA2_PHASE), screen);
+}
+
 int patch_manager_frame(uint8_t *ram,
       void (*code_written)(uint32_t address, uint32_t words))
 {
@@ -4310,17 +4493,26 @@ int patch_manager_frame(uint8_t *ram,
                      pm_write_words(ram, w, 1, 0, code_written);
                }
             }
-            /* A restored Far draw may still have a full sector list.
-             * Stop new draws, but keep its camera bound and projection
-             * until the draw returns the list to the game. */
-            else if (p->code_address == CMR2_DISTANCE_CODE &&
-                  patch_manager_project_far())
+            /* Stop new draws at the entry. A restored draw still
+             * needs its sector list, projection and cockpit helpers. */
+            else if ((p->code_address == CMR2_DISTANCE_CODE &&
+                     patch_manager_project_far()) ||
+                  (patch_manager_race_view &&
+                   ((p->writes == toca2_distance_writes && patch_manager_race_view[0] == 1) ||
+                    (p->writes == toca2_wide_writes &&
+                     PATCH_MANAGER_RACE_WIDE(patch_manager_race_view)))))
             {
                if (pm_read(ram, p->writes[0].address) != p->writes[0].original)
                   pm_write_words(ram, p->writes, 1, 0, code_written);
+               if (patch_manager_race_view)
+                  pm_free_add(p->code_address, p->code_words);
             }
             else
+            {
+               if (!pm_mem && p->writes == toca2_distance_writes)
+                  toca2_release_track(ram, code_written);
                pm_write_all(ram, p, 0, code_written);
+            }
          }
          pm_groups(ram, p, 0, code_written);
       }
@@ -4403,7 +4595,8 @@ int patch_manager_frame(uint8_t *ram,
             }
          }
          if (in && (p->flags & PATCH_MANAGER_WIDESCREEN)
-               && pm_ready(ram, &p->ready))
+               && pm_ready(ram, &p->ready)
+               && (p->writes != toca2_wide_writes || toca2_race_view(ram)))
             widescreen_state = p->state_address;
          if (in != pm_in[i])
          {
@@ -4425,6 +4618,13 @@ int patch_manager_frame(uint8_t *ram,
       }
       else if (changed || (!pm_in[1] && patch_manager_widescreen_scale))
          pm_update_widescreen();
+   }
+   if (pm_game->patches == toca2_patches)
+   {
+      int fast = patch_manager_cpu_percent() != 0;
+      uint32_t word = pm_read(ram, toca2_timeout.address);
+      if (word == (fast ? toca2_timeout.original : toca2_timeout.value))
+         pm_write_words(ram, &toca2_timeout, 1, fast, code_written);
    }
    if (widescreen_state != pm_widescreen_state)
    {
