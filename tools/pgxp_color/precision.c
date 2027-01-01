@@ -1438,6 +1438,62 @@ static void test_byte_store_retirement(void)
          "invalid byte-store address preserves unrelated owner");
 }
 
+/* A screen coordinate's wrapping by the numbers it is defined by */
+static float wrapped(float coordinate)
+{
+   double fixed = (double)coordinate * 65536.0;
+   uint32_t bits;
+   if (!(fixed >= -2147483648.0 && fixed < 2147483648.0))
+   {
+      if (!isfinite(fixed))
+         return NAN;
+      fixed = fmod(fixed, 134217728.0);
+   }
+   bits = (uint32_t)(int32_t)fixed & 0x07ffffffu;
+   return ((int32_t)(bits ^ 0x04000000u) - 0x04000000) / 65536.f;
+}
+
+static void test_screen_wrap(void)
+{
+   static const float ends[] = { 1023.99998f, 1024.f, -1024.f, -1024.00012f,
+      32767.998f, 32768.f, -32768.f, -32768.004f, 0.f, -0.f, INFINITY, NAN };
+   uint32_t i, bits, want, got, pair = 0;
+   float value, result, before = 0.f;
+   int same = 1, both = 1;
+   for (i = 0; i < 40000000u; i++)
+   {
+      if (i < sizeof(ends) / sizeof(ends[0]))
+         value = ends[i];
+      else
+      {
+         /* any float, and mostly those a screen has */
+         bits = random_word();
+         if (i & 3)
+            bits = (bits & 0x807fffffu) | (117u + (bits >> 9) % 28u) << 23;
+         memcpy(&value, &bits, sizeof(value));
+      }
+      result = wrapped(value);
+      memcpy(&want, &result, 4);
+      result = PGXP_WrapScreenCoordinate(value);
+      memcpy(&got, &result, 4);
+      same &= got == want || (isnan(result) && isnan(wrapped(value)));
+#ifdef __SSE2__
+      {
+         float out[4];
+         _mm_storeu_ps(out, PGXP_WrapScreenPair(before, value));
+         memcpy(&got, &out[1], 4);
+         both &= got == want || (isnan(out[1]) && isnan(result));
+         memcpy(&got, &out[0], 4);
+         both &= got == pair || isnan(out[0]);
+      }
+#endif
+      pair   = want;
+      before = value;
+   }
+   check(same, "a coordinate wraps as its 16.16 number does");
+   check(both, "two at once wrap as each does");
+}
+
 int main(void)
 {
 #define RUN_TEST(fn) do { \
@@ -1448,6 +1504,7 @@ int main(void)
    PGXP_Init();
    PGXP_SetModes(PGXP_MODE_MEMORY | PGXP_MODE_CPU);
    RUN_TEST(test_vertex_fallback);
+   RUN_TEST(test_screen_wrap);
    RUN_TEST(test_halfword_depth);
    RUN_TEST(test_stored_depth);
    RUN_TEST(test_comparisons);

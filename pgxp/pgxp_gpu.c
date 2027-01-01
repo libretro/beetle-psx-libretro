@@ -1029,14 +1029,13 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 		}
 	}
 
-	x = PGXP_WrapScreenCoordinate(x);
-	y = PGXP_WrapScreenCoordinate(y);
 #ifdef __SSE2__
 	/* In one: the caller reads both at once, which waits for two writes
 	 * until they are in the cache */
-	_mm_storel_pi((__m64*)&pOutput->x,
-			_mm_unpacklo_ps(_mm_set_ss(x), _mm_set_ss(y)));
+	_mm_storel_pi((__m64*)&pOutput->x, PGXP_WrapScreenPair(x, y));
 #else
+	x = PGXP_WrapScreenCoordinate(x);
+	y = PGXP_WrapScreenCoordinate(y);
 	pOutput->x = x;
 	pOutput->y = y;
 #endif

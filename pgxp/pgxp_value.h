@@ -30,6 +30,9 @@
 
 #include <math.h>
 #include <string.h>
+#ifdef __SSE2__
+#include <emmintrin.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -110,18 +113,45 @@ extern "C" {
 	 * survives when a guest loads or computes a wrapped SXY word. */
 	static inline float PGXP_WrapScreenCoordinate(float coordinate)
 	{
-		double fixed = (double)coordinate * 65536.0;
+		/* (times a power of two and cut to a whole number no bit of a
+		 * float is lost) */
+		const float whole = coordinate * 65536.f;
+		double fixed;
 		uint32_t bits;
 
-		if (!(fixed >= -2147483648.0 && fixed < 2147483648.0))
+		if (whole >= -2147483648.f && whole < 2147483648.f)
 		{
-			if (!isfinite(fixed))
-				return NAN;
-			fixed = fmod(fixed, 134217728.0);
+			bits = (uint32_t)(int32_t)whole & 0x07ffffffu;
+			return ((int32_t)(bits ^ 0x04000000u) - 0x04000000) / 65536.f;
 		}
+		fixed = (double)coordinate * 65536.0;
+
+		if (!isfinite(fixed))
+			return NAN;
+		fixed = fmod(fixed, 134217728.0);
 		bits = (uint32_t)(int32_t)fixed & 0x07ffffffu;
 		return ((int32_t)(bits ^ 0x04000000u) - 0x04000000) / 65536.f;
 	}
+
+#ifdef __SSE2__
+	/* That of two at once, in the lower half */
+	static inline __m128 PGXP_WrapScreenPair(float x, float y)
+	{
+		const __m128i none  = _mm_set1_epi32((int)0x80000000u);
+		const __m128i whole = _mm_cvttps_epi32(_mm_mul_ps(
+				_mm_unpacklo_ps(_mm_set_ss(x), _mm_set_ss(y)),
+				_mm_set1_ps(65536.f)));
+		/* (what does not fit in 32 bits is as none) */
+		if (_mm_movemask_epi8(_mm_cmpeq_epi32(whole, none)) & 0xff)
+			return _mm_unpacklo_ps(
+					_mm_set_ss(PGXP_WrapScreenCoordinate(x)),
+					_mm_set_ss(PGXP_WrapScreenCoordinate(y)));
+		/* cut to 27 bits with their sign */
+		return _mm_mul_ps(_mm_cvtepi32_ps(_mm_srai_epi32(
+					_mm_slli_epi32(whole, 5), 5)),
+				_mm_set1_ps(1.f / 65536.f));
+	}
+#endif
 
 	void	SetValue(PGXP_value *pV, uint32_t psxV);
 	void	MakeValid(PGXP_value *pV, uint32_t psxV);
