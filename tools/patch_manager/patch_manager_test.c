@@ -725,6 +725,162 @@ static void spyro_projection_test(uint8_t *ram, const struct spyro_disc *d)
          "rotate signed camera fractions before truncating toward zero");
 }
 
+static void toca2_view_test(uint8_t *ram, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *wide = patch_named(game, "_widescreen");
+   const patch_manager_patch_t *distance = patch_named(game, "_distance");
+   const patch_manager_patch_t *fps = patch_named(game, "_fps");
+   static const uint32_t refs[] = {
+      0x8009BFB4u, 0x8009C470u, 0x8009C4ACu, 0x800A2958u, 0x800A2D14u
+   };
+   unsigned f = (unsigned)(fps - game->patches);
+   uint32_t lo[2], len[2];
+   unsigned w = (unsigned)(wide - game->patches);
+   unsigned d = (unsigned)(distance - game->patches), i;
+   memset(ram, 0, RAM_SIZE);
+   patch_manager_set_game(game);
+   for (i = 0; i < 5; i++)
+      wr32(ram, refs[i], i == 1 ? 0x3C068010u : 0x3C018010u);
+   wr32(ram, 0x8009C0D4u, 0x2C420040u);
+   wr32(ram, 0x800BACB0u, 0x24050001u);
+   plant(ram, fps);
+   plant(ram, wide);
+   plant(ram, distance);
+   wr32(ram, 0x800D6DC0u, 4); /* loading */
+   patch_manager_select(d, "enabled");
+   frame(ram);
+   check(patch_manager_cpu_percent() == 250 && patch_manager_gpu_shift() == 1 &&
+         rd32(ram, 0x800BACB0u) == 0x24050010u,
+         "distance raises the clocks and gives VSync time to wait");
+   patch_manager_select(w, "16:9");
+   frame(ram);
+   check(patch_manager_race_view && !patch_manager_race_view[0] &&
+         !patch_manager_race_view[1], "no projection outside the race draw");
+   check(sites_are(ram, wide, 1) && !patch_manager_widescreen_scale,
+         "loading installs the hooks without stretching the artwork");
+   check(patch_manager_cpu_percent() == 300 && patch_manager_gpu_shift() == 1,
+         "widescreen and extended distance take the higher clock");
+   patch_manager_select(f, "120");
+   frame(ram);
+   check(patch_manager_cpu_percent() == 350 && patch_manager_gpu_shift() == 1,
+         "FPS Unlock takes the higher clock when both are on");
+   patch_manager_select(f, NULL);
+   frame(ram);
+   wr32(ram, 0x800D6060u, 1);
+   wr32(ram, 0x800D6DC0u, 5);
+   frame(ram);
+   check(patch_manager_widescreen_scale == 49152 &&
+         !patch_manager_widescreen_project(), "the race sets the aspect between draws");
+   wr32(ram, 0x800D6DC0u, 0x5D);
+   frame(ram);
+   check(!patch_manager_widescreen_scale && sites_are(ram, wide, 1),
+         "car setup suspends the wide aspect without losing hooks");
+   wr32(ram, 0x800D6DC0u, 0x2F);
+   frame(ram);
+   check(!patch_manager_widescreen_scale, "quitting setup keeps the native aspect");
+   wr32(ram, 0x800D6DC0u, 8);
+   frame(ram);
+   check(patch_manager_widescreen_scale == 49152, "re-entering the race goes wide");
+   wr32(ram, 0x800D6060u, 2);
+   frame(ram);
+   check(!patch_manager_widescreen_scale, "race teardown releases the wide aspect");
+   wr32(ram, 0x800D6060u, 1);
+   frame(ram);
+   wr32(ram, wide->state_address, 49152);
+   check(rd32(ram, refs[0]) == 0x3C018010u &&
+         rd32(ram, 0x8009C0D4u) == 0x2C420040u,
+         "enabling distance leaves the current stock list alone");
+   wr32(ram, refs[4], 0xDEADBEEFu);
+   patch_manager_track(ram, 1, note_written);
+   check(!patch_manager_race_view[0] && rd32(ram, refs[0]) == 0x3C018010u &&
+         rd32(ram, refs[4]) == 0xDEADBEEFu, "a foreign word prevents the entire switch");
+   wr32(ram, refs[4], 0x3C018010u);
+   patch_manager_track(ram, 1, note_written);
+   for (i = 0; i < 5; i++)
+      check(rd32(ram, refs[i]) == (i == 1 ? 0x3C068084u : 0x3C018084u),
+            "the sector search, camera and both passes use one list");
+   check(rd32(ram, 0x8009C0D4u) == 0x2C4200A0u &&
+         rd32(ram, 0x800A2B2Cu) == 0x000F7840u,
+         "the search and object range expand together");
+   patch_manager_select(w, NULL);
+   patch_manager_select(d, NULL);
+   frame(ram);
+   check(patch_manager_race_view[0] == 1 && patch_manager_race_view[1] == 49152,
+         "a restored draw keeps its projection with the options off");
+   for (i = 0; i < 2; i++)
+   {
+      const patch_manager_patch_t *p = i ? distance : wide;
+      unsigned j;
+      for (j = 0; j < p->num_writes; j++)
+      {
+         const patch_manager_write_t *wrt = &p->writes[j];
+         check(rd32(ram, wrt->address) == (j ? wrt->value : wrt->original),
+               "only the entry hook goes out during the draw");
+      }
+   }
+   check(patch_manager_any_in() && patch_manager_free_ranges(lo, len, 2) == 1 &&
+         covers(lo[0], len[0], wide) && covers(lo[0], len[0], distance),
+         "the helpers finish on patch time");
+   patch_manager_select(d, "enabled");
+   patch_manager_select(w, "32:9");
+   frame(ram);
+   check(sites_are(ram, distance, 1) && sites_are(ram, wide, 1) &&
+         patch_manager_race_view[0] == 1 && patch_manager_race_view[1] == 49152 &&
+         rd32(ram, wide->param_address) == 24576,
+         "reselection changes the next draw without changing this one");
+   patch_manager_select(w, NULL);
+   patch_manager_select(d, NULL);
+   frame(ram);
+   patch_manager_track(ram, 0, note_written);
+   check(!patch_manager_race_view[0] && rd32(ram, 0x8009C0D4u) == 0x2C420040u &&
+         !rd32(ram, 0x800A2B2Cu), "a disabled draw returns both limits");
+   for (i = 0; i < 5; i++)
+      check(rd32(ram, refs[i]) == (i == 1 ? 0x3C068010u : 0x3C018010u),
+            "a disabled draw returns the stock list");
+   frame(ram);
+   check(sites_are(ram, distance, 0) && !sites_are(ram, wide, 0),
+         "the nested track finishes before the wide view");
+   wr32(ram, wide->state_address, 0);
+   frame(ram);
+   check(sites_are(ram, wide, 0) && !patch_manager_free_ranges(lo, len, 2),
+         "the last draw releases the remaining hooks");
+   check(!patch_manager_any_in(), "the restored draw has finished");
+   patch_manager_select(d, "enabled");
+   frame(ram);
+   patch_manager_track(ram, 1, note_written);
+   wr32(ram, refs[1], 0xDEADBEEFu);
+   patch_manager_track(ram, 0, note_written);
+   check(!patch_manager_race_view[0] && rd32(ram, refs[1]) == 0xDEADBEEFu &&
+         rd32(ram, refs[0]) == 0x3C018010u && rd32(ram, 0x8009C0D4u) == 0x2C420040u,
+         "a lost word releases the other sites without overwriting foreign code");
+   patch_manager_select(d, NULL);
+   frame(ram);
+   wr32(ram, refs[1], 0x3C068010u);
+   patch_manager_select(d, "enabled");
+   frame(ram);
+   patch_manager_track(ram, 1, note_written);
+   check(patch_manager_race_view[0], "the next intact draw can expand again");
+   patch_manager_set_memory(NULL, 0);
+   frame(ram);
+   check(!patch_manager_race_view && sites_are(ram, distance, 0) &&
+         rd32(ram, refs[0]) == 0x3C018010u && rd32(ram, 0x8009C0D4u) == 0x2C420040u,
+         "loss of patch memory cannot leave a redirected sector list");
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   frame(ram);
+   check(sites_are(ram, distance, 1) && !patch_manager_race_view[0],
+         "restoring memory starts at the stock list");
+   patch_manager_select(d, NULL);
+   frame(ram);
+   check(rd32(ram, 0x800BACB0u) == 0x24050001u && !patch_manager_cpu_percent(),
+         "the last clock user restores the original timeout");
+   patch_manager_set_memory(NULL, 0);
+   check(!patch_manager_race_view, "no projection without patch memory");
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   patch_manager_set_game(patch_manager_find("SCUS-94300"));
+   check(!patch_manager_race_view, "the race projection belongs to TOCA 2");
+   patch_manager_set_game(NULL);
+}
+
 static void cmr2_widescreen_test(uint8_t *ram, const patch_manager_game_t *game)
 {
    const patch_manager_patch_t *p = patch_named(game, "_widescreen");
@@ -1574,6 +1730,8 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
    check(!patch_manager_find("XXXX-00000"), "an unknown serial has no patches");
    if (spyro_frame_user(game->patches))
       spyro_region_test(ram, game);
+   if (!strcmp(serial, "SLUS-00996"))
+      toca2_view_test(ram, game);
    if (!strcmp(serial, "SLUS-01222") || !strcmp(serial, "SLES-02605")
          || !strcmp(serial, "SLPS-02878"))
    {
@@ -1673,6 +1831,11 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
             wide++;
          patch_manager_set_game(game);
          plant(ram, p);
+         if (!strcmp(serial, "SLUS-00996"))
+         {
+            wr32(ram, 0x800D6060u, 1);
+            wr32(ram, 0x800D6DC0u, 0x10);
+         }
          wr32(ram, p->ready.address, 0);
          patch_manager_select(n, wide->value);
          check(patch_manager_widescreen_scale
@@ -2699,7 +2862,8 @@ static void scan_options(const struct retro_core_options_v2 *o)
             && !strcmp(d->category_key, "patch_manager"))
       {
          saw_option = 1;
-         if (strstr(d->key, "_patch_cmr2_distance"))
+         if (strstr(d->key, "_patch_cmr2_distance") ||
+               strstr(d->key, "_patch_toca2_distance"))
             check(d->values[0].value && !strcmp(d->values[0].value, "disabled")
                   && d->values[0].label && !strcmp(d->values[0].label, "OFF")
                   && d->values[1].value && !strcmp(d->values[1].value, "enabled")

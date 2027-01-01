@@ -1306,6 +1306,8 @@ static INLINE int32_t gte_screen_aspect(void)
    const uint32_t *ws_word    = patch_manager_widescreen_word;
    unsigned        ws_idx     = (unsigned)widescreen_hack_aspect_ratio_setting;
 
+   if (PATCH_MANAGER_RACE_WIDE(patch_manager_race_view))
+      return (int32_t)patch_manager_race_view[1];
    if (pm_scale)
       return (ws_word && *ws_word) ? (int32_t)pm_scale : 0;
    return widescreen_hack ? ws_aspect_q16[(ws_idx < 7) ? ws_idx : 1] : 0;
@@ -1342,7 +1344,7 @@ static INLINE void pgxp_corner_clamp(float p[3])
 
 /* And the vertex given to PGXP, with the screen word it goes by */
 static INLINE void pgxp_corner_push(int32_t x, int32_t y, int64_t z_acc,
-      int32_t aspect_q16, float p[3], uint32_t value)
+      int32_t aspect_q16, float p[3], uint32_t value, bool far_track)
 {
    pgxp_corner_clamp(p);
    if (!(PGXP_GetModes() & PGXP_MODE_PATCH))
@@ -1354,7 +1356,7 @@ static INLINE void pgxp_corner_push(int32_t x, int32_t y, int64_t z_acc,
        * 0xffff, up to many pixels from there, and a game can rely on
        * that (a sky's corners). The vertex the picture gets is the
        * console's, with that depth for its perspective as well */
-      if (z_acc >= (INT64_C(65536) << 12))
+      if (!far_track && z_acc >= (INT64_C(65536) << 12))
       {
          const float fofx   = (float)OFX / (float)(1 << 16);
          const float fofy   = (float)OFY / (float)(1 << 16);
@@ -1372,26 +1374,36 @@ static INLINE void pgxp_corner_push(int32_t x, int32_t y, int64_t z_acc,
    }
 }
 
-static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
+static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr,
+      bool full_x, bool far_track)
 {
    int32_t  aspect_q16 = gte_screen_aspect();
    bool     widescreen = aspect_q16 != 0;
    int32_t  screen_x   = IR1;
+   int32_t  screen_y   = IR2;
    int16_t  tmp;
 
    /* At extended distances, projecting saturated IR1 folds scenery
     * back into view as the camera turns. Use the full transformed X
-    * for these triangles only. IR1 and depth retain their hardware
+    * for these triangles only. IR1 and IR2 retain their hardware
     * limits. Bound the input before multiplying by a 17-bit divisor
     * and a Q16 aspect, even for a malformed transform. */
-   if (instr == PATCH_MANAGER_RTPT_FAR && screen_x != MAC(1)
-         && patch_manager_project_far())
+   if (full_x && screen_x != MAC(1))
    {
       screen_x = MAC(1);
       if (screen_x < -0x10000000)
          screen_x = -0x10000000;
       if (screen_x > 0x10000000)
          screen_x = 0x10000000;
+   }
+   if (far_track)
+   {
+      /* Leave room for a nearly twofold divide before narrowing MAC0. */
+      screen_y = MAC(2);
+      if (screen_y < -0x10000000)
+         screen_y = -0x10000000;
+      if (screen_y > 0x10000000)
+         screen_y = 0x10000000;
    }
 
    if (widescreen)
@@ -1400,7 +1412,7 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
       SET_MAC(0, F((int64_t)OFX + screen_x * h_div_sz) >> 16);
    tmp = Lm_G(0, MAC(0));
 
-   SET_MAC(0, F((int64_t)OFY + IR2 * h_div_sz) >> 16);
+   SET_MAC(0, F((int64_t)OFY + screen_y * h_div_sz) >> 16);
 
    XY_FIFO(3) = (uint16_t)tmp | ((uint16_t)Lm_G(1, MAC(0)) << 16);
 
@@ -1437,7 +1449,7 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
        * that saturated and for commands without the 12-bit shift. */
       bool precise = (instr & (1u << 19)) && (PGXP_GetModes() & PGXP_PRECISE_PROJECTION);
       bool use_x = precise && (acc[0] >> 12) == screen_x;
-      bool use_y = precise && (acc[1] >> 12) == IR2;
+      bool use_y = precise && (acc[1] >> 12) == screen_y;
       float p[3];
 
       if (use_x && use_y && (instr & 0x1c0u) &&
@@ -1445,7 +1457,7 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
          patch_manager_project_terrain(MainRAM->data8, instr, Vectors(0, 0), CR, acc);
 
       if (!precise)
-         pgxp_corner(screen_x, IR2, acc[2], aspect_q16, p);
+         pgxp_corner(screen_x, screen_y, acc[2], aspect_q16, p);
       else
       {
          const float z      = pgxp_precise_z(acc[2]);
@@ -1456,14 +1468,14 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
          const float x = use_x ? (float)acc[0] * (1.f / 4096.f) * ratio
             : (float)screen_x * screen;
          const float y = use_y ? (float)acc[1] * (1.f / 4096.f) * ratio
-            : (float)IR2 * screen;
+            : (float)screen_y * screen;
          p[0] = (float)OFX / (float)(1 << 16) + x * aspect;
          p[1] = (float)OFY / (float)(1 << 16) + y;
          /* A marked repeat supplies a new screen position in sixteenth
           * units. Return its depth to the units of the first projection. */
          p[2] = instr == PATCH_MANAGER_RTPS_X16 ? z * (1.f / 16.f) : z;
       }
-      pgxp_corner_push(screen_x, IR2, acc[2], aspect_q16, p, XY_FIFO(3));
+      pgxp_corner_push(screen_x, screen_y, acc[2], aspect_q16, p, XY_FIFO(3), far_track);
    }
 }
 
@@ -1659,7 +1671,7 @@ static INLINE bool ProjectVertices(uint32_t instr, unsigned count)
          SET_Z_FIFO(3, step.sz);
          pgxp_corner(step.ir1, step.ir2, step.z, view.aspect_q16, p);
          pgxp_corner_push(step.ir1, step.ir2, step.z, view.aspect_q16, p,
-               step.xy);
+               step.xy, false);
       }
    }
 
@@ -1704,7 +1716,7 @@ static int32_t RTPS(uint32_t instr)
  MultiplyMatrixByVector_PT(Matrices_Rot, 0, CRVectors_T, sf, lm, acc);
  h_div_sz = Divide(H, Z_FIFO(3));
 
- TransformXY(h_div_sz, acc, instr);
+ TransformXY(h_div_sz, acc, instr, false, false);
  TransformDQ(h_div_sz);
 
  return(15);
@@ -1712,12 +1724,15 @@ static int32_t RTPS(uint32_t instr)
 
 static int32_t RTPT(uint32_t instr)
 {
+ bool race = patch_manager_race_view && instr == 0x4a280030u;
+ bool far_track = race && patch_manager_race_view[0] == 1;
+ bool full_x = far_track || (race && PATCH_MANAGER_RACE_WIDE(patch_manager_race_view)) ||
+       (instr == PATCH_MANAGER_RTPT_FAR && patch_manager_project_far());
  int i;
  DECODE_FIELDS;
 
- /* (an extended draw's X is TransformXY's to place) */
- if (     (instr != PATCH_MANAGER_RTPT_FAR || !patch_manager_project_far())
-       && ProjectVertices(instr, 3))
+ /* The fast path projects the saturated IRs and SZ3. */
+ if (!full_x && ProjectVertices(instr, 3))
   return(23);
 
  for(i = 0; i < 3; i++)
@@ -1726,9 +1741,20 @@ static int32_t RTPT(uint32_t instr)
   int64_t acc[3];
 
   MultiplyMatrixByVector_PT(Matrices_Rot, i, CRVectors_T, sf, lm, acc);
-  h_div_sz = Divide(H, Z_FIFO(3));
+  if (far_track && MAC(3) > 0xffff)
+   h_div_sz = (((int64_t)H << 16) + MAC(3) / 2) / MAC(3);
+  else
+   h_div_sz = Divide(H, Z_FIFO(3));
 
-  TransformXY(h_div_sz, acc, instr);
+  TransformXY(h_div_sz, acc, instr, full_x, far_track);
+
+  /* Preserve the near half of the ordering table. Fit the remaining
+   * three half-ranges into its far half without changing perspective. */
+  if (far_track && MAC(3) > 0x8000)
+  {
+   int32_t depth = 0x8000 + (MAC(3) - 0x8000) / 3;
+   SET_Z_FIFO(3, depth < 0xffff ? depth : 0xffff);
+  }
 
   if(i == 2)
    TransformDQ(h_div_sz);

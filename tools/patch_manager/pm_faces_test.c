@@ -84,6 +84,8 @@ void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
 {
    (void)ram; (void)instr; (void)vx; (void)rotation; (void)acc;
 }
+const uint32_t *patch_manager_race_view;
+
 int patch_manager_project_far(void)
 {
    return 0;

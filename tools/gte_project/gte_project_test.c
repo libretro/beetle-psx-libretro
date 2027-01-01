@@ -80,6 +80,8 @@ void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
 {
    (void)ram; (void)instr; (void)vx; (void)rotation; (void)acc;
 }
+const uint32_t *patch_manager_race_view;
+
 int patch_manager_project_far(void)
 {
    return 0;
@@ -103,7 +105,7 @@ static void one_by_one(uint32_t instr)
       int64_t acc[3], h_div_sz;
       MultiplyMatrixByVector_PT(Matrices_Rot, i, CRVectors_T, sf, lm, acc);
       h_div_sz = Divide(H, Z_FIFO(3));
-      TransformXY(h_div_sz, acc, instr);
+      TransformXY(h_div_sz, acc, instr, false, false);
       if (i == count - 1)
          TransformDQ(h_div_sz);
    }

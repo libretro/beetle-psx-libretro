@@ -688,6 +688,18 @@ extern float patch_manager_widescreen_aspect;
 /* The installed patch's state word in patch memory while it is in and
  * ready, NULL otherwise: not zero while it draws the wider scene */
 extern const uint32_t *patch_manager_widescreen_word;
+/* TOCA 2's active track flag and view scale, including a draw restored
+ * before the current options take effect. NULL for other games. */
+extern const uint32_t *patch_manager_race_view;
+#define PATCH_MANAGER_RACE_WIDE(view) \
+   ((view) && (view)[1] >= 24576u && (view)[1] <= 54613u)
+
+/* TOCA 2 selects its sector list on entry to a track draw (1) and
+ * gives it back on return (0). The flag in patch memory reports which
+ * list is active after the write. */
+#include "toca2/view.h"
+void patch_manager_track(uint8_t *ram, uint32_t on,
+      void (*code_written)(uint32_t address, uint32_t words));
 int patch_manager_widescreen_project(void);
 /* The scale (Q16, 4:3 over the aspect) a widescreen patch set to Auto
  * takes, 0 for none: the core's Widescreen (Hint) where its Widescreen
