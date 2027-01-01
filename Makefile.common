@@ -252,7 +252,7 @@ endif
    # it assigns HAVE_OPENGL/HAVE_VULKAN itself and consumes SOURCES_* + FLAGS
    # only, so the previous gating left rhi_tt.c and the decoders out of the
    # Android link entirely.
-   ifneq (,$(filter 1,$(HAVE_OPENGL) $(HAVE_VULKAN)))
+   ifneq (,$(filter 1,$(HAVE_OPENGL) $(HAVE_VULKAN) $(HAVE_D3D9)))
       FLAGS       += -DTEXTURE_DUMPING_ENABLED $(IMAGE_FORMAT_FLAGS)
       SOURCES_C   += $(CORE_DIR)/rhi/rhi_tt.c \
                      $(CORE_DIR)/rhi/tt_io_channel.c \

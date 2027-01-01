@@ -29,6 +29,15 @@
 ; page from its first pixel on.
 ;   c7.y:  one over the size of s0
 ; Filtered, by FILTERED, and BILINEAR, SABR, XBR, JINC2 or else 3-point.
+; With HD a replacement of the texture, s1 (point, clamp, all of its sizes),
+; is drawn where it has one, and the texture where it has not: a texel of
+; 0, 0, 0, 1 says so. As hd_sample_trilinear of the OpenGL renderer.
+;   c15:   how many of the replacement's texels are one word of VRAM across,
+;          and one row down; how much of a word a texel is; the last of the
+;          replacement's sizes that is not smaller than the texture
+;   c16:   the texels of it that are for c17's part of VRAM: x, y, how many
+;   c17:   that part's x and y in VRAM; the replacement's width and height
+;   i0:    two sizes are mixed, or the largest alone is there
 ; Everything is a whole number, or one in 256ths at most, below 2^16,
 ; which a float holds exactly; a quarter is added before a frc or a floor
 ; so that what the interpolation is off by does not matter.
@@ -96,8 +105,17 @@ def c40, -0.0832697898, 0.474942952, -0.56955874, -0.648656785
 def c41, 1.64194548, -1.39605486, 0.691560864, -0.235363036
 def c42, 0.0631741732, -0.011958709, 0.8, 64
 .endif
+.if HD
+; (a little, so that a whole number is not below itself)
+def c18, 0.00390625, 0.5, 1, -1
+def c19, 0.000000000001, 0.001, 31, 0.999
+def c20, 0, 0, 0, 0
+.endif
 .if TEXTURED
 dcl_2d s0
+.endif
+.if HD
+dcl_2d s1
 .endif
 ; What a fetch goes by, once: r12.xy one over the window's size, r12.zw a
 ; quarter of that; r13 the CLUT's place, half a word in; r1.zw nought
@@ -375,6 +393,77 @@ max r19, r19, r3
 min r18, r18, r3
 max r19, r19, r3
 .use taken c20.w \y r21.w
+.endmacro
+.endif
+.if HD
+; \to: what is whole of \from
+.macro whole to from
+add r0, \from, c18.x
+frc r1, r0
+sub \to, r0, r1
+.endmacro
+; The replacement at the size r18.x, halved that often: r19.xy its texels
+; to one of the texture's, and r19.zw one over that; r20 those that are for
+; the part of VRAM; r21.xy one over its size, r21.zw where the page would
+; start in it; r22 the least and the greatest the primitive has of it
+.macro hd_size
+exp r18.y, -r18.x
+mul r19, c15, r18.y
+.use whole r19.xy r19
+mul r20, c16, r18.y
+.use whole r20 r20
+mul r21, c17.zwzw, r18.y
+.use whole r21 r21
+rcp r21.x, r21.x
+rcp r21.y, r21.y
+sub r21.zw, v3.xyxy, c17.xyxy
+mad r21.zw, r21, r19.xyxy, r20.xyxy
+mul r19.x, r19.x, c15.z
+mul r22.xy, v2, r19
+add r22.zw, v2, c18.z
+mad r22.zw, r22, r19.xyxy, c18.w
+rcp r19.z, r19.x
+rcp r19.w, r19.y
+.endmacro
+; r24: the replacement's texel at r23.xy, in its own texels; r25.x: less
+; than nought once one of them was not for this
+.macro hd_texel
+max r0.xy, r23, r22
+min r0.xy, r0, r22.zwzw
+mul r0.xy, r0, r19.zwzw
+mov r0.zw, c20.x
+add r1.xy, r0, c18.x
+frc r1.xy, r1
+sub r2.xy, r0, r1
+mad r2.xy, r2, r26, r26.zwzw
+frc r2.xy, r2
+mad r2.xy, r2, v4, v4.zwzw
+sub r2.xy, r2, c1.z
+add r2.xy, r2, r1
+mad r0.xy, r2, r19, r21.zwzw
+frc r1.xy, r0
+sub r0.xy, r0, r1
+sub r1.xy, r0, r20
+sub r1.zw, r20, r1.xyxy
+add r1.zw, r1, c18.w
+min r1.xy, r1, r1.zwzw
+min r1.x, r1.x, r1.y
+min r25.x, r25.x, r1.x
+add r0.xy, r0, c18.y
+mul r0.xy, r0, r21
+mov r0.w, r18.x
+texldl r24, r0, s1
+dp3 r1.x, r24, c18.z
+sub r1.y, r1.x, r24.w
+add r1.y, r1.y, c19.w
+min r25.x, r25.x, r1.y
+.endmacro
+; r24 is \much of r28, its w whether it is there at all: 0, 0, 0, 0 is not
+.macro hd_add much
+add r1.x, r1.x, r24.w
+sub r1.x, r1.x, c19.y
+cmp r24.w, r1.x, c13.x, c13.y
+mad r28, r24, \much, r28
 .endmacro
 .endif
 ; r7: the colour, eight bits a channel
@@ -692,6 +781,101 @@ sub r4.x, r4.x, c1.y
 .endif
 .endif
 .endif
+.endif
+.if HD
+rcp r26.x, v4.x
+rcp r26.y, v4.y
+mul r26.zw, r26.xyxy, c1.z
+; r16: the place in the texture, half a texel on from where the nearest is
+; looked for
+rcp r0.z, v1.z
+mad r16.xy, v1, r0.z, c1.y
+; r29: the smaller and the larger size's number, and how much there is of
+; the smaller
+dsx r17.xy, r16
+dsy r17.zw, r16.xyxy
+mul r17, r17, c15.xyxy
+mul r17.xz, r17, c15.z
+mul r17, r17, r17
+add r17.xy, r17.xzzw, r17.ywzw
+max r17.x, r17.x, r17.y
+max r17.x, r17.x, c19.x
+log r17.x, r17.x
+mul r17.x, r17.x, c18.y
+max r17.x, r17.x, c20.x
+frc r29.z, r17.x
+sub r29.y, r17.x, r29.z
+add r29.x, r29.y, c18.z
+min r29.xy, r29, c15.w
+mul_sat r17.y, r29.x, c18.z
+mul r29.z, r29.z, r17.y
+; the nearest texel: whether it is blended, and with nothing filtered what
+; is drawn where the sizes cannot be mixed. r27: it, r27.x less than nought
+; where there is none; r27.y whether it is drawn, half off; r27.z the mask bit
+mov r18, c20.x
+.use hd_size
+mul r23.xy, r16, r19
+mov r25.x, c18.z
+.use hd_texel
+add r1.x, r1.x, r24.w
+sub r27.y, r1.x, c19.y
+mov r27.x, r25.x
+sub r27.z, r24.w, c18.y
+cmp r27.z, r27.z, c13.x, c13.y
+.if !FILTERED
+mul r0.xyz, r24, c19.z
+cmp r3.xyz, r27.x, r0.zyxw, r3
+cmp r4.x, r27.x, r27.y, r4.x
+.endif
+; the larger size last; r28 and r31: of one and the other
+mov r25.x, c18.z
+mov r28, c20.x
+mov r18, r29.x
+rep i0
+mov r31, r28
+mov r28, c20.x
+.use hd_size
+mul r30.xy, r16, r19
+frc r30.zw, r30.xyxy
+sub r30.zw, r30, c18.y
+cmp r17.xy, r30.zwzw, c18.z, c18.w
+mov r30.zw, r30_abs
+sub r2.zw, c18.z, r30
+mul r17.z, r2.z, r2.w
+mov r23.xy, r30
+.use hd_texel
+.use hd_add r17.z
+add r23.x, r30.x, r17.x
+mov r23.y, r30.y
+.use hd_texel
+sub r17.w, c18.z, r30.w
+mul r17.z, r30.z, r17.w
+.use hd_add r17.z
+mov r23.x, r30.x
+add r23.y, r30.y, r17.y
+.use hd_texel
+sub r17.w, c18.z, r30.z
+mul r17.z, r30.w, r17.w
+.use hd_add r17.z
+add r23.xy, r30, r17
+.use hd_texel
+mul r17.z, r30.z, r30.w
+.use hd_add r17.z
+mov r18.x, r29.y
+endrep
+lrp r30, r29.z, r31, r28
+; what is not there has no part in the colour
+max r0.x, r30.w, c19.y
+rcp r0.x, r0.x
+mul r0.xyz, r30.zyxw, r0.x
+mul r0.xyz, r0, c19.z
+cmp r3.xyz, r25.x, r0, r3
+sub r0.x, r30.w, c18.y
+cmp r4.x, r25.x, r0.x, r4.x
+; the mask bit: the nearest texel's, or the texture's where there is none
+max r0.y, r27.y, r25.x
+min r0.y, r0.y, r27.x
+cmp r3.w, r0.y, r27.z, r3.w
 .endif
 ; nor one that is not this pass's
 sub r4.y, r3.w, c1.y

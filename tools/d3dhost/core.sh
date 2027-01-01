@@ -917,11 +917,11 @@ two lane9depth groups 0
 two_end
 menu9() { tr -d '\r' < "$T/$1.log" | grep "not in the menu: ${P}_$2\$" > /dev/null; }
 menu9_ok=1
-for option9 in depth super_sampling adaptive_smoothing msaa mdec_yuv filter filter_exclude_sprite filter_exclude_2d_polygon image_offset_cycles pgxp_vertex; do
+for option9 in depth super_sampling adaptive_smoothing msaa mdec_yuv track_textures filter filter_exclude_sprite filter_exclude_2d_polygon image_offset_cycles pgxp_vertex; do
    menu9 d3d9_d3d9-shapes "$option9" && { echo "d3d9-menu: $option9 is not in the menu"; menu9_ok=0; }
    menu9 ref9_d3d9-shapes "$option9" || { echo "d3d9-menu: $option9 is in the software renderer's menu"; menu9_ok=0; }
 done
-for option9 in image_offset replace_textures; do
+for option9 in image_offset; do
    menu9 d3d9_d3d9-shapes "$option9" || { echo "d3d9-menu: $option9 is in the menu"; menu9_ok=0; }
 done
 if [ "$menu9_ok" = 1 ]; then echo "d3d9-menu: the options it goes by are in the menu"; else fail=1; fi
@@ -1106,6 +1106,34 @@ two lane9gl d3d9-movie "$S9" movie9_3 2
 two lane9gl d3d9-movie-4x "$S9;${P}_internal_resolution=4x" movie9_3 2 D3D9HOST_RESET_AT=17
 two lane9gl d3d9-movie-480-2x "$S9;${P}_internal_resolution=2x" movie9_2 2
 two lane9gl d3d9-movie-pal "$S9" movie9_5 2
+# Textures followed: what is dumped is what the OpenGL renderer dumps, and a
+# pack made of it is drawn where that draws it: sprites at 1x, where each
+# texel is the smallest of the replacement's sizes, and at 4x, the largest;
+# one page of two replacements; with the device reset. (A worker writes the
+# dumps, and what it has not when the host ends is lost: many frames.)
+H9="$Q;${P}_depth=32bpp;${P}_track_textures=enabled;${P}_hd_caching_method=lazy_sync"
+R9="$H9;${P}_dump_textures=disabled;${P}_replace_textures=enabled"
+mkdir -p "$T/pack9" "$T/page9" "$T/save9_dump"
+mix9 pack9/hd tex+rects+semi 5
+python3 tools/tt_replace/gen_clut_exe.py "$T/page9/hd.exe" swap flat
+for pack9 in pack9 page9; do
+   GLHOST_SYSTEM_DIR="$T/sys" GLHOST_VARS="${P}_renderer=hardware_gl;$H9;${P}_dump_textures=enabled" \
+      tools/glhost/glhost "$CORE" "$T/$pack9/hd.exe" - 600 "$T/gl9_$pack9" > "$T/gl9_$pack9.log" 2>&1
+   mv "$T/$pack9/hd-texture-dump" "$T/$pack9/gl-dump"
+   (cd "$T" && D3D12HOST_VARS="${P}_renderer=hardware_d3d9;$H9;${P}_dump_textures=enabled" D3D12HOST_SYSTEM_DIR=sys \
+      D3D12HOST_SAVE_DIR=save9_dump timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+      "$pack9/hd.exe" 600 "d3d9_$pack9" > "d3d9_$pack9.log" 2>&1)
+   if diff -r "$T/$pack9/gl-dump" "$T/$pack9/hd-texture-dump" > /dev/null 2>&1; then
+      echo "d3d9-dump-$pack9: the OpenGL renderer's ($(ls "$T/$pack9/gl-dump" | grep -c png) textures)"
+   else
+      echo "d3d9-dump-$pack9: other textures than the OpenGL renderer's"; fail=1
+   fi
+   python3 tools/tt_replace/make_pack.py "$T/$pack9/gl-dump" "$T/$pack9/hd-texture-replacements" > /dev/null
+done
+two lane9gl d3d9-replaced "$R9" pack9/hd 4
+two lane9gl d3d9-replaced-4x "$R9;${P}_internal_resolution=4x" pack9/hd 8
+two lane9gl d3d9-replaced-page-4x "$R9;${P}_internal_resolution=4x" page9/hd 8
+two lane9gl d3d9-replaced-reset "$R9;${P}_internal_resolution=4x" page9/hd 8 D3D9HOST_RESET_AT=17
 # A copy down over itself has the rows it has just made copied again, at the
 # internal resolution.
 mix9 mix9copies gouraud+copy 5

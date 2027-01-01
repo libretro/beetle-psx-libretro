@@ -7,10 +7,11 @@ textured quads sampling the page through
 the CLUT, and streams a 16x16 upload into a corner of the page, so each
 frame the page an HD pack fuses is dirtied after draws have sampled it and
 is rebuilt in place on the next frame's first draw.
-usage: gen_clut_exe.py out.exe [static | swap]
+usage: gen_clut_exe.py out.exe [static | swap] [flat]
   static  no streamed upload: the page is built once
   swap    as a game has it: a frame a vertical blank, and the page's second
-          half sent only every fourth, one of two in turns"""
+          half sent only every fourth, one of two in turns
+  flat    the page is drawn as one sprite, a texel a pixel"""
 import struct, sys
 BASE = 0xA0010000
 GP0 = 0x1F801810
@@ -113,7 +114,10 @@ if not SWAP:
     upload(512, 0, 32, 256, tex_word(0))
     upload(544, 0, 32, 256, tex_word(1))
 # Textured quads covering the screen, sampling the whole page.
-for qx in range(0, 320, 64):
+if 'flat' in sys.argv[2:]:
+    wait_ready()
+    gp0(0x64808080); gp0(xy(0, 0)); gp0(CLUT << 16); gp0(xy(256, 240))
+for qx in range(0, 0 if 'flat' in sys.argv[2:] else 320, 64):
     for qy in range(0, 240, 60):
         wait_ready()
         gp0(0x2C808080)

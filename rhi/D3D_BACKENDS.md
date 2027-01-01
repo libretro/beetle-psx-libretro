@@ -393,10 +393,9 @@ How the OpenGL renderer's shader work is done in floats:
 - dithering is a 4x4 texture indexed by `VPOS`;
 - there are no flat varyings: the same value goes on all three vertices.
 
-What Direct3D 9 will not have, or not at first: the native fixed-point
-interpolation (its accumulators need more than a float's 24 bits), the
-exact programmable blend, SABR/xBR/JINC2, texture replacement, HDR, the
-cable chain, multisampling, the temporal upscaler.
+What Direct3D 9 does not have: the native fixed-point interpolation (its
+accumulators need more than a float's 24 bits), the exact programmable
+blend, HDR, the cable chain, the temporal upscaler.
 
 Shaders are written in shader model 3 assembly (`rhi/shaders_d3d9/*.asm`,
 `vs_3_0` and `ps_3_0`) and assembled into a table of bytecode in the tree,
@@ -490,6 +489,13 @@ The order of work:
    own size (`scan24.ps.asm`) and reads that between its pixels
    (`movie.ps.asm`), five times a pixel of the frame, where a pixel's words
    taken out of VRAM for each would be 34.
+   Textures are followed, dumped and replaced by `rhi_tt.c`, as on the other
+   renderers: here is what it has the device do, and what it is told of
+   uploads, fills, copies and states. An entry of the list keeps which
+   replacement it is of, which stays good until the list is run, and
+   `draw.ps.asm` has a variant for it (HD) that reads the texture where
+   the replacement has nothing: with SABR, xBR and JINC2, unfiltered there.
+   What is left to the rasterizer is dumped, and drawn without replacement.
    With Internal Color Depth at 32 bpp the picture has all eight bits of
    what is drawn, as the other renderers' has, and is shown as it is; what
    is brought over from VRAM is widened, and what was drawn is cut to five

@@ -58,6 +58,9 @@
 #include "mednafen/psx/gpu.h"
 #include "rhi_intf.h"
 #include "pgxp/pgxp_main.h"
+#if defined(TEXTURE_DUMPING_ENABLED)
+#include "rhi_tt.h"
+#endif
 #include "rhi_resolution.h"
 #include "rhi_display_rect.h"
 #include "rhi_interpolation.h"
@@ -134,6 +137,9 @@ struct rhi_d3d9_op
     * are in the vertex buffer, once they are. */
    uint32_t op_first_stretch, op_last_stretch;
    uint32_t op_vertices, op_buffered;
+#if defined(TEXTURE_DUMPING_ENABLED)
+   HdTextureHandle op_replaced;       /* what a pack has for the texture */
+#endif
 };
 struct rhi_d3d9_stretch { uint32_t st_first, st_count, st_next; };
 #define RHI_D3D9_MAX_OPS      16384
@@ -188,6 +194,10 @@ struct rhi_d3d9_kept
    struct rhi_d3d9_draw_vertex kept_quad_vertex[2];
    unsigned           kept_quad_draw, kept_quad_blend;
    bool               kept_quad_taken;
+#if defined(TEXTURE_DUMPING_ENABLED)
+   TextureTrackerVram *kept_tracked;      /* with what follows textures on */
+   bool               kept_tracking;
+#endif
 };
 
 static struct
@@ -240,6 +250,24 @@ static struct
    IDirect3DTexture9     *d3d9_movie;
    IDirect3DPixelShader9 *d3d9_ps_movie;
    bool d3d9_movie_wanted, d3d9_movie_refused;
+#if defined(TEXTURE_DUMPING_ENABLED)
+   /* Textures followed, dumped and replaced (rhi_tt.h). There is a tracker
+    * while that is wanted and there is a device. */
+   TextureTracker        *d3d9_tracker;
+   IDirect3DPixelShader9 *d3d9_ps_replaced[RHI_D3D9_3POINT + 1][3], *d3d9_ps_level;
+   bool d3d9_track_wanted, d3d9_replace_wanted, d3d9_replaced_refused, d3d9_no_abgr;
+   TextureTrackerConfig   d3d9_track_config;
+   size_t                 d3d9_track_ram, d3d9_track_vram;
+   int                    d3d9_track_folder, d3d9_track_folder_used;
+   /* The upload whose words are still to come, and the rows a state that
+    * was loaded has changed, which the tracker is to hear of */
+   TTRect                 d3d9_track_upload;
+   bool                   d3d9_track_uploading, d3d9_track_partly;
+   int                    d3d9_track_row0, d3d9_track_row1;
+   bool                   d3d9_track_changed;     /* the options */
+   /* of the primitive being listed */
+   HdTextureHandle        d3d9_replaced;
+#endif
 
    IDirect3DVertexDeclaration9 *d3d9_rect_decl, *d3d9_draw_decl;
    IDirect3DVertexShader9      *d3d9_vs_rect, *d3d9_vs_color, *d3d9_vs_texture;
@@ -400,6 +428,46 @@ static unsigned rhi_d3d9_option_nearest(const char *key)
    return !strcmp(var.value, "all") ? 2 : !strcmp(var.value, "opaque") ? 1 : 0;
 }
 
+#if defined(TEXTURE_DUMPING_ENABLED)
+static bool rhi_d3d9_option_is(const char *key, const char *value)
+{
+   struct retro_variable var;
+   var.key   = key;
+   var.value = NULL;
+   return environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value && !strcmp(var.value, value);
+}
+
+/* The options of Track Textures; they are given to the tracker at the end
+ * of the frame (rhi_d3d9_track_frame). */
+static void rhi_d3d9_refresh_tracking(void)
+{
+   TextureTrackerConfig *config = &rhi_d3d9.d3d9_track_config;
+   struct retro_core_option_display option_display;
+   const bool both = rhi_d3d9_option_is(BEETLE_OPT(hd_dump_mode), "both");
+   rhi_d3d9.d3d9_track_wanted     = rhi_d3d9_option_is(BEETLE_OPT(track_textures), "enabled");
+   rhi_d3d9.d3d9_replace_wanted   = rhi_d3d9_option_is(BEETLE_OPT(replace_textures), "enabled");
+   config->dump_enabled           = rhi_d3d9_option_is(BEETLE_OPT(dump_textures), "enabled");
+   config->hd_textures_enabled    = rhi_d3d9.d3d9_replace_wanted;
+   config->lazy_sync              = rhi_d3d9_option_is(BEETLE_OPT(hd_caching_method), "lazy_sync");
+   config->eager_textures         = !config->lazy_sync && !rhi_d3d9_option_is(BEETLE_OPT(hd_caching_method), "lazy");
+   config->dump_mode_pages        = both || rhi_d3d9_option_is(BEETLE_OPT(hd_dump_mode), "page_aligned");
+   config->dump_mode_rect         = both || !config->dump_mode_pages;
+   config->replacement_mode_pages = rhi_d3d9_option_is(BEETLE_OPT(hd_replacement_mode), "page_aligned");
+   config->replacement_fallback   = rhi_d3d9_option_is(BEETLE_OPT(hd_replacement_fallback), "enabled");
+   rhi_d3d9.d3d9_track_changed    = true;
+   config->reduce_palette_range   = rhi_d3d9_option_is(BEETLE_OPT(reduce_palette_range), "enabled");
+   rhi_d3d9.d3d9_track_folder     = rhi_d3d9_option_is(BEETLE_OPT(texture_directory), "system") ? 1
+         : rhi_d3d9_option_is(BEETLE_OPT(texture_directory), "save") ? 2 : 0;
+   rhi_d3d9.d3d9_track_ram  = (size_t)rhi_d3d9_option_int(BEETLE_OPT(hd_cache_ram_budget), 2048) * 1024 * 1024;
+   rhi_d3d9.d3d9_track_vram = (size_t)rhi_d3d9_option_int(BEETLE_OPT(hd_cache_vram_budget), 3072) * 1024 * 1024;
+   option_display.visible   = rhi_d3d9.d3d9_track_wanted;
+   option_display.key       = BEETLE_OPT(dump_textures);
+   environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+   option_display.key       = BEETLE_OPT(replace_textures);
+   environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
+}
+#endif
+
 void rhi_d3d9_refresh_variables(void)
 {
    struct rhi_display_layout *l = &rhi_d3d9.d3d9_layout;
@@ -462,6 +530,9 @@ void rhi_d3d9_refresh_variables(void)
    var.value = NULL;
    rhi_d3d9.d3d9_average_wanted = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var)
          && var.value && !strcmp(var.value, "enabled");
+#if defined(TEXTURE_DUMPING_ENABLED)
+   rhi_d3d9_refresh_tracking();
+#endif
    var.key   = BEETLE_OPT(mdec_yuv);
    var.value = NULL;
    rhi_d3d9.d3d9_movie_wanted = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var)
@@ -1192,6 +1263,86 @@ void rhi_d3d9_begin_pgxp_depth_group(void)
    rhi_d3d9.d3d9_depth_boundary = rhi_d3d9.d3d9_depth_state.active;
 }
 
+#if defined(TEXTURE_DUMPING_ENABLED)
+/* What a pack has for the texture of @v, or none. This is also what has it
+ * dumped. */
+static HdTextureHandle rhi_d3d9_find_replaced(const struct rhi_d3d9_draw_vertex *v, unsigned draw)
+{
+   const unsigned shift  = draw == RHI_D3D9_DRAW_4BPP ? 2 : draw == RHI_D3D9_DRAW_8BPP ? 1 : 0;
+   const unsigned mask_x = (unsigned)v->dv_window[0] - 1, mask_y = (unsigned)v->dv_window[1] - 1;
+   const unsigned least  = (unsigned)v->dv_limits[0] & 0xff, most = (unsigned)v->dv_limits[2];
+   bool     fast = false, hit = false;
+   UsedMode mode;
+   TTRect   rect;
+   if (     !rhi_d3d9.d3d9_tracker
+         || (draw != RHI_D3D9_DRAW_4BPP && draw != RHI_D3D9_DRAW_8BPP && draw != RHI_D3D9_DRAW_15BPP))
+      return hd_handle_make_none();
+   mode.mode = shift == 2 ? TextureMode_Palette4bpp : shift == 1 ? TextureMode_Palette8bpp : TextureMode_ABGR1555;
+   mode.palette_offset_x = shift ? (unsigned)v->dv_page[2] : 0;
+   mode.palette_offset_y = shift ? (unsigned)v->dv_page[3] : 0;
+   rect = rhi_sampled_vram_rect((unsigned)v->dv_page[0], (unsigned)v->dv_page[1], least, (unsigned)v->dv_limits[1] & 0xff,
+         most, (unsigned)v->dv_limits[3], mask_x, mask_y, (unsigned)v->dv_window[2], (unsigned)v->dv_window[3], shift);
+   /* (the last column is not counted, as the other renderers do it: packs
+    * go by these) */
+   if (mask_x == 0xff && mask_y == 0xff && most <= 255 && (unsigned)v->dv_limits[3] <= 255)
+      rect.width = ((most + (1u << shift) - 1) >> shift) - (least >> shift);
+   if (!rect.height)
+      return hd_handle_make_none();
+   return texture_tracker_get_hd_texture_index(rhi_d3d9.d3d9_tracker, rect, &mode, (unsigned)v->dv_page[0],
+         (unsigned)v->dv_page[1], &fast, &hit);
+}
+
+/* The tracker hears of the last upload once all its words are there, and
+ * of what a loaded state has changed in VRAM. */
+static void rhi_d3d9_track_written(void)
+{
+   if (rhi_d3d9.d3d9_track_row1 > rhi_d3d9.d3d9_track_row0)
+   {
+      TTRect rows;
+      rows.x      = 0;
+      rows.y      = (unsigned)rhi_d3d9.d3d9_track_row0;
+      rows.width  = RHI_D3D9_VRAM_W;
+      rows.height = (unsigned)(rhi_d3d9.d3d9_track_row1 - rhi_d3d9.d3d9_track_row0);
+      if (rhi_d3d9.d3d9_tracker)
+      {
+         texture_tracker_vram_loading(true);
+         texture_tracker_upload(rhi_d3d9.d3d9_tracker, rows, GPU_get_vram(), 0);
+         texture_tracker_vram_loading(false);
+      }
+   }
+   rhi_d3d9.d3d9_track_row0 = RHI_D3D9_VRAM_H;
+   rhi_d3d9.d3d9_track_row1 = 0;
+   if (!rhi_d3d9.d3d9_track_uploading || GPU_vram_upload_pending())
+      return;
+   rhi_d3d9.d3d9_track_uploading = false;
+   if (rhi_d3d9.d3d9_tracker)
+   {
+      /* (the words as they came, without a wait for the rasterizer; VRAM
+       * when they are not all kept) */
+      const uint16_t *words = rhi_d3d9.d3d9_track_partly || GPU_UploadMissing() ? GPU_get_vram() : rhi_d3d9_upload_words;
+      const TTRect    all   = rhi_d3d9.d3d9_track_upload;
+      TTRect          part;
+      for (part.y = all.y; part.y < all.y + all.height; part.y += part.height)
+      {
+         part.height = all.y + all.height - part.y;
+         if (part.y < RHI_D3D9_VRAM_H && part.y + part.height > RHI_D3D9_VRAM_H)
+            part.height = RHI_D3D9_VRAM_H - part.y;
+         for (part.x = all.x; part.x < all.x + all.width; part.x += part.width)
+         {
+            TTRect inside;
+            part.width = all.x + all.width - part.x;
+            if (part.x < RHI_D3D9_VRAM_W && part.x + part.width > RHI_D3D9_VRAM_W)
+               part.width = RHI_D3D9_VRAM_W - part.x;
+            inside    = part;
+            inside.x &= RHI_D3D9_VRAM_W - 1;
+            inside.y &= RHI_D3D9_VRAM_H - 1;
+            texture_tracker_upload(rhi_d3d9.d3d9_tracker, inside, words, 0);
+         }
+      }
+   }
+}
+#endif
+
 /* The entry triangles within @bounds can be added to, drawn the same way:
  * the last one, or one before it when nothing listed since lies on them,
  * so that it is the same whether they come before it or after. */
@@ -1214,6 +1365,9 @@ static struct rhi_d3d9_op *rhi_d3d9_join(const struct rhi_d3d9_area *bounds,
       if (     op->op_depth_group == group
             && op->op_draw == draw && op->op_filter == filter
             && op->op_mask_bit == (uint8_t)mask_bit
+#if defined(TEXTURE_DUMPING_ENABLED)
+            && hd_handle_eq(&op->op_replaced, &rhi_d3d9.d3d9_replaced)
+#endif
             && op->op_blend == blend && op->op_tested == (uint8_t)tested
             /* (two passes over primitives that lie on each other would
              * not be one primitive after the other) */
@@ -1240,6 +1394,13 @@ static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices,
    unsigned group;
    if (draw == RHI_D3D9_DRAW_15BPP && rhi_d3d9_from_picture(vertices, count, bounds, &texels))
       draw = RHI_D3D9_DRAW_PICTURE;
+#if defined(TEXTURE_DUMPING_ENABLED)
+   /* (rhi_d3d9_find_replaced, if it is from VRAM) */
+   if (draw == RHI_D3D9_DRAW_PLAIN || draw == RHI_D3D9_DRAW_PICTURE)
+      rhi_d3d9.d3d9_replaced = hd_handle_make_none();
+#endif
+   if (draw == RHI_D3D9_DRAW_PICTURE)
+      ;
    /* (the CLUT is not in VRAM as the GPU has it) */
    else if ((draw == RHI_D3D9_DRAW_4BPP && rhi_d3d9.d3d9_palette_written[0])
          || (draw == RHI_D3D9_DRAW_8BPP && (rhi_d3d9.d3d9_palette_written[0] || rhi_d3d9.d3d9_palette_written[1])))
@@ -1288,6 +1449,9 @@ static bool rhi_d3d9_list_triangles(const struct rhi_d3d9_draw_vertex *vertices,
       op->op_first_stretch = 0;
       op->op_last_stretch  = 0;
       op->op_vertices      = 0;
+#if defined(TEXTURE_DUMPING_ENABLED)
+      op->op_replaced      = rhi_d3d9.d3d9_replaced;
+#endif
    }
    memcpy(&rhi_d3d9_draw_vertices[rhi_d3d9.d3d9_draw_vertex_count], vertices, count * sizeof(*vertices));
    if (draw == RHI_D3D9_DRAW_PICTURE)
@@ -1637,6 +1801,22 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
                v[i].dv_z = precise[i].precise[2] / 65536.0f;
       }
    }
+   if (textured)
+   {
+      float least_u = v[0].dv_u, least_v = v[0].dv_v, greatest_u = least_u, greatest_v = least_v;
+      for (i = 1; i < 3; i++)
+      {
+         if (v[i].dv_u < least_u)    least_u    = v[i].dv_u;
+         if (v[i].dv_v < least_v)    least_v    = v[i].dv_v;
+         if (v[i].dv_u > greatest_u) greatest_u = v[i].dv_u;
+         if (v[i].dv_v > greatest_v) greatest_v = v[i].dv_v;
+      }
+      rhi_d3d9_limits(v, 3, (int)least_u, (int)least_v, (int)greatest_u, (int)greatest_v);
+#if defined(TEXTURE_DUMPING_ENABLED)
+      /* (what is left to the rasterizer is dumped as well) */
+      rhi_d3d9.d3d9_replaced = rhi_d3d9_find_replaced(v, draw);
+#endif
+   }
    if (taken)
    {
       struct rhi_d3d9_area drawn = bounds;
@@ -1645,15 +1825,6 @@ static void rhi_d3d9_polygon(const PS_GPU *g, uint32_t cc, bool cont, const uint
          return;
       if (textured)
       {
-         float least_u = v[0].dv_u, least_v = v[0].dv_v, greatest_u = least_u, greatest_v = least_v;
-         for (i = 1; i < 3; i++)
-         {
-            if (v[i].dv_u < least_u)    least_u    = v[i].dv_u;
-            if (v[i].dv_v < least_v)    least_v    = v[i].dv_v;
-            if (v[i].dv_u > greatest_u) greatest_u = v[i].dv_u;
-            if (v[i].dv_v > greatest_v) greatest_v = v[i].dv_v;
-         }
-         rhi_d3d9_limits(v, 3, (int)least_u, (int)least_v, (int)greatest_u, (int)greatest_v);
          filter = rhi_d3d9_filter();
          if (rhi_d3d9.d3d9_flat_nearest > (blend != RHI_D3D9_OVER ? 1u : 0u) && rhi_d3d9_like_sprite(v))
             filter = RHI_D3D9_NEAREST;
@@ -1741,7 +1912,13 @@ static void rhi_d3d9_sprite(const PS_GPU *g, uint32_t cc, const uint32_t *cb)
       return;
    memset(v, 0, sizeof(v));
    if (textured)
+   {
       draw = rhi_d3d9_texture(g, texel >> 16, g->TexPageX, g->TexPageY, g->TexMode, &v[0]);
+#if defined(TEXTURE_DUMPING_ENABLED)
+      rhi_d3d9_sprite_texels(g, v, x, y, width, height, texel & 0xff, (texel >> 8) & 0xff);
+      rhi_d3d9.d3d9_replaced = rhi_d3d9_find_replaced(v, draw);
+#endif
+   }
    if (rhi_d3d9_drawing_taken(g, blend) && draw != RHI_D3D9_DRAWS)
    {
       struct rhi_d3d9_area drawn = bounds;
@@ -1756,6 +1933,10 @@ static void rhi_d3d9_sprite(const PS_GPU *g, uint32_t cc, const uint32_t *cb)
       if (textured && rhi_d3d9.d3d9_sprites_nearest <= (blend != RHI_D3D9_OVER ? 1u : 0u))
          filter = rhi_d3d9_filter();
       if (textured && (texel & 1) && !(g->SpriteFlip & 0x1000)
+#if defined(TEXTURE_DUMPING_ENABLED)
+            /* (as rhi_intf_repeats_texels) */
+            && !rhi_d3d9.d3d9_replace_wanted
+#endif
             && (filter == RHI_D3D9_NEAREST || rhi_d3d9.d3d9_scale == 1))
       {
          /* It starts at an odd texel: runs of columns whose texels are one after the other, in what the texture
@@ -1890,6 +2071,18 @@ static void rhi_d3d9_fill(const PS_GPU *g, const uint32_t *cb)
    const int height = (int)((cb[2] >> 16) & 0x1ff);
    if (!width || !height)
       return;
+#if defined(TEXTURE_DUMPING_ENABLED)
+   if (rhi_d3d9.d3d9_tracker)
+   {
+      TTRect filled;
+      filled.x      = (unsigned)x;
+      filled.y      = (unsigned)y;
+      filled.width  = (unsigned)width;
+      filled.height = (unsigned)height;
+      texture_tracker_clearRegion(rhi_d3d9.d3d9_tracker, filled, (uint16_t)(((cb[0] >> 3) & 0x1f)
+               | (((cb[0] >> 11) & 0x1f) << 5) | (((cb[0] >> 19) & 0x1f) << 10)));
+   }
+#endif
    if (x + width <= RHI_D3D9_VRAM_W && y + height <= RHI_D3D9_VRAM_H && (g->DisplayMode & 0x24) != 0x24)
    {
       static const struct rhi_d3d9_area all = { 0, 0, RHI_D3D9_VRAM_W, RHI_D3D9_VRAM_H };
@@ -2030,6 +2223,14 @@ static void rhi_d3d9_transfer_to(uint32_t place, uint32_t size)
    rhi_d3d9.d3d9_transfer_width  = width ? width : RHI_D3D9_VRAM_W;
    rhi_d3d9.d3d9_transfer_height = height ? height : RHI_D3D9_VRAM_H;
    rhi_d3d9.d3d9_transfer_coming = true;
+#if defined(TEXTURE_DUMPING_ENABLED)
+   rhi_d3d9.d3d9_track_upload.x      = (unsigned)rhi_d3d9.d3d9_transfer_x;
+   rhi_d3d9.d3d9_track_upload.y      = (unsigned)rhi_d3d9.d3d9_transfer_y;
+   rhi_d3d9.d3d9_track_upload.width  = (unsigned)rhi_d3d9.d3d9_transfer_width;
+   rhi_d3d9.d3d9_track_upload.height = (unsigned)rhi_d3d9.d3d9_transfer_height;
+   rhi_d3d9.d3d9_track_uploading     = rhi_d3d9.d3d9_tracker != NULL;
+   rhi_d3d9.d3d9_track_partly        = false;
+#endif
 }
 
 static void rhi_d3d9_left_upload(void)
@@ -2074,6 +2275,20 @@ static void rhi_d3d9_copy(const PS_GPU *g, const uint32_t *cb)
    struct rhi_d3d9_area from, to;
    struct rhi_d3d9_op *op;
    bool listed = false, of_drawn;
+#if defined(TEXTURE_DUMPING_ENABLED)
+   if (rhi_d3d9.d3d9_tracker && ((cb[1] ^ cb[2]) & 0x1ff03ff))
+   {
+      TTRect source, target;
+      source.x      = cb[1] & 0x3ff;
+      source.y      = (cb[1] >> 16) & 0x1ff;
+      source.width  = (cb[3] & 0x3ff) ? cb[3] & 0x3ff : RHI_D3D9_VRAM_W;
+      source.height = ((cb[3] >> 16) & 0x1ff) ? (cb[3] >> 16) & 0x1ff : RHI_D3D9_VRAM_H;
+      target        = source;
+      target.x      = cb[2] & 0x3ff;
+      target.y      = (cb[2] >> 16) & 0x1ff;
+      texture_tracker_blit(rhi_d3d9.d3d9_tracker, target, source);
+   }
+#endif
    if (     rhi_d3d9_transfer_area(cb[1], cb[3], &from) && rhi_d3d9_transfer_area(cb[2], cb[3], &to)
          && rhi_d3d9_copy_in_parts(&from, &to)
          && !rhi_d3d9_is_brought(&from))
@@ -2127,12 +2342,19 @@ static void rhi_d3d9_loaded(const PS_GPU *g)
    bool     coming = rhi_d3d9.d3d9_transfer_coming;
 
    rhi_d3d9_palette_loaded(g);
+#if defined(TEXTURE_DUMPING_ENABLED)
+   rhi_d3d9.d3d9_track_uploading = false;
+#endif
    /* (of an upload it is half way through the first words are not kept) */
    rhi_d3d9.d3d9_upload_known = false;
    rhi_d3d9.d3d9_upload_open  = false;
    if (!changed || rhi_d3d9.d3d9_picture_whole || !rhi_d3d9.d3d9_scale)
    {
       rhi_d3d9_mark_all();
+#if defined(TEXTURE_DUMPING_ENABLED)
+      rhi_d3d9.d3d9_track_row0 = 0;
+      rhi_d3d9.d3d9_track_row1 = RHI_D3D9_VRAM_H;
+#endif
       coming = false;
    }
    else
@@ -2151,6 +2373,10 @@ static void rhi_d3d9_loaded(const PS_GPU *g)
             if (!rows[i] && !(changed[i] & MDFNSS_DIFF_CHANGED))
                continue;
             if (from < in_first) in_first = from;
+#if defined(TEXTURE_DUMPING_ENABLED)
+            if (i < rhi_d3d9.d3d9_track_row0)  rhi_d3d9.d3d9_track_row0 = i;
+            if (i >= rhi_d3d9.d3d9_track_row1) rhi_d3d9.d3d9_track_row1 = i + 1;
+#endif
             if (to > in_last)    in_last  = to;
          }
          if (in_first == first && in_last == last)
@@ -2180,6 +2406,9 @@ static void rhi_d3d9_loaded(const PS_GPU *g)
    {
       rhi_d3d9_transfer_to((g->FBRW_X & 0x3ff) | ((uint32_t)(g->FBRW_Y & 0x1ff) << 16),
             (g->FBRW_W & 0x3ff) | ((uint32_t)(g->FBRW_H & 0x1ff) << 16));
+#if defined(TEXTURE_DUMPING_ENABLED)
+      rhi_d3d9.d3d9_track_partly = true;
+#endif
       rhi_d3d9_left_upload();
    }
    rhi_d3d9.d3d9_ops_at_frame = rhi_d3d9.d3d9_op_count;
@@ -2191,6 +2420,10 @@ static void rhi_d3d9_loaded(const PS_GPU *g)
 static void rhi_d3d9_command(const PS_GPU *g, uint32_t cc, bool cont, const uint32_t *cb)
 {
    rhi_d3d9_end_upload();
+#if defined(TEXTURE_DUMPING_ENABLED)
+   if (cb)
+      rhi_d3d9_track_written();
+#endif
    if (!cb)
       rhi_d3d9_loaded(g);
    else if (cont || (cc >= 0x20 && cc <= 0x7f))
@@ -2306,6 +2539,12 @@ static void rhi_d3d9_release_all(void)
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_movie);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_movie);
    rhi_d3d9.d3d9_movie_refused = false;
+#if defined(TEXTURE_DUMPING_ENABLED)
+   for (i = 0; i < (RHI_D3D9_3POINT + 1) * 3; i++)
+      RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_replaced[i / 3][i % 3]);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_level);
+   rhi_d3d9.d3d9_replaced_refused = false;
+#endif
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_upload_staged);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_upload);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_move);
@@ -2494,6 +2733,12 @@ failed:
    return false;
 }
 
+#if defined(TEXTURE_DUMPING_ENABLED)
+static void rhi_d3d9_stop_tracking(void);
+static void rhi_d3d9_start_tracking(void);
+static void rhi_d3d9_apply_tracking(void);
+#endif
+
 static void rhi_d3d9_context_reset(void)
 {
    const struct retro_hw_render_interface_d3d9 *iface = NULL;
@@ -2517,6 +2762,11 @@ static void rhi_d3d9_context_reset(void)
 
    iface->lock_context(iface->handle);
    rhi_d3d9_make_all();
+#if defined(TEXTURE_DUMPING_ENABLED)
+   /* (before the game sends its first texture) */
+   rhi_d3d9_start_tracking();
+   rhi_d3d9_apply_tracking();
+#endif
    iface->unlock_context(iface->handle);
 }
 
@@ -2528,6 +2778,10 @@ static void rhi_d3d9_context_destroy(void)
    iface->lock_context(iface->handle);
    iface->set_texture(iface->handle, NULL);
    IDirect3DDevice9_SetTexture(rhi_d3d9.d3d9_device, 0, NULL);
+#if defined(TEXTURE_DUMPING_ENABLED)
+   rhi_d3d9_forget_list();
+   rhi_d3d9_stop_tracking();
+#endif
    rhi_d3d9_release_all();
    iface->unlock_context(iface->handle);
    rhi_d3d9.d3d9_iface  = NULL;
@@ -3044,6 +3298,459 @@ static void rhi_d3d9_take_snapshot(const struct rhi_d3d9_op *op)
       IDirect3DSurface9_Release(copied);
 }
 
+/* After a begin: sampler @sampler reads @texture between its texels, and
+ * past its edges the texels there. */
+static void rhi_d3d9_sample_between(DWORD sampler, IDirect3DTexture9 *texture)
+{
+   IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
+   IDirect3DDevice9_SetTexture(device, sampler, (IDirect3DBaseTexture9 *)texture);
+   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
+   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
+   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_SRGBTEXTURE, FALSE);
+}
+
+#if defined(TEXTURE_DUMPING_ENABLED)
+/* ---- the tracker's images (TTGpuBackend) ----
+ * All of these may come while a command is listed, when the frontend has
+ * the device: each takes it, which one that has it already may do again. */
+
+struct rhi_d3d9_image
+{
+   IDirect3DTexture9 *img_texture;
+   unsigned           img_width, img_height;
+   int                img_levels, img_references;
+};
+/* Upload memory: a texture of the system's, locked while a worker decodes
+ * into it */
+struct TTStaging
+{
+   IDirect3DTexture9 *stg_texture;
+   int                stg_levels;
+   bool               stg_locked;
+};
+
+static void rhi_d3d9_image_lock(void)
+{
+   rhi_d3d9.d3d9_iface->lock_context(rhi_d3d9.d3d9_iface->handle);
+}
+
+static void rhi_d3d9_image_unlock(void)
+{
+   rhi_d3d9.d3d9_iface->unlock_context(rhi_d3d9.d3d9_iface->handle);
+}
+
+static D3DFORMAT rhi_d3d9_image_format(void)
+{
+   return rhi_d3d9.d3d9_no_abgr ? D3DFMT_A8R8G8B8 : D3DFMT_A8B8G8R8;
+}
+
+static struct rhi_d3d9_image *rhi_d3d9_image_new(unsigned width, unsigned height, int levels, bool drawn_on)
+{
+   struct rhi_d3d9_image *image = (struct rhi_d3d9_image *)calloc(1, sizeof(*image));
+   if (!image)
+      return NULL;
+   if (FAILED(IDirect3DDevice9_CreateTexture(rhi_d3d9.d3d9_device, width, height, (UINT)levels,
+               drawn_on ? D3DUSAGE_RENDERTARGET : 0, drawn_on ? D3DFMT_A8R8G8B8 : rhi_d3d9_image_format(),
+               D3DPOOL_DEFAULT, &image->img_texture, NULL)))
+   {
+      free(image);
+      return NULL;
+   }
+   image->img_width      = width;
+   image->img_height     = height;
+   image->img_levels     = levels;
+   image->img_references = 1;
+   return image;
+}
+
+static void rhi_d3d9_staging_unlock(TTStaging *staging)
+{
+   int i;
+   for (i = 0; staging->stg_locked && i < staging->stg_levels; i++)
+      IDirect3DTexture9_UnlockRect(staging->stg_texture, (UINT)i);
+   staging->stg_locked = false;
+}
+
+static TTStaging *rhi_d3d9_staging_alloc(void *ctx, int width, int height, int levels, uint8_t **level_data)
+{
+   TTStaging *staging;
+   int i;
+   (void)ctx;
+   if (rhi_d3d9.d3d9_no_abgr || !(staging = (TTStaging *)calloc(1, sizeof(*staging))))
+      return NULL;
+   rhi_d3d9_image_lock();
+   if (FAILED(IDirect3DDevice9_CreateTexture(rhi_d3d9.d3d9_device, (UINT)width, (UINT)height, (UINT)levels, 0,
+               D3DFMT_A8B8G8R8, D3DPOOL_SYSTEMMEM, &staging->stg_texture, NULL)))
+   {
+      free(staging);
+      staging = NULL;
+   }
+   for (i = 0; staging && i < levels; i++)
+   {
+      D3DLOCKED_RECT locked;
+      const int row = (width >> i) > 1 ? width >> i : 1;
+      const bool done = SUCCEEDED(IDirect3DTexture9_LockRect(staging->stg_texture, (UINT)i, &locked, NULL, 0));
+      if (done)
+      {
+         staging->stg_locked = true;
+         staging->stg_levels = i + 1;
+         level_data[i]       = (uint8_t *)locked.pBits;
+      }
+      /* (the rows are to be one after the other) */
+      if (!done || (locked.Pitch != row * 4 && (height >> i) > 1))
+      {
+         rhi_d3d9_staging_unlock(staging);
+         IDirect3DTexture9_Release(staging->stg_texture);
+         free(staging);
+         staging = NULL;
+      }
+   }
+   rhi_d3d9_image_unlock();
+   return staging;
+}
+
+/* (the runtime keeps what the device has still to copy) */
+static void rhi_d3d9_staging_release(void *ctx, TTStaging *staging)
+{
+   (void)ctx;
+   if (!staging)
+      return;
+   rhi_d3d9_image_lock();
+   rhi_d3d9_staging_unlock(staging);
+   IDirect3DTexture9_Release(staging->stg_texture);
+   rhi_d3d9_image_unlock();
+   free(staging);
+}
+
+static TTGpuImage *rhi_d3d9_image_upload(void *ctx, const LoadedLevels *levels)
+{
+   struct rhi_d3d9_image *image;
+   IDirect3DTexture9     *from = NULL;
+   int i;
+   (void)ctx;
+   if (!levels || levels->count <= 0 || !levels->levels[0].owned_data)
+      return NULL;
+   rhi_d3d9_image_lock();
+   image = rhi_d3d9_image_new((unsigned)levels->levels[0].width, (unsigned)levels->levels[0].height, levels->count, false);
+   if (image && levels->staging)
+   {
+      rhi_d3d9_staging_unlock(levels->staging);
+      from = levels->staging->stg_texture;
+      IDirect3DTexture9_AddRef(from);
+      /* (it may be sent a second time) */
+      IDirect3DTexture9_AddDirtyRect(from, NULL);
+   }
+   else if (image && SUCCEEDED(IDirect3DDevice9_CreateTexture(rhi_d3d9.d3d9_device, image->img_width, image->img_height,
+               (UINT)levels->count, 0, rhi_d3d9_image_format(), D3DPOOL_SYSTEMMEM, &from, NULL)))
+      for (i = 0; i < levels->count; i++)
+      {
+         const LoadedImage *level = &levels->levels[i];
+         D3DLOCKED_RECT locked;
+         int x, y;
+         if (FAILED(IDirect3DTexture9_LockRect(from, (UINT)i, &locked, NULL, 0)))
+            continue;
+         for (y = 0; y < level->height; y++)
+         {
+            const uint8_t *source = level->owned_data + (size_t)y * (size_t)level->width * 4;
+            uint8_t       *target = (uint8_t *)locked.pBits + (ptrdiff_t)y * locked.Pitch;
+            if (!rhi_d3d9.d3d9_no_abgr)
+               memcpy(target, source, (size_t)level->width * 4);
+            else
+               for (x = 0; x < level->width; x++, source += 4, target += 4)
+               {
+                  target[0] = source[2];
+                  target[1] = source[1];
+                  target[2] = source[0];
+                  target[3] = source[3];
+               }
+         }
+         IDirect3DTexture9_UnlockRect(from, (UINT)i);
+      }
+   if (image && (!from || FAILED(IDirect3DDevice9_UpdateTexture(rhi_d3d9.d3d9_device,
+                  (IDirect3DBaseTexture9 *)from, (IDirect3DBaseTexture9 *)image->img_texture))))
+   {
+      IDirect3DTexture9_Release(image->img_texture);
+      free(image);
+      image = NULL;
+   }
+   if (from)
+      IDirect3DTexture9_Release(from);
+   rhi_d3d9_image_unlock();
+   return (TTGpuImage *)image;
+}
+
+static void rhi_d3d9_image_addref(void *ctx, TTGpuImage *of)
+{
+   (void)ctx;
+   if (of)
+      ((struct rhi_d3d9_image *)of)->img_references++;
+}
+
+static void rhi_d3d9_image_release(void *ctx, TTGpuImage *of)
+{
+   struct rhi_d3d9_image *image = (struct rhi_d3d9_image *)of;
+   (void)ctx;
+   if (!image || --image->img_references)
+      return;
+   rhi_d3d9_image_lock();
+   IDirect3DTexture9_Release(image->img_texture);
+   rhi_d3d9_image_unlock();
+   free(image);
+}
+
+static unsigned rhi_d3d9_image_width(void *ctx, TTGpuImage *of)
+{
+   (void)ctx;
+   return of ? ((struct rhi_d3d9_image *)of)->img_width : 0;
+}
+
+static unsigned rhi_d3d9_image_height(void *ctx, TTGpuImage *of)
+{
+   (void)ctx;
+   return of ? ((struct rhi_d3d9_image *)of)->img_height : 0;
+}
+
+static size_t rhi_d3d9_image_bytes(void *ctx, TTGpuImage *of)
+{
+   const size_t bytes = (size_t)rhi_d3d9_image_width(ctx, of) * rhi_d3d9_image_height(ctx, of) * 4;
+   return bytes + bytes / 3;
+}
+
+/* A page of several replacements: cleared to what says that there is none */
+static TTGpuImage *rhi_d3d9_page_begin(void *ctx, TTGpuImage *reuse, int width, int height, int levels)
+{
+   struct rhi_d3d9_image *page = (struct rhi_d3d9_image *)reuse;
+   int i;
+   (void)ctx;
+   rhi_d3d9_image_lock();
+   if (!page || page->img_width != (unsigned)width || page->img_height != (unsigned)height)
+      page = rhi_d3d9_image_new((unsigned)width, (unsigned)height, levels, true);
+   for (i = 0; page && i < page->img_levels; i++)
+   {
+      IDirect3DSurface9 *surface = NULL;
+      if (SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel(page->img_texture, (UINT)i, &surface)) && surface)
+      {
+         IDirect3DDevice9_ColorFill(rhi_d3d9.d3d9_device, surface, NULL, 0xff000000ul);
+         IDirect3DSurface9_Release(surface);
+      }
+   }
+   rhi_d3d9_image_unlock();
+   return (TTGpuImage *)page;
+}
+
+/* (Only from texture_tracker_on_queues_reset, which is in a scene.) Drawn,
+ * as Direct3D 9 stretches nothing from a texture that is not drawn on. */
+static void rhi_d3d9_page_blit(void *ctx, TTGpuImage *to, TTGpuImage *of, const TTPageBlit *blit)
+{
+   IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
+   const struct rhi_d3d9_image *page = (const struct rhi_d3d9_image *)to, *source = (const struct rhi_d3d9_image *)of;
+   float which[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+   int x = blit->dst_x, y = blit->dst_y, width = blit->dst_w, height = blit->dst_h, i;
+   (void)ctx;
+   if (!page || !source || !rhi_d3d9.d3d9_ps_level)
+      return;
+   rhi_d3d9_image_lock();
+   for (i = 0; i < page->img_levels; i++)
+   {
+      const unsigned across = page->img_width >> i ? page->img_width >> i : 1;
+      const unsigned down   = page->img_height >> i ? page->img_height >> i : 1;
+      IDirect3DSurface9 *surface = NULL;
+      int level = i - blit->full_res_levels;
+      if (level < 0)
+         level = 0;
+      if (level >= source->img_levels)
+         level = source->img_levels - 1;
+      if (SUCCEEDED(IDirect3DTexture9_GetSurfaceLevel(page->img_texture, (UINT)i, &surface)) && surface)
+      {
+         const unsigned wide = source->img_width >> level ? source->img_width >> level : 1;
+         const unsigned high = source->img_height >> level ? source->img_height >> level : 1;
+         const int u = blit->src_x >> level, v = blit->src_y >> level;
+         rhi_d3d9_begin(page->img_texture, across, down, rhi_d3d9.d3d9_ps_level, source->img_texture,
+               1.0f / (float)wide, 1.0f / (float)high);
+         which[0] = (float)level;
+         IDirect3DDevice9_SetPixelShaderConstantF(device, 1, which, 1);
+         rhi_d3d9_sample_between(0, source->img_texture);
+         IDirect3DDevice9_SetSamplerState(device, 0, D3DSAMP_MIPFILTER, D3DTEXF_POINT);
+         IDirect3DDevice9_SetSamplerState(device, 0, D3DSAMP_MAXMIPLEVEL, 0);
+         IDirect3DDevice9_SetRenderTarget(device, 0, surface);
+         rhi_d3d9_rect((float)x, (float)y, (float)(x + width), (float)(y + height), (float)u, (float)v,
+               (float)(u + (blit->src_w >> level)), (float)(v + (blit->src_h >> level)));
+         IDirect3DSurface9_Release(surface);
+      }
+      x    >>= 1;
+      y    >>= 1;
+      width  = width  >> 1 > 1 ? width  >> 1 : 1;
+      height = height >> 1 > 1 ? height >> 1 : 1;
+   }
+   IDirect3DDevice9_SetSamplerState(device, 0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+   IDirect3DDevice9_SetTexture(device, 0, NULL);
+   rhi_d3d9_image_unlock();
+}
+
+static void rhi_d3d9_page_end(void *ctx, TTGpuImage *page)
+{
+   (void)ctx;
+   (void)page;
+}
+
+/* With the device held and nothing listed: no textures are followed */
+static void rhi_d3d9_stop_tracking(void)
+{
+   unsigned i;
+   if (!rhi_d3d9.d3d9_tracker)
+      return;
+   for (i = 0; i < RHI_D3D9_KEPT; i++)
+   {
+      if (rhi_d3d9.d3d9_kept[i].kept_tracked)
+         texture_tracker_vram_free(rhi_d3d9.d3d9_kept[i].kept_tracked);
+      rhi_d3d9.d3d9_kept[i].kept_tracked  = NULL;
+      rhi_d3d9.d3d9_kept[i].kept_tracking = false;
+   }
+   texture_tracker_free(rhi_d3d9.d3d9_tracker);
+   rhi_d3d9.d3d9_tracker          = NULL;
+   rhi_d3d9.d3d9_track_uploading  = false;
+   rhi_d3d9.d3d9_replaced         = hd_handle_make_none();
+}
+
+/* With the device held and nothing listed: textures are followed from here
+ * on, if they are to be */
+static void rhi_d3d9_start_tracking(void)
+{
+   static const DWORD *const code[RHI_D3D9_3POINT + 1][3] = {
+      { rhi_d3d9_code_ps_hd4, rhi_d3d9_code_ps_hd8, rhi_d3d9_code_ps_hd15 },
+      { rhi_d3d9_code_ps_hd4_linear, rhi_d3d9_code_ps_hd8_linear, rhi_d3d9_code_ps_hd15_linear },
+      { rhi_d3d9_code_ps_hd4_3point, rhi_d3d9_code_ps_hd8_3point, rhi_d3d9_code_ps_hd15_3point }
+   };
+   static const TTRect all = { 0, 0, RHI_D3D9_VRAM_W, RHI_D3D9_VRAM_H };
+   TTGpuBackend backend;
+   IDirect3DTexture9 *test = NULL;
+   IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
+   unsigned i;
+   if (!rhi_d3d9.d3d9_track_wanted || !rhi_d3d9.d3d9_scale)
+      return;
+   if (!rhi_d3d9.d3d9_ps_level && FAILED(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_level,
+               &rhi_d3d9.d3d9_ps_level)))
+      rhi_d3d9.d3d9_ps_level = NULL;
+   if (!rhi_d3d9.d3d9_ps_replaced[0][0] && !rhi_d3d9.d3d9_replaced_refused)
+      for (i = 0; i < (RHI_D3D9_3POINT + 1) * 3; i++)
+         if (FAILED(IDirect3DDevice9_CreatePixelShader(device, code[i / 3][i % 3], &rhi_d3d9.d3d9_ps_replaced[i / 3][i % 3])))
+         {
+            /* (they are about as long as shader model 3 is sure to take) */
+            rhi_d3d9.d3d9_ps_replaced[i / 3][i % 3] = NULL;
+            if (!rhi_d3d9.d3d9_replaced_refused && log_cb)
+               log_cb(RETRO_LOG_WARN, "[D3D9] the device does not take all of the shaders for replaced textures\n");
+            rhi_d3d9.d3d9_replaced_refused = true;
+         }
+   if (rhi_d3d9.d3d9_tracker)
+      return;
+   rhi_d3d9.d3d9_no_abgr = FAILED(IDirect3DDevice9_CreateTexture(device, 4, 4, 1, 0, D3DFMT_A8B8G8R8,
+            D3DPOOL_DEFAULT, &test, NULL));
+   if (test)
+      IDirect3DTexture9_Release(test);
+   backend.ctx              = &rhi_d3d9;
+   backend.upload_levels    = rhi_d3d9_image_upload;
+   backend.image_addref     = rhi_d3d9_image_addref;
+   backend.image_release    = rhi_d3d9_image_release;
+   backend.image_width      = rhi_d3d9_image_width;
+   backend.image_height     = rhi_d3d9_image_height;
+   backend.image_vram_bytes = rhi_d3d9_image_bytes;
+   backend.page_begin       = rhi_d3d9_page_begin;
+   backend.page_blit        = rhi_d3d9_page_blit;
+   backend.page_end         = rhi_d3d9_page_end;
+   backend.staging_alloc    = rhi_d3d9_staging_alloc;
+   backend.staging_release  = rhi_d3d9_staging_release;
+   texture_tracker_set_texture_dir_mode(rhi_d3d9.d3d9_track_folder);
+   rhi_d3d9.d3d9_track_folder_used = rhi_d3d9.d3d9_track_folder;
+   if (!(rhi_d3d9.d3d9_tracker = texture_tracker_new(&backend, NULL)))
+      return;
+   /* It starts from VRAM as it is: palettes sent once would be blank. */
+   texture_tracker_upload(rhi_d3d9.d3d9_tracker, all, GPU_get_vram(), 0);
+   rhi_d3d9.d3d9_track_row0    = RHI_D3D9_VRAM_H;
+   rhi_d3d9.d3d9_track_row1    = 0;
+   rhi_d3d9.d3d9_track_changed = true;
+}
+
+/* With the device held: the options, where they changed */
+static void rhi_d3d9_apply_tracking(void)
+{
+   if (rhi_d3d9.d3d9_tracker && rhi_d3d9.d3d9_track_changed)
+   {
+      rhi_d3d9.d3d9_track_changed = false;
+      if (rhi_d3d9.d3d9_track_folder != rhi_d3d9.d3d9_track_folder_used)
+      {
+         texture_tracker_set_texture_dir_mode(rhi_d3d9.d3d9_track_folder);
+         texture_tracker_reload_textures_from_disk(rhi_d3d9.d3d9_tracker);
+         rhi_d3d9.d3d9_track_folder_used = rhi_d3d9.d3d9_track_folder;
+      }
+      texture_tracker_set_config(rhi_d3d9.d3d9_tracker, &rhi_d3d9.d3d9_track_config);
+      texture_tracker_set_cache_budgets(rhi_d3d9.d3d9_tracker, rhi_d3d9.d3d9_track_ram, rhi_d3d9.d3d9_track_vram);
+      texture_tracker_ensure_directories(rhi_d3d9.d3d9_tracker, rhi_d3d9.d3d9_track_config.dump_enabled,
+            rhi_d3d9.d3d9_replace_wanted);
+   }
+}
+
+/* With the device held, in a scene and nothing listed: a frame has gone
+ * by for the tracker, and Track Textures may have been switched. */
+static void rhi_d3d9_track_frame(void)
+{
+   if (!rhi_d3d9.d3d9_track_wanted)
+   {
+      rhi_d3d9_stop_tracking();
+      return;
+   }
+   rhi_d3d9_start_tracking();
+   if (!rhi_d3d9.d3d9_tracker)
+      return;
+   rhi_d3d9_apply_tracking();
+   texture_tracker_on_queues_reset(rhi_d3d9.d3d9_tracker);
+   texture_tracker_endFrame(rhi_d3d9.d3d9_tracker);
+}
+
+/* With the device held: the replacement @handle is for, as s1, and what
+ * draw.ps.asm goes by, for a texture of @shift texels' bits to a word. Its
+ * image comes back with a reference that is the caller's. */
+static TTGpuImage *rhi_d3d9_bind_replaced(HdTextureHandle handle, unsigned shift)
+{
+   IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
+   const HdTexture replaced = texture_tracker_get_hd_texture(rhi_d3d9.d3d9_tracker, handle);
+   const struct rhi_d3d9_image *image = (const struct rhi_d3d9_image *)replaced.texture;
+   const int across = replaced.texel_rect.width / replaced.vram_rect.width;
+   const int down   = replaced.texel_rect.height / replaced.vram_rect.height;
+   float constants[3][4];
+   int   repeat[4] = { 1, 0, 0, 0 };
+   int   last = 0, most = across >> shift < down ? across >> shift : down;
+   if (!image)
+      return NULL;
+   while ((2 << last) <= most)
+      last++;
+   if (last)
+      repeat[0] = 2;
+   constants[0][0] = (float)across;
+   constants[0][1] = (float)down;
+   constants[0][2] = 1.0f / (float)(1u << shift);
+   constants[0][3] = (float)last;
+   constants[1][0] = (float)replaced.texel_rect.x;
+   constants[1][1] = (float)replaced.texel_rect.y;
+   constants[1][2] = (float)replaced.texel_rect.width;
+   constants[1][3] = (float)replaced.texel_rect.height;
+   constants[2][0] = (float)replaced.vram_rect.x;
+   constants[2][1] = (float)replaced.vram_rect.y;
+   constants[2][2] = (float)image->img_width;
+   constants[2][3] = (float)image->img_height;
+   IDirect3DDevice9_SetPixelShaderConstantF(device, 15, constants[0], 3);
+   IDirect3DDevice9_SetPixelShaderConstantI(device, 0, repeat, 1);
+   rhi_d3d9_sample_between(1, image->img_texture);
+   IDirect3DDevice9_SetSamplerState(device, 1, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+   IDirect3DDevice9_SetSamplerState(device, 1, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+   IDirect3DDevice9_SetSamplerState(device, 1, D3DSAMP_MIPFILTER, D3DTEXF_POINT);
+   IDirect3DDevice9_SetSamplerState(device, 1, D3DSAMP_MAXMIPLEVEL, 0);
+   return replaced.texture;
+}
+#endif
+
 /* With the device held and the VRAM texture brought up to date: the list
  * is gone through, and emptied. */
 static void rhi_d3d9_run_list(void)
@@ -3061,6 +3768,11 @@ static void rhi_d3d9_run_list(void)
    uint32_t written[RHI_D3D9_BLOCK_ROWS];
    unsigned i, areas = 0, group = 0, buffered = 0;
    bool     drawing = false, testing = false;
+#if defined(TEXTURE_DUMPING_ENABLED)
+   TTGpuImage     *replaced = NULL;
+   HdTextureHandle replaced_by = hd_handle_make_none();
+   unsigned        replaced_draw = RHI_D3D9_DRAWS;
+#endif
 
    memset(&clipped, 0, sizeof(clipped));
    memset(written, 0, sizeof(written));
@@ -3121,11 +3833,30 @@ static void rhi_d3d9_run_list(void)
       {
          IDirect3DVertexShader9 *const shades_vertex = op->op_draw == RHI_D3D9_DRAW_PLAIN
             ? rhi_d3d9.d3d9_vs_color : rhi_d3d9.d3d9_vs_texture;
-         IDirect3DPixelShader9 *const shades_pixel = rhi_d3d9.d3d9_ps_draw[op->op_filter][op->op_draw];
+         IDirect3DPixelShader9 *shades_pixel = rhi_d3d9.d3d9_ps_draw[op->op_filter][op->op_draw];
          float constants[4];
          RECT  clip;
          rhi_d3d9_draw_areas(areas);
          areas = 0;
+#if defined(TEXTURE_DUMPING_ENABLED)
+         if (!hd_handle_is_none(&op->op_replaced))
+         {
+            const unsigned kind = op->op_draw - RHI_D3D9_DRAW_4BPP;
+            IDirect3DPixelShader9 *shades = op->op_filter <= RHI_D3D9_3POINT
+               ? rhi_d3d9.d3d9_ps_replaced[op->op_filter][kind] : NULL;
+            if (!shades)
+               shades = rhi_d3d9.d3d9_ps_replaced[RHI_D3D9_NEAREST][kind];
+            if (shades && (!replaced || replaced_draw != op->op_draw || hd_handle_ne(&replaced_by, &op->op_replaced)))
+            {
+               rhi_d3d9_image_release(NULL, replaced);
+               replaced      = rhi_d3d9_bind_replaced(op->op_replaced, 2 - kind);
+               replaced_by   = op->op_replaced;
+               replaced_draw = op->op_draw;
+            }
+            if (shades && replaced)
+               shades_pixel = shades;
+         }
+#endif
          if (i >= buffered && (buffered = rhi_d3d9_buffer_vertices(i)) <= i)
             continue;
          if (!drawing)
@@ -3224,6 +3955,13 @@ static void rhi_d3d9_run_list(void)
    }
    rhi_d3d9_draw_areas(areas);
    IDirect3DDevice9_SetStreamSource(device, 0, NULL, 0, 0);
+#if defined(TEXTURE_DUMPING_ENABLED)
+   if (replaced)
+   {
+      IDirect3DDevice9_SetTexture(device, 1, NULL);
+      rhi_d3d9_image_release(NULL, replaced);
+   }
+#endif
    for (i = 0; i < RHI_D3D9_KEPT * RHI_D3D9_BLOCK_ROWS; i++)
       rhi_d3d9.d3d9_kept[i / RHI_D3D9_BLOCK_ROWS].kept_changed[i % RHI_D3D9_BLOCK_ROWS]
          |= written[i % RHI_D3D9_BLOCK_ROWS];
@@ -3343,20 +4081,6 @@ static unsigned rhi_d3d9_smooths(void)
    rhi_d3d9_release_smoothing();
    rhi_d3d9.d3d9_smooth_refused = true;
    return 0;
-}
-
-/* After a begin: sampler @sampler reads @texture between its texels, and
- * past its edges the texels there. */
-static void rhi_d3d9_sample_between(DWORD sampler, IDirect3DTexture9 *texture)
-{
-   IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
-   IDirect3DDevice9_SetTexture(device, sampler, (IDirect3DBaseTexture9 *)texture);
-   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_MINFILTER, D3DTEXF_LINEAR);
-   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR);
-   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
-   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-   IDirect3DDevice9_SetSamplerState(device, sampler, D3DSAMP_SRGBTEXTURE, FALSE);
 }
 
 /* The last place to read at in @width by @height native pixels from the
@@ -3725,6 +4449,9 @@ void rhi_d3d9_finalize_frame(const void *fb, unsigned width,
 
    /* (the software rasterizer's VRAM, whole: this waits for its thread) */
    rhi_d3d9_end_upload();
+#if defined(TEXTURE_DUMPING_ENABLED)
+   rhi_d3d9_track_written();
+#endif
    rhi_d3d9_mark_written_rows();
    vram  = rhi_d3d9.d3d9_any_marked ? GPU_get_vram() : NULL;
    index = iface->get_sync_index(iface->handle);
@@ -3739,6 +4466,9 @@ void rhi_d3d9_finalize_frame(const void *fb, unsigned width,
          rhi_d3d9_bring_vram_over(vram, rhi_d3d9.d3d9_picture_whole);
       rhi_d3d9.d3d9_picture_whole = false;
       rhi_d3d9_run_list();
+#if defined(TEXTURE_DUMPING_ENABLED)
+      rhi_d3d9_track_frame();
+#endif
       /* A transfer that goes on writes its rows before anything the next
        * list will have. */
       rhi_d3d9.d3d9_transfer_coming = GPU_TransferRows(&transfer_y, &transfer_height);
@@ -3871,6 +4601,10 @@ bool rhi_d3d9_snapshot_save(uint32_t *slot, uint32_t *gen)
    kept->kept_quad_draw  = rhi_d3d9.d3d9_quad_draw;
    kept->kept_quad_blend = rhi_d3d9.d3d9_quad_blend;
    kept->kept_quad_taken = rhi_d3d9.d3d9_quad_taken;
+#if defined(TEXTURE_DUMPING_ENABLED)
+   rhi_d3d9_track_written();
+   kept->kept_tracking = rhi_d3d9.d3d9_tracker && texture_tracker_vram_keep(rhi_d3d9.d3d9_tracker, &kept->kept_tracked);
+#endif
    if (!++generation)
       generation++;
    kept->kept_generation = generation;
@@ -3909,6 +4643,15 @@ bool rhi_d3d9_snapshot_restore(uint32_t slot, uint32_t gen)
    rhi_d3d9.d3d9_quad_draw  = kept->kept_quad_draw;
    rhi_d3d9.d3d9_quad_blend = kept->kept_quad_blend;
    rhi_d3d9.d3d9_quad_taken = kept->kept_quad_taken;
+#if defined(TEXTURE_DUMPING_ENABLED)
+   /* (without that it starts over from the rows the load has changed) */
+   if (rhi_d3d9.d3d9_tracker && kept->kept_tracking)
+   {
+      texture_tracker_vram_restore(rhi_d3d9.d3d9_tracker, kept->kept_tracked);
+      rhi_d3d9.d3d9_track_row0 = RHI_D3D9_VRAM_H;
+      rhi_d3d9.d3d9_track_row1 = 0;
+   }
+#endif
    if (rhi_d3d9.d3d9_transfer_coming)
       rhi_d3d9_left_upload();
    rhi_d3d9.d3d9_ops_at_frame = rhi_d3d9.d3d9_op_count;

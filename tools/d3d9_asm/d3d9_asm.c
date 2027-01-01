@@ -442,7 +442,7 @@ static int defined(const char *name, char defs[MAX_DEFS][64], int n_defs)
    return 0;
 }
 
-#define MAX_MACROS     24
+#define MAX_MACROS     32
 #define MAX_PARAMETERS 20
 #define MAX_USES       4
 static struct { char name[64], text[16384], parameters[MAX_PARAMETERS][32]; int n_parameters; } macros[MAX_MACROS];
