@@ -285,3 +285,26 @@ wo_clrot:
 	lw	$v0, 20($sp)
 	jr	$ra
 	addiu	$sp, $sp, 24
+
+/* The library's wait for the GPU and its queue of drawing (DrawSync and
+ * what is queued behind another) looks at the count of vertical blanks
+ * each turn, VSync(-1) at 0x8006a2d4, for when to give up. Nothing it waits
+ * for comes before the console's next event: the core lets the time to it
+ * pass (PATCH_MANAGER_IDLE_PORT of patch_manager.h), a turn an event. The
+ * count is wo_vsync's: half the vertical blanks' for each of wo.n, all of
+ * them below 2. Offset in struct wo_fps: n 0. */
+	.globl wo_gpuwait
+wo_gpuwait:
+	lui	$at, 0x1f80
+	sw	$zero, 0x2060($at)
+	lui	$v1, %hi(wo)
+	lw	$v1, %lo(wo)($v1)
+	lui	$v0, 0x8008
+	lw	$v0, -0x2fb4($v0)
+	sltiu	$at, $v1, 2
+	bne	$at, $zero, 1f
+	sll	$a0, $v0, 1
+	divu	$zero, $a0, $v1
+	mflo	$v0
+1:	jr	$ra
+	nop

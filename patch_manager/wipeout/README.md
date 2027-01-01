@@ -55,6 +55,13 @@ fields, or three when drawing took longer. `VSync` is 0x8006C208, its
 count of vertical blanks at 0x8007D04C. `ClearOTag` is 0x80068090,
 `AddPrim` 0x8006A650.
 
+`DrawSync` and the library's queue of drawing wait in loops that look at
+`VSync(-1)` each turn (0x8006A2C8, the call at 0x8006A2D4) for when to
+give up, the limit set by the one at 0x8006A29C. With FPS Unlock the call
+in the loop is `wo_gpuwait`: the count alone, and the time to the
+console's next event passed through `PATCH_MANAGER_IDLE_PORT`, so a turn
+of the wait is run once an event.
+
 The race's drawing: the HUD 0x80035380, the mirror 0x80037A04, the sky
 0x80045258, the track from inside the ship 0x8001F774 and from behind it
 0x8001FF54, the haze 0x80044710, the other ships 0x80021D7C, the scenery

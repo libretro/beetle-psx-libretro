@@ -43,6 +43,12 @@ $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} \
    -o tools/patch_manager/wo_xram_test tools/patch_manager/wo_xram_test.c
 ${RUN:-} tools/patch_manager/wo_xram_test
 
+# A patch's wait for the GPU, its R3000 code run on the host
+$CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -Ilibretro-common/include \
+   -o tools/patch_manager/gpu_wait_test tools/patch_manager/gpu_wait_test.c \
+   patch_manager/patch_manager.c
+${RUN:-} tools/patch_manager/gpu_wait_test
+
 # The order split terrain and its objects are drawn in, the patch's own
 # R3000 code for every version, run on the host
 $CC -std=c89 -pedantic -Wall -O1 ${SANITIZE:-} -Ilibretro-common/include \

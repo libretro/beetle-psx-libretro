@@ -2106,7 +2106,10 @@ static const patch_manager_write_t scus94301_fps_writes[] = {
    {0x80048E38u, WO_VSYNC, WO_OLD}, {0x80048EBCu, WO_VSYNC, WO_OLD},
    {0x80048F98u, WO_VSYNC, WO_OLD}, {0x8004EA28u, WO_VSYNC, WO_OLD},
    {0x8004F648u, WO_VSYNC, WO_OLD}, {0x800560DCu, WO_VSYNC, WO_OLD},
-   {0x8006A29Cu, WO_VSYNC, WO_OLD}, {0x8006A2D4u, WO_VSYNC, WO_OLD},
+   {0x8006A29Cu, WO_VSYNC, WO_OLD},
+   /* (the look at the time in each turn of the library's wait for the
+    * GPU: until the console's next event) */
+   {0x8006A2D4u, JAL(WO_GPUWAIT), WO_OLD},
    {0x800725DCu, WO_VSYNC, WO_OLD}, {0x80072610u, WO_VSYNC, WO_OLD},
    {0x800727FCu, WO_VSYNC, WO_OLD}, {0x8007282Cu, WO_VSYNC, WO_OLD},
    {0x80072BA8u, WO_VSYNC, WO_OLD}, {0x80072BE8u, WO_VSYNC, WO_OLD},

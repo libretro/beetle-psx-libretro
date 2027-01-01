@@ -41,7 +41,7 @@ V3_WORDS, V3_CRC = 1595, 0xC837642C
 if len(code) < 4 * V3_WORDS or zlib.crc32(code[:4 * V3_WORDS]) != V3_CRC:
     sys.exit("the third version's words have changed")
 EXT = ("wo_gate", "wo_keywait", "wo_flipwait2", "wo_mat2", "wo_flip2",
-       "wo_clrot")
+       "wo_clrot", "wo_gpuwait")
 
 # More of the added code, in a stretch of the game's own code that nothing
 # in the game reaches: 0x800613B4..0x8006270C (Main.c's
