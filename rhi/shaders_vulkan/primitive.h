@@ -124,12 +124,21 @@ void primitive_line_coverage()
 		discard;
 }
 
+/* What the console interpolates is rounded to a byte, and then what is made
+ * of it cut: without that a gradient is half a code darker. The fp16 target
+ * keeps what is between two. */
+highp vec3 primitive_color8(highp vec3 color)
+{
+	/* (just between two it is the upper one, on every GPU) */
+	return FRAMEBUFFER_FLOAT16 != 0 ? color : nearest_color8(color + 0.001 / 255.0);
+}
+
 highp vec3 primitive_color()
 {
 	/* The CPU only builds color planes for native-color draws at 1x. */
 	if (SCALE != 1 || !primitive_native_color() ||
 		(uint(vParam.z) & PARAM_FIXED_COLOR) == 0u)
-		return vColor.rgb;
+		return primitive_color8(vColor.rgb);
 
 	/* Native integer pixel coordinates; CPU slopes are truncated to 12
 	 * fractional bits and the origin already includes the half-code bias.

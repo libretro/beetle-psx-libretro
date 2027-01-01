@@ -35,11 +35,26 @@ layout(push_constant, std430) uniform Registers
 #endif
 } registers;
 
+/* A level between its texels, up to half of one from the edge of what is
+ * displayed. uv_min and uv_max are half a native pixel inside that, and a
+ * texel of a level is 2^(level - max_bias) native pixels. */
+highp vec3 level_color(float level)
+{
+	highp vec2 inset = vec2(0.5 / 1024.0, 0.5 / 512.0) *
+		(exp2(level - registers.max_bias) - 1.0);
+	return textureLod(uTexture, clamp(vUV, registers.uv_min + inset,
+		registers.uv_max - inset), level).rgb;
+}
+
 void main()
 {
 	vec2 lod_uv = clamp(vUV, registers.uv_min, registers.uv_max);
 	float b = textureLod(uLOD, lod_uv, 0.0).x;
-	highp vec3 rgb = textureLod(uTexture, lod_uv, registers.max_bias * b).rgb;
+	float lod = registers.max_bias * b;
+	float level = floor(lod);
+	highp vec3 rgb = level_color(level);
+	if (lod > level)
+		rgb = mix(rgb, level_color(level + 1.0), lod - level);
 #if defined(HDR)
 	/* The trilinear resolve interpolates the 8-bit source, producing
 	 * sub-8-bit precision that 10-bit output preserves - so no debanding is

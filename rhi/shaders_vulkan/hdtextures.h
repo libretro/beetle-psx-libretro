@@ -172,7 +172,9 @@ vec4 sample_hd_texture_trilinear(vec2 uv /* sd */, out bool valid) {
 	ivec2 vram_to_local = ivec2(1 << (vParam.z & 3), 1);
 
     vec2 hd_uv = uv / vec2(vram_to_local) * (push.hd_texture_texel_rect.zw / push.hd_texture_vram_rect.zw);
-    float lod = textureQueryLod(uHighResTexture, hd_uv / vec2(texture_size)).y;
+    /* (below 0 it is enlarged: the largest level alone, not its fraction of
+     * the next) */
+    float lod = max(textureQueryLod(uHighResTexture, hd_uv / vec2(texture_size)).y, 0.0);
     int lod_low = int(lod);
     int lod_high = lod_low + 1;
     float t = fract(lod);

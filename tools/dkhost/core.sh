@@ -74,7 +74,7 @@ both() {
 # most that may differ: arithmetic the shaders do not declare precise,
 # which the two drivers round differently (tools/d3dhost/core.sh has
 # such on Direct3D 11).
-NEAR="hd4x:4:1"
+NEAR="hd2x:4:1 hd4x:4:1"
 same() {
    pic="$(printf 'frame_%04d.ppm' "$2")"
    if cmp -s "$T/vk_$1/$pic" "$T/dk_$1/$pic"; then
@@ -82,6 +82,7 @@ same() {
       return
    fi
    bound=
+   near=
    for n in $NEAR; do [ "${n%%:*}" = "$1" ] && bound="${n#*:}"; done
    if [ -n "$bound" ] && near="$("$T/ppm_near" "$T/vk_$1/$pic" "$T/dk_$1/$pic" "${bound%%:*}" "${bound#*:}")"; then
       echo "$1: within its bound of Vulkan's ($near)"

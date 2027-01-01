@@ -154,8 +154,7 @@ void primitive_source(out vec4 source, out bool enhanced_texel,
 	/* 0x2000 carries the GP0 raw-texture bit. Do not infer this from a
 	 * neutral vertex colour: 0x808080 is also valid modulated input. */
 	raw_texture = (uint(vParam.z) & 0x2000u) != 0u;
-	if (!enhanced_texel)
-		shade_color = primitive_color();
+	shade_color = enhanced_texel ? primitive_color8(vColor.rgb) : primitive_color();
 	bool framebuffer_feedback =
 		(uint(vParam.z) & PARAM_FRAMEBUFFER_FEEDBACK) != 0u;
 	if (framebuffer_feedback)

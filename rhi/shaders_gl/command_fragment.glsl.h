@@ -113,7 +113,10 @@ STRINGIZE(
 )
 #endif
 STRINGIZE(
-   return frag_shading_color;
+   // (rounded to a byte, as the console does; HDR keeps what is between)
+   if (native_rgb5 == 0u && byte_color_storage == 0u)
+      return frag_shading_color;
+   return floor(max(frag_shading_color, vec3(0.0)) * 255.0 + vec3(0.501)) / 255.0;
 }
 // Texture page: base offset for texture lookup.
 flat in uvec2 frag_texture_page;

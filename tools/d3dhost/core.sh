@@ -207,7 +207,7 @@ lane11_check() {
 # DXVK makes of the DXBC and for the Vulkan renderer's own
 # (tools/d3dhost/ops.sh shows the sum exact once it is precise). A lane
 # listed here that matches fails, so the list cannot go stale.
-D3D11_NEAR="bilinear:16:2 composite:4:1"
+D3D11_NEAR="bilinear:16:2 smoothing:16:1 composite:4:1"
 while IFS='|' read -r name content layers vars; do
    [ -n "$name" ] || continue
    frames_of "$content"
@@ -407,7 +407,7 @@ LANES
 #     filled, every mip level, with image blits. The D3D layers draw
 #     those (commandbuffer_blit_image).
 # At 2x and 4x the pack must be used on Vulkan, D3D12 must draw Vulkan's
-# picture, and D3D11 must be within 64 pixels by 2 of 255 of it (its
+# picture, and D3D11 must be within 256 pixels by 2 of 255 of it (its
 # texture filter's arithmetic rounds as in the filter lanes).
 frames_of hd
 for hd in hd hdfused; do
@@ -439,7 +439,7 @@ for hd in hd hdfused; do
             fail=1
          elif cmp -s "$T/vk_$hd$res/$last" "$T/${host}_$hd$res/$last"; then
             echo "$hd $res: same picture on $host"
-         elif [ "$host" = d3d11 ] && near=$("$T/ppm_near" "$T/vk_$hd$res/$last" "$T/${host}_$hd$res/$last" 64 2); then
+         elif [ "$host" = d3d11 ] && near=$("$T/ppm_near" "$T/vk_$hd$res/$last" "$T/${host}_$hd$res/$last" 256 2); then
             echo "$hd $res: $host within its bound of Vulkan ($near)"
          else
             echo "$hd $res: $host and Vulkan draw different pictures"

@@ -4,9 +4,7 @@
 #
 # - The picture is Vulkan's, a few levels of rounding apart, at more than one
 #   resolution, with and without multisampling, a texture filter, the video
-#   cable and HDR output, and is not the one without the option. (All but the
-#   outermost native pixel: Vulkan repeats half of that in Adaptive
-#   Smoothing.)
+#   cable and HDR output, and is not the one without the option.
 # - A picture of the option switched to, or of the resolution, while a game
 #   runs is the one it would have had from the start.
 #
@@ -57,10 +55,6 @@ w, h, p = picture(ours)
 W, H, q = picture(theirs)
 if (w, h) != (W, H):
     sys.exit('%s: %dx%d, not %dx%d' % (what, w, h, W, H))
-s = h // 240
-inside = lambda d: b''.join(d[(y * w + s) * 3:(y * w + w - s) * 3]
-                            for y in range(s, h - s))
-p, q = inside(p), inside(q)
 bad = sum(abs(a - b) > int(most) for a, b in zip(p, q))
 line = '%s, %dx%d: %d of %d bytes are more than %s apart' % (
     what, w, h, bad, len(p), most)
@@ -68,7 +62,7 @@ ok = bad <= (len(p) // 100000 if int(most) else 0) and any(p)
 if len(sys.argv) > 7:
     W, H, r = picture(sys.argv[7])
     if (w, h) == (W, H):
-        moved = sum(abs(a - b) > int(most) for a, b in zip(p, inside(r)))
+        moved = sum(abs(a - b) > int(most) for a, b in zip(p, r))
         line += '; %d from the one without' % moved
         ok = ok and moved > len(p) // 50
     else:
