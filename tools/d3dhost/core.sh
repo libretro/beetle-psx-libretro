@@ -917,7 +917,7 @@ two lane9depth groups 0
 two_end
 menu9() { tr -d '\r' < "$T/$1.log" | grep "not in the menu: ${P}_$2\$" > /dev/null; }
 menu9_ok=1
-for option9 in depth filter filter_exclude_sprite filter_exclude_2d_polygon image_offset_cycles pgxp_vertex; do
+for option9 in depth super_sampling filter filter_exclude_sprite filter_exclude_2d_polygon image_offset_cycles pgxp_vertex; do
    menu9 d3d9_d3d9-shapes "$option9" && { echo "d3d9-menu: $option9 is not in the menu"; menu9_ok=0; }
    menu9 ref9_d3d9-shapes "$option9" || { echo "d3d9-menu: $option9 is in the software renderer's menu"; menu9_ok=0; }
 done
@@ -1067,6 +1067,14 @@ for f9 in bilinear 3-point; do
    two lane9gl "d3d9-filtered-blend-$f9-4x" "$Q;${P}_internal_resolution=4x;${P}_depth=32bpp;${P}_filter=$f9" mix9sprites 4
    two lane9gl "d3d9-odd-sprite-$f9" "$Q;${P}_depth=32bpp;${P}_filter=$f9" mix9odd 4
 done
+# Supersampling: native pixels, each the average of all that is drawn of it,
+# as light. Once with the curve that has a straight part near black, once
+# switched on in play and once with the device reset.
+S9="$Q;${P}_super_sampling=enabled"
+two lane9gl d3d9-supersampled-2x "$S9;${P}_internal_resolution=2x" mix9blend 4
+two lane9gl d3d9-supersampled-8x-32bpp "$S9;${P}_internal_resolution=8x;${P}_depth=32bpp" mix9blend 4
+two lane9gl d3d9-supersampled-srgb "$S9;${P}_internal_resolution=4x;${P}_hdr_sdr_gamma=srgb" mix9blend 4
+two lane9gl d3d9-supersampled-reset "$S9;${P}_internal_resolution=4x" shown 4 D3D9HOST_RESET_AT=17
 # Slanted triangles at 1x have the texel the console steps to: of the noise
 # another texel is another colour.
 mix9 mix9slanted tex 1

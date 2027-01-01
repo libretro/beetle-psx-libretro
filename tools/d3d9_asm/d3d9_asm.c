@@ -188,7 +188,8 @@ static const struct { const char *name; unsigned opcode; int has_dest; int sourc
    { "dp3", 8, 1, 2 },   { "dp4", 9, 1, 2 },   { "min", 10, 1, 2 },  { "max", 11, 1, 2 },
    { "slt", 12, 1, 2 },  { "sge", 13, 1, 2 },  { "exp", 14, 1, 1 },  { "log", 15, 1, 1 },
    { "lrp", 18, 1, 3 },  { "frc", 19, 1, 1 },  { "pow", 32, 1, 2 },  { "abs", 35, 1, 1 },
-   { "nrm", 36, 1, 1 },  { "if", 40, 0, 1 },   { "else", 42, 0, 0 }, { "endif", 43, 0, 0 },
+   { "nrm", 36, 1, 1 },  { "rep", 38, 0, 1 },  { "endrep", 39, 0, 0 },
+   { "if", 40, 0, 1 },   { "else", 42, 0, 0 }, { "endif", 43, 0, 0 },
    { "texkill", 65, 1, 0 }, { "texld", 66, 1, 2 }, { "cmp", 88, 1, 3 }, { "dp2add", 90, 1, 3 },
    { "dsx", 91, 1, 1 },  { "dsy", 92, 1, 1 },  { "texldl", 95, 1, 2 }
 };
@@ -242,13 +243,16 @@ static char *trim(char *s)
 }
 
 /* One line, already without its comment: "mnemonic operand, operand..." */
-/* What Windows holds an instruction to, and makes no shader that breaks:
+/* (a rep's source is a whole number: i0, as it is)
+ * What Windows holds an instruction to, and makes no shader that breaks:
  * wine and DXVK take it all the same, so it is told here. One constant
  * register read, and one input; a power, or a vector made of length 1, not
  * written to the register it is of; one component for what is of one. */
 static void check_rules(const char *mnemonic, unsigned opcode, const u32 *w, int has_dest, int n)
 {
    int      k, constant = -1, input = -1;
+   if (opcode == 38 && ((w[0] >> 28) & 7) != REG_CONSTINT)
+      fail("not repeated by a whole number", mnemonic);
    for (k = has_dest; k < n; k++)
    {
       const unsigned type = (unsigned)(((w[k] >> 28) & 7) | ((w[k] >> 8) & 0x18));

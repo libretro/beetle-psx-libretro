@@ -69,6 +69,7 @@
 extern retro_log_printf_t log_cb;
 extern enum dither_mode psx_gpu_dither_mode;
 extern enum psx_internal_color_mode_e psx_internal_color_mode;
+extern int  psx_hdr_sdr_eotf;
 extern bool psx_pgxp_depth_buffer;
 extern bool psx_pgxp_depth_test;
 
@@ -206,6 +207,12 @@ static struct
    IDirect3DTexture9 *d3d9_copied;
    /* As large as the picture; none without PGXP Depth Buffer */
    IDirect3DSurface9 *d3d9_depth;
+   /* Supersampling: what is displayed, averaged across, and the shaders;
+    * none until it is first shown with it, and none again if the device
+    * does not make one (d3d9_average_refused). */
+   IDirect3DTexture9     *d3d9_light;
+   IDirect3DPixelShader9 *d3d9_ps_average_across, *d3d9_ps_average_down;
+   bool d3d9_average_wanted, d3d9_average_refused;
 
    IDirect3DVertexDeclaration9 *d3d9_rect_decl, *d3d9_draw_decl;
    IDirect3DVertexShader9      *d3d9_vs_rect, *d3d9_vs_color, *d3d9_vs_texture;
@@ -412,6 +419,10 @@ void rhi_d3d9_refresh_variables(void)
       else if (!strcmp(var.value, "JINC2"))
          rhi_d3d9.d3d9_filter = RHI_D3D9_JINC2;
    }
+   var.key   = BEETLE_OPT(super_sampling);
+   var.value = NULL;
+   rhi_d3d9.d3d9_average_wanted = environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var)
+         && var.value && !strcmp(var.value, "enabled");
    rhi_d3d9.d3d9_sprites_nearest = rhi_d3d9_option_nearest(BEETLE_OPT(filter_exclude_sprite));
    rhi_d3d9.d3d9_flat_nearest    = rhi_d3d9_option_nearest(BEETLE_OPT(filter_exclude_2d_polygon));
 }
@@ -2220,6 +2231,10 @@ static void rhi_d3d9_release_all(void)
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_picture);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_copied);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_depth);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_light);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_average_across);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_average_down);
+   rhi_d3d9.d3d9_average_refused = false;
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_upload_staged);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_upload);
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_move);
@@ -3097,32 +3112,99 @@ static void rhi_d3d9_run_list(void)
    rhi_d3d9_forget_sampled();
 }
 
+/* How the picture's colours are shown, for show.ps.asm and the like */
+static void rhi_d3d9_set_shown_levels(void)
+{
+   float levels[4];
+   levels[0] = rhi_d3d9.d3d9_wide ? 255.0f : 31.875f;
+   levels[1] = rhi_d3d9.d3d9_wide ? 0.25f : 0.015625f;
+   levels[2] = psx_internal_color_mode == PSX_INTERNAL_COLOR_16BPP ? 0.25f : 0.0f;
+   levels[3] = rhi_d3d9.d3d9_wide ? 1.0f : 8.0f;
+   IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 0, levels, 1);
+}
+
+/* With the device held: whether the frame is averaged to native pixels
+ * (Supersampling), and what that takes is there */
+static bool rhi_d3d9_averages(void)
+{
+   IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
+   const unsigned scale = rhi_d3d9.d3d9_scale;
+   if (!rhi_d3d9.d3d9_average_wanted || scale == 1 || rhi_d3d9.d3d9_average_refused)
+      return false;
+   if (rhi_d3d9.d3d9_light)
+      return true;
+   if (     rhi_d3d9_made(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_average_across,
+                  &rhi_d3d9.d3d9_ps_average_across), "averaging shader", scale)
+         && rhi_d3d9_made(IDirect3DDevice9_CreatePixelShader(device, rhi_d3d9_code_ps_average_down,
+                  &rhi_d3d9.d3d9_ps_average_down), "averaging shader", scale)
+         && rhi_d3d9_made(IDirect3DDevice9_CreateTexture(device, MEDNAFEN_CORE_GEOMETRY_MAX_W,
+                  MEDNAFEN_CORE_GEOMETRY_MAX_H * scale, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A16B16G16R16F,
+                  D3DPOOL_DEFAULT, &rhi_d3d9.d3d9_light, NULL), "averaged picture", scale))
+      return true;
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_light);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_average_across);
+   RHI_D3D9_RELEASE(rhi_d3d9.d3d9_ps_average_down);
+   rhi_d3d9.d3d9_average_refused = true;
+   return false;
+}
+
+/* What average.ps.asm goes by, after the begin of its pass: @texel is one
+ * texel of what it reads, in the direction it averages in. */
+static void rhi_d3d9_set_average(bool across, float texel)
+{
+   IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
+   const int   scale[4] = { (int)rhi_d3d9.d3d9_scale, 0, 0, 0 };
+   const float first = -0.5f * (float)(rhi_d3d9.d3d9_scale - 1) * texel;
+   const bool  srgb  = psx_hdr_sdr_eotf == 2;
+   const float power = psx_hdr_sdr_eotf == 1 ? 2.2f : 2.4f;
+   float constants[3][4];
+   constants[0][0] = across ? first : 0.0f;
+   constants[0][1] = across ? 0.0f : first;
+   constants[0][2] = across ? texel : 0.0f;
+   constants[0][3] = across ? 0.0f : texel;
+   constants[1][0] = 1.0f / (float)rhi_d3d9.d3d9_scale;
+   constants[1][1] = 1.0f / 255.0f;
+   constants[1][2] = across ? 1.0f / 12.92f : 12.92f;
+   constants[1][3] = 0.0f;
+   constants[2][0] = !srgb ? 0.0f : across ? 0.055f / 1.055f : -0.055f;
+   constants[2][1] = !srgb ? 1.0f : across ? 1.0f / 1.055f : 1.055f;
+   constants[2][2] = across ? power : 1.0f / power;
+   constants[2][3] = !srgb ? -1.0f : across ? 0.04045f : 0.0031308f;
+   IDirect3DDevice9_SetPixelShaderConstantI(device, 0, scale, 1);
+   IDirect3DDevice9_SetPixelShaderConstantF(device, 1, constants[0], 3);
+   if (across)
+      rhi_d3d9_set_shown_levels();
+}
+
 /* With the device held: the frame, into @frame. Its size comes back in
  * @width and @height. */
 static void rhi_d3d9_draw_frame(IDirect3DTexture9 *frame, unsigned *width, unsigned *height)
 {
    IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
    const unsigned scale = rhi_d3d9.d3d9_scale;
+   /* (a frame's pixels to a native one) */
+   const bool     averaged = rhi_d3d9_averages();
+   const unsigned shown = averaged ? 1 : scale;
    const struct rhi_display_rect rect = rhi_display_rect_compute(&rhi_d3d9.d3d9_layout);
-   unsigned frame_width  = rect.rect_width * scale;
-   unsigned frame_height = rect.rect_height * scale;
+   unsigned frame_width  = rect.rect_width * shown;
+   unsigned frame_height = rect.rect_height * shown;
    uint16_t shown_width, shown_height;
    float x0, y0, x1, y1;
 
    rhi_display_resolution(&rhi_d3d9.d3d9_layout, &shown_width, &shown_height);
-   if (frame_width > MEDNAFEN_CORE_GEOMETRY_MAX_W * scale)
-      frame_width = MEDNAFEN_CORE_GEOMETRY_MAX_W * scale;
-   if (frame_height > MEDNAFEN_CORE_GEOMETRY_MAX_H * scale)
-      frame_height = MEDNAFEN_CORE_GEOMETRY_MAX_H * scale;
+   if (frame_width > MEDNAFEN_CORE_GEOMETRY_MAX_W * shown)
+      frame_width = MEDNAFEN_CORE_GEOMETRY_MAX_W * shown;
+   if (frame_height > MEDNAFEN_CORE_GEOMETRY_MAX_H * shown)
+      frame_height = MEDNAFEN_CORE_GEOMETRY_MAX_H * shown;
    *width  = frame_width;
    *height = frame_height;
 
    /* Where the display lies in the frame: its left edge rect_x from the
     * frame's left, its bottom edge rect_y from the frame's bottom. */
-   x0 = (float)rect.rect_x * (float)scale;
-   x1 = x0 + (float)shown_width * (float)scale;
-   y1 = (float)frame_height - (float)rect.rect_y * (float)scale;
-   y0 = y1 - (float)shown_height * (float)scale;
+   x0 = (float)rect.rect_x * (float)shown;
+   x1 = x0 + (float)shown_width * (float)shown;
+   y1 = (float)frame_height - (float)rect.rect_y * (float)shown;
+   y0 = y1 - (float)shown_height * (float)shown;
 
    if (rhi_d3d9.d3d9_display_24bpp)
    {
@@ -3135,25 +3217,42 @@ static void rhi_d3d9_draw_frame(IDirect3DTexture9 *frame, unsigned *width, unsig
       where[3] = 1.0f / RHI_D3D9_VRAM_H;
       IDirect3DDevice9_SetPixelShaderConstantF(device, 0, where, 1);
    }
+   else if (averaged)
+   {
+      const float u = (float)rhi_d3d9.d3d9_display_x * (float)scale;
+      const float v = (float)rhi_d3d9.d3d9_display_y * (float)scale;
+      rhi_d3d9_begin(rhi_d3d9.d3d9_light, MEDNAFEN_CORE_GEOMETRY_MAX_W, MEDNAFEN_CORE_GEOMETRY_MAX_H * scale,
+            rhi_d3d9.d3d9_ps_average_across, rhi_d3d9.d3d9_picture,
+            1.0f / (float)(RHI_D3D9_VRAM_W * scale), 1.0f / (float)(RHI_D3D9_VRAM_H * scale));
+      if (shown_width > MEDNAFEN_CORE_GEOMETRY_MAX_W)
+         shown_width = MEDNAFEN_CORE_GEOMETRY_MAX_W;
+      if (shown_height > MEDNAFEN_CORE_GEOMETRY_MAX_H)
+         shown_height = MEDNAFEN_CORE_GEOMETRY_MAX_H;
+      if (!rhi_d3d9.d3d9_display_off && shown_width && shown_height)
+      {
+         rhi_d3d9_set_average(true, 1.0f / (float)(RHI_D3D9_VRAM_W * scale));
+         rhi_d3d9_rect(0.0f, 0.0f, (float)shown_width, (float)shown_height * (float)scale, u, v,
+               u + (float)shown_width * (float)scale, v + (float)shown_height * (float)scale);
+      }
+      rhi_d3d9_begin(frame, frame_width, frame_height, rhi_d3d9.d3d9_ps_average_down, rhi_d3d9.d3d9_light,
+            1.0f / (float)MEDNAFEN_CORE_GEOMETRY_MAX_W, 1.0f / (float)(MEDNAFEN_CORE_GEOMETRY_MAX_H * scale));
+      rhi_d3d9_set_average(false, 1.0f / (float)(MEDNAFEN_CORE_GEOMETRY_MAX_H * scale));
+      x1 = x0 + (float)shown_width;
+      y1 = y0 + (float)shown_height;
+   }
    else
       rhi_d3d9_begin(frame, frame_width, frame_height, rhi_d3d9.d3d9_ps_show, rhi_d3d9.d3d9_picture,
             1.0f / (float)(RHI_D3D9_VRAM_W * scale), 1.0f / (float)(RHI_D3D9_VRAM_H * scale));
-   if (!rhi_d3d9.d3d9_display_24bpp)
-   {
-      /* (show.ps.asm) */
-      float levels[4];
-      levels[0] = rhi_d3d9.d3d9_wide ? 255.0f : 31.875f;
-      levels[1] = rhi_d3d9.d3d9_wide ? 0.25f : 0.015625f;
-      levels[2] = psx_internal_color_mode == PSX_INTERNAL_COLOR_16BPP ? 0.25f : 0.0f;
-      levels[3] = rhi_d3d9.d3d9_wide ? 1.0f : 8.0f;
-      IDirect3DDevice9_SetPixelShaderConstantF(device, 0, levels, 1);
-   }
+   if (!rhi_d3d9.d3d9_display_24bpp && !averaged)
+      rhi_d3d9_set_shown_levels();
    /* (what the display does not cover is black) */
    IDirect3DDevice9_Clear(device, 0, NULL, D3DCLEAR_TARGET, 0xff000000ul, 1.0f, 0);
    if (rhi_d3d9.d3d9_display_off || !shown_width || !shown_height)
       return;
    if (rhi_d3d9.d3d9_display_24bpp)
       rhi_d3d9_rect(x0, y0, x1, y1, 0.0f, 0.0f, (float)shown_width, (float)shown_height);
+   else if (averaged)
+      rhi_d3d9_rect(x0, y0, x1, y1, 0.0f, 0.0f, (float)shown_width, (float)shown_height * (float)scale);
    else
    {
       const float u0 = (float)rhi_d3d9.d3d9_display_x * (float)scale;

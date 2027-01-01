@@ -34,6 +34,7 @@ two constant registers in one instruction|ps_3_0\nmad r0, r1, c0, c1\n
 two input registers in one instruction|ps_3_0\nadd r0, v0, v1\n
 a power over its exponent|ps_3_0\npow r0.x, r1.x, r0.x\n
 a reciprocal of four components|ps_3_0\nrcp r0, r1\n
+a rep of a number that is not whole|ps_3_0\nrep c0\n
 a def without its numbers|ps_3_0\ndef c0, 1, 2\n
 EOF
 # A def goes before the dcl it is written after, and a sub is an add of the

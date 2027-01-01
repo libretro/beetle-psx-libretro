@@ -473,6 +473,9 @@ The order of work:
    times 127/255 and half of what is drawn, which leaves something below
    the five bits and, for every value there can be, the GPU's five bits
    above it. A quarter is cut to five bits in the shader first.
+   Supersampling averages what is displayed to native pixels, as light, in
+   two passes by way of a half float picture (`average.ps.asm`), made when it
+   is first shown.
    With Internal Color Depth at 32 bpp the picture has all eight bits of
    what is drawn, as the other renderers' has, and is shown as it is; what
    is brought over from VRAM is widened, and what was drawn is cut to five
