@@ -7,6 +7,9 @@
  *  - where values are followed, each word of a packet but its first is told
  *    of with what is in memory, a corner's with the place its corner had
  *    and a register's with the register's, and nothing else changes;
+ *  - while PGXP is on, a corner placed once for its faces leaves of each
+ *    place on the screen, in memory and in the processor's registers, what
+ *    the GTE's for every face do, and as many vertices counted;
  *  - a request it cannot do (memory that is not lent, a count or an address
  *    no list has) changes nothing at all.
  *
@@ -46,9 +49,23 @@ void PGXP_pushRGBf(float r, float g, float b, uint32_t v)
 {
    (void)r; (void)g; (void)b; (void)v;
 }
+/* What PGXP has of a place: where it truly is, and the how manyth */
+typedef struct shadow
+{
+   float    at[3];
+   uint32_t word, count;
+} shadow_t;
+static shadow_t sxy[3], cpu[4], packets[0x3000 / 4];
+static uint32_t pushed;
 void PGXP_pushSXYZ2f(float x, float y, float z, uint32_t v)
 {
-   (void)x; (void)y; (void)z; (void)v;
+   sxy[0] = sxy[1];
+   sxy[1] = sxy[2];
+   sxy[2].at[0] = x;
+   sxy[2].at[1] = y;
+   sxy[2].at[2] = z;
+   sxy[2].word  = v;
+   sxy[2].count = pushed++;
 }
 int PGXP_NCLIP_valid(uint32_t a, uint32_t b, uint32_t c)
 {
@@ -261,6 +278,106 @@ static void model(void)
    put(REQ + 4 * PM_FACES_SHOWN, rnd() & 0xFFFFu);
 }
 
+static shadow_t *shadow_of(uint32_t address)
+{
+   const uint32_t a = (address & 0x1FFFFFFFu) - PACKETS;
+   return a < sizeof(packets) / sizeof(packets[0]) * 4 ? &packets[a / 4]
+      : &packets[0];
+}
+
+/* The places followed from the GTE, as a game's own code is */
+static void moved_shadow(void *user, unsigned corner, unsigned reg,
+      uint32_t value)
+{
+   (void)user; (void)value;
+   cpu[corner] = sxy[reg - 12];
+}
+
+static void stored_shadow(void *user, unsigned from, uint32_t address,
+      uint32_t value)
+{
+   (void)user; (void)value;
+   if (from < 4)
+      *shadow_of(address) = cpu[from];
+   else
+      memset(shadow_of(address), 0, sizeof(shadow_t));
+}
+
+static void corner_shadow(void *user, unsigned nth, uint32_t address,
+      const gte_place_t *place, uint32_t count)
+{
+   shadow_t *s = address ? shadow_of(address) : &cpu[nth];
+   (void)user;
+   memcpy(s->at, place->precise, sizeof(s->at));
+   s->word  = place->xy;
+   s->count = pushed + count;
+}
+
+static void counted(void *user, uint32_t corners)
+{
+   (void)user;
+   pushed += corners;
+}
+
+/* One model with each face's corners through the GTE, and with each placed
+ * once */
+static void both_ways(pm_faces_mem_t *m)
+{
+   static uint8_t  first[MEM_BYTES];
+   static shadow_t sxy_was[3], cpu_was[4], was_packets[0x3000 / 4];
+   uint32_t gte[65], gte_first[65], pushed_was = pushed, pushed_first;
+   model();
+   memcpy(was, mem, sizeof(mem));
+   memcpy(sxy_was, sxy, sizeof(sxy));
+   memcpy(cpu_was, cpu, sizeof(cpu));
+   memset(packets, 0, sizeof(packets));
+   GTE_Keep(gte);
+   gMode     = PGXP_MODE_MEMORY | PGXP_MODE_GTE | PGXP_TEXTURE_CORRECTION;
+   m->moved  = moved_shadow;
+   m->stored = stored_shadow;
+   m->whole  = 1;
+   pm_faces_run(m, 0x80000000u | REQ);
+   GTE_Keep(gte_first);
+   memcpy(first, mem, sizeof(mem));
+   memcpy(was_packets, packets, sizeof(packets));
+   {
+      shadow_t cpu_first[4], sxy_first[3];
+      memcpy(cpu_first, cpu, sizeof(cpu));
+      memcpy(sxy_first, sxy, sizeof(sxy));
+      pushed_first = pushed;
+
+      GTE_PutBack(gte);
+      memcpy(mem, was, sizeof(mem));
+      memcpy(sxy, sxy_was, sizeof(sxy));
+      memcpy(cpu, cpu_was, sizeof(cpu));
+      memset(packets, 0, sizeof(packets));
+      pushed     = pushed_was;
+      m->whole   = 0;
+      m->corner  = corner_shadow;
+      m->counted = counted;
+      pm_faces_run(m, 0x80000000u | REQ);
+      GTE_Keep(gte);
+      if (       memcmp(first, mem, sizeof(mem))
+            || memcmp(gte, gte_first, sizeof(gte)))
+      {
+         printf("FAIL: a model is drawn otherwise with PGXP\n");
+         failures++;
+      }
+      if (       memcmp(was_packets, packets, sizeof(packets))
+            || memcmp(cpu_first, cpu, sizeof(cpu))
+            || memcmp(sxy_first, sxy, sizeof(sxy)) || pushed != pushed_first)
+      {
+         printf("FAIL: PGXP has other places of corners placed once\n");
+         failures++;
+      }
+   }
+   gMode      = 0;
+   m->moved   = NULL;
+   m->stored  = NULL;
+   m->corner  = NULL;
+   m->counted = NULL;
+}
+
 static void refused(const pm_faces_mem_t *m, const char *what)
 {
    uint32_t before[65], after[65];
@@ -292,6 +409,9 @@ int main(int argc, char **argv)
    m.lend  = lend;
    m.write = told_of;
    m.user  = NULL;
+   m.corner  = NULL;
+   m.counted = NULL;
+   m.whole   = 0;
    patch_manager_widescreen_word = &wide;
    GTE_Init();
    GTE_Power();
@@ -346,6 +466,12 @@ int main(int argc, char **argv)
       printf("FAIL: %lu of %lu triangles drawn\n", (unsigned long)shown,
             (unsigned long)all);
       failures++;
+   }
+
+   for (i = 0; i < models / 4 && !failures; i++)
+   {
+      patch_manager_widescreen_scale = i % 3 == 2 ? 49152 : 0;
+      both_ways(&m);
    }
 
    model();

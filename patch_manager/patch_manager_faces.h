@@ -6,6 +6,7 @@
  * so that the GTE is afterwards as the game's code would leave it. */
 
 #include <stdint.h>
+#include "../mednafen/psx/gte.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,6 +47,16 @@ typedef struct pm_faces_mem
     * register's (PM_FACES_REG and up), or anything else's */
    void (*stored)(void *user, unsigned from, uint32_t address,
          uint32_t value);
+   /* NULL, or for where what follows needs no more of a corner than where it
+    * is, so that one that faces share is placed once: a corner is as moved()
+    * as its nth corner and then, where address is not 0, stored() there. It
+    * is the count'th the GTE would have placed in this call (from 0) */
+   void (*corner)(void *user, unsigned nth, uint32_t address,
+         const gte_place_t *place, uint32_t count);
+   /* and so many were placed past the GTE */
+   void (*counted)(void *user, uint32_t corners);
+   /* or nonzero: each corner goes through the GTE, for what follows that */
+   int whole;
    void *user;
 } pm_faces_mem_t;
 

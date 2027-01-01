@@ -5,9 +5,9 @@
  * past its range, shows its back or is off the screen on one side, and
  * goes as a packet into the table's entry of its depth.
  *
- * The faces of a model share their corners. Where nothing follows the GTE's
- * values, a corner is placed once a call, past the registers, for all the
- * faces that have it; the last face goes through the GTE, which leaves
+ * The faces of a model share their corners. Where nothing has to follow the
+ * GTE itself, a corner is placed once a call, past the registers, for all
+ * the faces that have it; the last face goes through the GTE, which leaves
  * there what the game's code would. */
 #include <string.h>
 #include <retro_inline.h>
@@ -94,14 +94,16 @@ static INLINE void fc_corner(unsigned n, const uint8_t *v)
 typedef struct fc_kept
 {
    gte_view_t  view;
-   uint32_t    at[FC_KEPT];     /* the offset's 16 bits, and bit 16 */
+   uint32_t    at[FC_KEPT];     /* the offset's 16 bits, and above it the
+                                 * call it was placed in (1 and up) */
+   uint32_t    call;
    gte_place_t place[FC_KEPT];
 } fc_kept_t;
 
 static INLINE const gte_place_t *fc_placed(fc_kept_t *k,
       const uint8_t *corner, const uint8_t *q)
 {
-   const uint32_t at    = fc_get16(q) | 0x10000u;
+   const uint32_t at    = fc_get16(q) | (k->call << 16);
    const uint32_t entry = (at >> 3) & (FC_KEPT - 1);
    gte_place_t *to      = &k->place[entry];
 
@@ -171,6 +173,10 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
    unsigned i, kind, shift;
    int32_t scale[2];
    int placed;
+   /* corners placed past the GTE before a face and its own; and the faces
+    * whose corners 0 to 2, and 3, were moved() last */
+   uint32_t turned = 0, face = 0, face_three = 0, face_four = 0;
+   const uint8_t *three = NULL, *four = NULL;
 
    if (!req)
       return 0;
@@ -204,10 +210,16 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
       return 0;
    corner += 0x8000;
 
-   placed = !m->moved && left > 1 && GTE_ViewTake(&kept_corners.view);
+   placed = !m->whole && (m->corner || !m->moved) && left > 1
+      && GTE_ViewTake(&kept_corners.view);
    if (placed)
    {
-      memset(kept_corners.at, 0, sizeof(kept_corners.at));
+      kept_corners.call = (kept_corners.call + 1) & 0xFFFFu;
+      if (!kept_corners.call)
+      {
+         memset(kept_corners.at, 0, sizeof(kept_corners.at));
+         kept_corners.call = 1;
+      }
       scale[0] = (int16_t)GTE_ReadCR(29);
       scale[1] = (int16_t)GTE_ReadCR(30);
    }
@@ -240,6 +252,8 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
             const gte_place_t *a = fc_placed(&kept_corners, corner, q);
             uint32_t z           = a->z;
 
+            face    = turned;
+            turned += 3;
             entry  = a->flags;
             xy[0]  = a->xy;
             a      = fc_placed(&kept_corners, corner, q + 2);
@@ -267,7 +281,12 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
                xy[3]  = a->xy;
                z     += a->z;
                last_z = a->z;
+               turned++;
+               four      = q;
+               face_four = face;
             }
+            three      = q;
+            face_three = face;
             if (fc_off(xy, corners))
                continue;
             depth = fc_depth(z, scale[kind & 1]) | 0x10000u;
@@ -281,6 +300,17 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
                if (depth)
                   GTE_WriteDR(7, depth & 0xFFFFu);
                depth = 0;
+               if (m->corner)
+               {
+                  for (i = 0; three && i < 3; i++)
+                     m->corner(m->user, i, 0, fc_placed(&kept_corners, corner,
+                              three + 2 * i), face_three + i);
+                  if (four)
+                     m->corner(m->user, 3, 0, fc_placed(&kept_corners, corner,
+                              four + 6), face_four + 3);
+               }
+               if (m->counted)
+                  m->counted(m->user, turned);
             }
             fc_corner(0, corner + fc_gets16(q));
             fc_corner(1, corner + fc_gets16(q + 2));
@@ -318,8 +348,16 @@ int pm_faces_run(const pm_faces_mem_t *m, uint32_t address)
          kept = (at + bytes - 4) >> 12;
          if (kept != at >> 12)
             m->write(m->user, at + bytes - 4);
-         for (i = 0; i < corners; i++)
-            fc_word(m, p, at, 8 + 8 * i, i, xy[i]);
+         if (depth && m->corner)
+            for (i = 0; i < corners; i++)
+            {
+               fc_put(p + 8 + 8 * i, xy[i]);
+               m->corner(m->user, i, at + 8 + 8 * i, fc_placed(&kept_corners,
+                        corner, q + 2 * i), face + i);
+            }
+         else
+            for (i = 0; i < corners; i++)
+               fc_word(m, p, at, 8 + 8 * i, i, xy[i]);
 
          if (!depth)
          {

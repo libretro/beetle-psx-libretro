@@ -2668,6 +2668,21 @@ static void pm_faces_stored(void *user, unsigned from, uint32_t address,
       PGXP_InvalidateMem(address);
 }
 
+/* and a corner placed once for its faces is as both of those leave it */
+static void pm_faces_corner(void *user, unsigned nth, uint32_t address,
+      const gte_place_t *place, uint32_t count)
+{
+   (void)user;
+   PGXP_PlaceVertex(address, address ? 0 : 8u + nth, place->precise,
+         place->xy, PGXP_VertexPushCount() + count);
+}
+
+static void pm_faces_counted(void *user, uint32_t corners)
+{
+   (void)user;
+   PGXP_CountVertices(corners);
+}
+
 static void PatchManagerFaces(uint32_t address)
 {
    pm_faces_mem_t m;
@@ -2680,6 +2695,13 @@ static void PatchManagerFaces(uint32_t address)
    m.moved  = (modes & PGXP_MODE_MEMORY) ? pm_faces_moved : NULL;
    m.stored = (modes & PGXP_MODE_MEMORY) ? pm_faces_stored : NULL;
    m.user   = NULL;
+   /* A corner may be placed once where PGXP has it in memory alone: its
+    * vertex cache has the last of each place on the screen, its own NCLIP
+    * the GTE's, and Geometry Correction's pictures every one */
+   m.whole  = modes && (!(modes & PGXP_MODE_MEMORY)
+         || (modes & (PGXP_VERTEX_CACHE | PGXP_NCLIP_IMPL)));
+   m.corner  = m.stored && !m.whole ? pm_faces_corner : NULL;
+   m.counted = m.corner ? pm_faces_counted : NULL;
    pm_faces_run(&m, address);
 }
 

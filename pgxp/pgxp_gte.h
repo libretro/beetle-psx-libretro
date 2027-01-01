@@ -50,6 +50,12 @@ void	PGXP_pushSXYZ2s(int64_t _x, int64_t _y, int64_t _z, uint32_t v);
 /* A vertex projected by the core itself, as a store of the pushed one to
  * addr would leave it there */
 void	PGXP_StoreVertex(uint32_t addr, float _x, float _y, float _z, uint32_t _v);
+/* For vertices the core projects where a game would have pushed each: the
+ * count'th pushed as it is in the processor's register reg, or, where that is
+ * 0, as a store of it to addr leaves it; and that n were */
+void	PGXP_PlaceVertex(uint32_t addr, unsigned reg, const float p[3],
+		uint32_t v, uint32_t count);
+void	PGXP_CountVertices(uint32_t n);
 void	PGXP_pushRGBf(float _r, float _g, float _b, uint32_t _v);
 
 	/* Depth-cue sidecar. The colour FIFO shadow carries the POST-fog value

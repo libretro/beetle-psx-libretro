@@ -171,22 +171,28 @@ uint32_t PGXP_VertexPushCount(void)
 	return vertex_push_count;
 }
 
+static INLINE void vertex_set(PGXP_value *to, uint32_t modes, float x,
+		float y, float z, uint32_t v, uint32_t count)
+{
+	to->x = x;
+	to->y = y;
+	if (!(modes & PGXP_TEXTURE_CORRECTION))
+		to->z = 1.f;
+	else if (modes & PGXP_NORMALIZE_DEPTH)
+		to->z = pgxp_normalize_depth(z);
+	else
+		to->z = z;
+	to->value = v;
+	to->flags = VALID_ALL;
+	to->count = count;
+}
+
 void PGXP_pushSXYZ2f(float _x, float _y, float _z, uint32_t _v)
 {
 	PGXP_value *sxy2 = ring_push(sxy_ring, &sxy_head);
 	uint32_t modes = PGXP_GetModes();
 
-	sxy2->x		= _x;
-	sxy2->y		= _y;
-	if (!(modes & PGXP_TEXTURE_CORRECTION))
-		sxy2->z = 1.f;
-	else if (modes & PGXP_NORMALIZE_DEPTH)
-		sxy2->z = pgxp_normalize_depth(_z);
-	else
-		sxy2->z = _z;
-	sxy2->value	= _v;
-	sxy2->flags	= VALID_ALL;
-	sxy2->count	= vertex_push_count++;
+	vertex_set(sxy2, modes, _x, _y, _z, _v, vertex_push_count++);
 
 	if (modes & PGXP_NORMALIZE_STORED_DEPTH)
 	{
@@ -218,24 +224,31 @@ void PGXP_pushSXYZ2f(float _x, float _y, float _z, uint32_t _v)
 void PGXP_StoreVertex(uint32_t addr, float _x, float _y, float _z, uint32_t _v)
 {
 	PGXP_value *to = PGXP_GetMemForWrite(addr);
-	uint32_t modes = PGXP_GetModes();
 
 	if (!to)
 		return;
-	to->x = _x;
-	to->y = _y;
-	if (!(modes & PGXP_TEXTURE_CORRECTION))
-		to->z = 1.f;
-	else if (modes & PGXP_NORMALIZE_DEPTH)
-		to->z = pgxp_normalize_depth(_z);
-	else
-		to->z = _z;
-	to->value  = _v;
-	to->flags  = VALID_ALL;
+	vertex_set(to, PGXP_GetModes(), _x, _y, _z, _v, vertex_push_count++);
 	to->gFlags = 0;
 	to->lFlags = 0;
 	to->hFlags = 0;
-	to->count  = vertex_push_count++;
+}
+
+void PGXP_PlaceVertex(uint32_t addr, unsigned reg, const float p[3],
+		uint32_t v, uint32_t count)
+{
+	PGXP_value *to = reg ? &CPU_reg[reg] : PGXP_GetMemForWrite(addr);
+
+	if (!to)
+		return;
+	vertex_set(to, PGXP_GetModes(), p[0], p[1], p[2], v, count);
+	to->gFlags = 0;
+	to->lFlags = 0;
+	to->hFlags = 0;
+}
+
+void PGXP_CountVertices(uint32_t n)
+{
+	vertex_push_count += n;
 }
 
 void PGXP_pushSXYZ2s(int64_t _x, int64_t _y, int64_t _z, uint32_t v)
