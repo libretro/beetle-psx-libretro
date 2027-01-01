@@ -2593,6 +2593,10 @@ static void PatchManagerChain(uint32_t address)
    pm_chain_run(&m, address);
 }
 
+/* The track clipper uses the same checked packet reads and writes. */
+#include "patch_manager/toca/scene.h"
+#include "patch_manager/toca/clip.h"
+
 /* ---- PATCH_MANAGER_TERRAIN_PORT: a game's land drawn on the host
  * (patch_manager_terrain.c) */
 
@@ -2753,6 +2757,24 @@ void MDFN_FASTCALL PSX_MemWrite32(int32_t timestamp, uint32_t A, uint32_t V)
    {
       if (patch_manager_game())
          PatchManagerChain(V);
+      return;
+   }
+   if(A >= PATCH_MANAGER_CAMERA_PORT && A <= PATCH_MANAGER_CONTACT_B)
+   {
+      if (patch_manager_race_view && MainRAM && PatchMem &&
+            (PGXP_GetModes() & PGXP_MODE_PATCH))
+         toca_scene(A, V);
+      return;
+   }
+   if(A == PATCH_MANAGER_TRACK_PORT)
+   {
+      if (patch_manager_race_view && MainRAM && PatchMem &&
+            (PGXP_GetModes() & PGXP_MODE_PATCH))
+      {
+         uint32_t next = toca_clip(V);
+         if (next)
+            pm_chain_write32(NULL, 0x80C048u, next);
+      }
       return;
    }
    if(A == PATCH_MANAGER_TERRAIN_PORT)
@@ -9456,12 +9478,25 @@ bool retro_unserialize(const void *data, size_t size)
    GPU_SetStateSnapshot(false, 0, 0);
    if (okay && pgxp)
       PGXP_StateLoad(token.pgxp_slot, token.pgxp_gen);
-   if (okay && state_of_user())
-      rhi_intf_history_restart();
    /* the patches as the state has them, and their rate from the first
     * frame */
    if (okay)
+   {
       patch_manager_sync();
+      if (state_of_user())
+      {
+         rhi_intf_history_restart();
+         if (cpu_free_capable && !CPU_FreeBusy() && !DMA_GPUBusy() && patch_keep_ram &&
+               rhi_intf_is_type() != RHI_SOFTWARE && !PSX_CPU->BDBT &&
+               PSX_CPU->BACKED_LDWhich == 34 &&
+               PSX_CPU->BACKED_new_PC == PSX_CPU->BACKED_PC + 4)
+         {
+            PSX_CPU->BACKED_PC = patch_manager_resume(MainRAM->data8,
+                  PSX_CPU->BACKED_PC, CPU_GPR(PSX_CPU));
+            PSX_CPU->BACKED_new_PC = PSX_CPU->BACKED_PC + 4;
+         }
+      }
+   }
    rhi_intf_return_to_frontend();
    return okay;
 }

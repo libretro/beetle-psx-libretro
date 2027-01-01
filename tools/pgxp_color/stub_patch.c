@@ -7,6 +7,7 @@
 uint32_t patch_manager_widescreen_scale;
 float patch_manager_widescreen_aspect;
 const uint32_t *patch_manager_widescreen_word;
+const uint32_t *patch_manager_race_view;
 
 MultiAccessSizeMem *PatchMem = NULL;
 

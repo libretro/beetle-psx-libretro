@@ -3910,6 +3910,7 @@ static NO_INLINE void Command_DrawPolygon_NV##NV_LIT##_G##GOURAUD_LIT##_T##TEXTU
          } \
          else \
          { \
+            uint32_t uv_fraction[3]; \
             tri_vertex *verts; \
             /* Only need to render first triangle that we skipped */ \
             if (gpu->killQuadPart == 2) \
@@ -3933,6 +3934,9 @@ static NO_INLINE void Command_DrawPolygon_NV##NV_LIT##_G##GOURAUD_LIT##_T##TEXTU
                ((uint32_t)verts[1].r) | ((uint32_t)verts[1].g << 8) | ((uint32_t)verts[1].b << 16), \
                ((uint32_t)verts[2].r) | ((uint32_t)verts[2].g << 8) | ((uint32_t)verts[2].b << 16), \
                gpu_precise_tri_rgb(verts), \
+               PGXP_LIT && NV_LIT == 3 && TEXTURED_LIT && !GOURAUD_LIT && \
+                  !invalidW && !lineFound && !lineAdded ? \
+                  PGXP_TriangleUV(baseCB, uv_fraction) : NULL, \
                verts[0].u + gpu->off_u, verts[0].v + gpu->off_v, \
                verts[1].u + gpu->off_u, verts[1].v + gpu->off_v, \
                verts[2].u + gpu->off_u, verts[2].v + gpu->off_v, \

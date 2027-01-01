@@ -561,6 +561,421 @@ static int covers(uint32_t lo, uint32_t len, const patch_manager_patch_t *p)
          && p->code_address + 4 * p->code_words <= lo + len;
 }
 
+static void toca_display(uint8_t *ram)
+{
+   wr32(ram, 0x80011B50u, 0x80010080u);
+   wr32(ram, 0x800100E0u, 1);
+   wr32(ram, 0x800A62D0u, 0x800CD648u);
+   wr32(ram, 0x800CD64Cu, 0x00F00140u);
+   wr32(ram, 0x800A626Cu, 1);
+}
+
+/* The road hook has two users. A setting change while one is
+ * still active must not invalidate the current matrix. */
+static void toca_road_test(uint8_t *ram, const patch_manager_game_t *game)
+{
+   static const uint32_t sites[] = {0x8009BC50u, 0x8009AAC0u, 0x8009B024u};
+   const patch_manager_patch_t *fps = patch_named(game, "_fps");
+   const patch_manager_patch_t *geometry = patch_named(game, "_geometry");
+   unsigned f = (unsigned)(fps - game->patches);
+   unsigned g = (unsigned)(geometry - game->patches), i;
+   uint32_t load = 0x80078374u, original = 0x0C0285AFu;
+   uint32_t entry, target, first;
+   uint32_t road = 0x8009AD30u, ground = 0x8009BED4u;
+   uint32_t split = 0x0C026DEFu, clip;
+   uint32_t projector = 0x0C022922u, grid;
+   static const uint32_t left[] = {0x8009AB18u, 0x8009AD8Cu, 0x8009BCBCu};
+   static const uint32_t regs[][3] = {
+      {0x2210u, 0x2231u, 0x2252u},
+      {0x22D6u, 0x22F7u, 0x21ADu},
+      {0x2210u, 0x2231u, 0x2252u}
+   };
+   unsigned j;
+
+   memset(ram, 0, RAM_SIZE);
+   patch_manager_set_game(game);
+   wr32(ram, 0x800539C8u, 0x3C081F80u);
+   wr32(ram, left[0], 0x221000A2u);
+   frame(ram);
+   check(rd32(ram, 0x800539C8u) == 0x3C081F80u &&
+         rd32(ram, left[0]) == 0x221000A2u,
+         "a single matching instruction does not identify the race executable");
+   wr32(ram, 0x800539C8u, 0);
+   plant(ram, fps);
+   wr32(ram, 0x80078784u, 0x00809021u);
+   wr32(ram, 0x800787F8u, 0x0C014F91u);
+   wr32(ram, 0x80053E50u, 0xAFB20060u);
+   wr32(ram, 0x800540ACu, original);
+   wr32(ram, 0x800540B0u, 0x02002021u);
+   wr32(ram, 0x8009C560u, 0x4A180001u);
+   wr32(ram, 0x8009C5ACu, 0x4A280030u);
+   wr32(ram, 0x800540D0u, 0x0C01E45Bu);
+   wr32(ram, 0x800787E4u, 0x0C026871u);
+   wr32(ram, 0x80077CFCu, original);
+   wr32(ram, 0x80077FACu, original);
+   wr32(ram, 0x80077EACu, original);
+   wr32(ram, 0x80077D00u, 0x27A40010u);
+   wr32(ram, 0x80077FB0u, 0x27A40040u);
+   wr32(ram, 0x80077EB0u, 0x27A40010u);
+   wr32(ram, 0x8009A448u, 0x4A280030u);
+   wr32(ram, 0x8009A774u, 0x4A280030u);
+   wr32(ram, 0x8009C754u, 0x4A280030u);
+   wr32(ram, 0x800539D0u, 0x4A280030u);
+   wr32(ram, 0x80053AD0u, 0x4A180001u);
+   wr32(ram, 0x80053C48u, 0x4A280030u);
+   wr32(ram, 0x80053E00u, 0x0C026899u);
+   wr32(ram, 0x80053E04u, 0xA4820022u);
+   wr32(ram, 0x80079384u, 0x4A280030u);
+   wr32(ram, 0x800794ECu, 0xAC820008u);
+   wr32(ram, 0x800794F8u, 0xAC82000Cu);
+   wr32(ram, 0x80079508u, 0xAC820010u);
+   wr32(ram, 0x8009C3D8u, 0x48089800u);
+   wr32(ram, 0x8009C3DCu, 0xAEAA0020u);
+   wr32(ram, 0x80079274u, projector);
+   wr32(ram, 0x80079278u, 0x02C03821u);
+   wr32(ram, 0x8007928Cu, projector);
+   wr32(ram, 0x80079290u, 0x02C03821u);
+   wr32(ram, 0x8008A488u, 0xC8800000u);
+   wr32(ram, 0x8008A48Cu, 0xC8810004u);
+   wr32(ram, 0x8008A494u, 0x4A180001u);
+   wr32(ram, 0x8008A498u, 0xE8AE0000u);
+   wr32(ram, road, split);
+   wr32(ram, ground, split);
+   wr32(ram, 0x8009AB60u, 0x02158822u);
+   wr32(ram, 0x8009AB64u, 0x06200074u);
+   wr32(ram, 0x8009AB68u, 0x02168822u);
+   wr32(ram, 0x8009BD04u, 0x02158822u);
+   wr32(ram, 0x8009BD08u, 0x06200074u);
+   for (i = 0; i < 3; i++)
+      for (j = 0; j < 3; j++)
+      {
+         wr32(ram, left[i] + j * 4, (regs[i][j] << 16) | 0x00A0u);
+         wr32(ram, left[i] + j * 4 + 32, (regs[i][j] << 16) | 0xFEC0u);
+      }
+   wr32(ram, 0x8009BD0Cu, 0x02168822u);
+   wr32(ram, load, original);
+   for (i = 0; i < 3; i++)
+      wr32(ram, sites[i], 0x4A280030u);
+   patch_manager_select(g, "internal");
+   frame(ram);
+   check(rd32(ram, load) == original, "no track call with unknown delay slot");
+   wr32(ram, load + 4, 0x02002021u);
+   wr32(ram, sites[1], 0x4A280031u);
+   frame(ram);
+   check(rd32(ram, load) == original, "unknown projection blocks the group");
+   wr32(ram, sites[1], 0x4A280030u);
+   wr32(ram, 0x8080C03Cu, 1);
+   frame(ram);
+   entry = rd32(ram, load);
+   target = 0x80000000u | ((entry & 0x03FFFFFFu) << 2);
+   first = rd32(ram, target);
+   check(entry != original && (entry >> 26) == 3 && first &&
+         was_written(target) && !rd32(ram, 0x8080C03Cu),
+         "Internal installs a fresh track origin");
+   for (i = 0; i < 3; i++)
+      check(rd32(ram, sites[i]) == PATCH_MANAGER_RTPT_ROAD,
+            "all track passes use the same projection");
+   check(rd32(ram, 0x800540ACu) == entry + 40 &&
+         rd32(ram, 0x8009C560u) == PATCH_MANAGER_RTPS_MARK &&
+         rd32(ram, 0x8009C5ACu) == PATCH_MANAGER_RTPT_MARK, "all four skid corners tagged");
+   grid = rd32(ram, 0x80079274u);
+   {
+      uint32_t code = 0x80000000u | ((grid & 0x03FFFFFFu) << 2);
+      check((grid >> 26) == 3 && grid != projector && rd32(ram, 0x8007928Cu) == grid &&
+            was_written(code) && rd32(ram, code) == rd32(ram, 0x8008A488u) &&
+            rd32(ram, code + 4) == rd32(ram, 0x8008A48Cu) &&
+            rd32(ram, code + 8) == 0x08022926u &&
+            rd32(ram, code + 12) == PATCH_MANAGER_RTPS_GRID &&
+            rd32(ram, 0x8008A494u) == 0x4A180001u, "grid alone uses the tagged projector");
+      {
+         uint32_t lo, len;
+         uint32_t scene = 0x80000000u | ((rd32(ram, 0x800787E4u) & 0x03FFFFFFu) << 2);
+         check(patch_manager_free_ranges(&lo, &len, 1) == 1 &&
+               lo <= target && code + 16 <= lo + len && scene + 80 <= lo + len,
+               "Internal alone covers the road, grid and scene programs");
+      }
+      wr32(ram, code + 12, 0);
+      frame(ram);
+      check(was_written(code) && rd32(ram, code + 12) == PATCH_MANAGER_RTPS_GRID,
+            "restore a missing grid projector before reuse");
+   }
+   wr32(ram, 0x8080C058u, 1);
+   check(rd32(ram, 0x8009A448u) == PATCH_MANAGER_RTPT_OBJECT &&
+         rd32(ram, 0x8009C754u) == PATCH_MANAGER_RTPT_SKY &&
+         rd32(ram, 0x800539D0u) == PATCH_MANAGER_RTPT_SHADOW_A &&
+         rd32(ram, 0x80079508u) == 0xE88E0010u, "tag the scene as a group");
+   wr32(ram, 0x8080C080u, 1);
+   wr32(ram, 0x8080C0C0u, 1);
+   frame(ram);
+   check(rd32(ram, 0x8080C080u) && rd32(ram, 0x8080C0C0u),
+         "keep in-flight source matrices");
+   wr32(ram, 0x8009C3D8u, 1);
+   frame(ram);
+   check(!rd32(ram, 0x8080C080u) && !rd32(ram, 0x8080C0C0u) &&
+         rd32(ram, 0x8009C3D8u) == 1 && rd32(ram, 0x80077CFCu) == original &&
+         rd32(ram, 0x8009A448u) == 0x4A280030u && rd32(ram, 0x80079274u) == grid,
+         "withdraw scene hooks on a partial overlay without losing the grid");
+   wr32(ram, 0x8009C3D8u, 0x48089800u);
+   frame(ram);
+   check(rd32(ram, 0x8009A448u) == PATCH_MANAGER_RTPT_OBJECT &&
+         !rd32(ram, 0x8080C0C0u), "reinstall with no stale node");
+   wr32(ram, 0x8007928Cu, 1);
+   frame(ram);
+   check(rd32(ram, 0x80079274u) == projector && rd32(ram, 0x8007928Cu) == 1 &&
+         rd32(ram, 0x8080C058u) == 1, "withdraw only the surviving grid call");
+   wr32(ram, 0x8007928Cu, projector);
+   wr32(ram, 0x8008A498u, 1);
+   frame(ram);
+   check(rd32(ram, 0x80079274u) == projector, "reject a changed shared store");
+   wr32(ram, 0x8008A498u, 0xE8AE0000u);
+   frame(ram);
+   check(rd32(ram, 0x80079274u) == grid && rd32(ram, 0x8007928Cu) == grid,
+         "install both calls on an existing skid matrix");
+   frame(ram);
+   check(rd32(ram, 0x8080C058u) == 1, "keep an in-flight skid origin");
+   wr32(ram, 0x8009C560u, 1);
+   frame(ram);
+   check(rd32(ram, 0x800540ACu) == original && rd32(ram, 0x8009C560u) == 1 &&
+         rd32(ram, 0x8009C5ACu) == 0x4A280030u && !rd32(ram, 0x8080C058u),
+         "withdraw surviving skid hooks and invalidate the origin");
+   check(rd32(ram, 0x80079274u) == projector && rd32(ram, 0x8007928Cu) == projector,
+         "grid calls must not outlive the skid matrix");
+   wr32(ram, 0x8009C560u, 0x4A180001u);
+   wr32(ram, 0x80053E50u, 0);
+   frame(ram);
+   check(rd32(ram, 0x800540ACu) == original, "reject unknown camera save");
+   wr32(ram, 0x80053E50u, 0xAFB20060u);
+   frame(ram);
+   check(rd32(ram, 0x800540ACu) == entry + 40, "retry the skid pass");
+   clip = rd32(ram, road);
+   check(clip == entry + 12 && rd32(ram, ground) == clip && rd32(ram, target + 48),
+         "both writers use the near face entry");
+   check(rd32(ram, 0x8009AB64u) == entry + 26 &&
+         rd32(ram, 0x8009BD08u) == entry + 26 && rd32(ram, target + 104),
+         "both near tests keep crossing triangles");
+   for (i = 0; i < 3; i++)
+      for (j = 0; j < 3; j++)
+         check(rd32(ram, left[i] + j * 4) == ((regs[i][j] << 16) | 0x00A2u) &&
+               rd32(ram, left[i] + j * 4 + 32) == ((regs[i][j] << 16) | 0xFEBCu),
+               "keep fractional edges on both sides of every track pass");
+   wr32(ram, left[1], 0x12345678u);
+   frame(ram);
+   check(rd32(ram, left[1]) == 0x12345678u && rd32(ram, left[0]) == 0x221000A0u &&
+         rd32(ram, left[2] + 40) == 0x2252FEC0u && rd32(ram, ground) == clip,
+         "withdraw only owned bounds on a changed executable");
+   wr32(ram, left[1], 0x22D600A0u);
+   frame(ram);
+   check(rd32(ram, left[1]) == 0x22D600A2u, "retry the guard after restoration");
+   wr32(ram, 0x8009BD0Cu, 0);
+   frame(ram);
+   check(rd32(ram, road) == split && rd32(ram, ground) == split &&
+         rd32(ram, 0x8009AB64u) == 0x06200074u && rd32(ram, 0x8009BD08u) == 0x06200074u,
+         "a changed near test withdraws all four calls");
+   wr32(ram, 0x8009BD0Cu, 0x02168822u);
+   frame(ram);
+   wr32(ram, ground, 0x12345678u);
+   frame(ram);
+   check(rd32(ram, road) == split && rd32(ram, ground) == 0x12345678u,
+         "withdraw the other call on executable replacement");
+   wr32(ram, ground, split);
+   wr32(ram, ground + 4, 1);
+   frame(ram);
+   check(rd32(ram, road) == split && rd32(ram, ground) == split,
+         "unknown delay slot prevents both calls");
+   wr32(ram, ground + 4, 0);
+   frame(ram);
+   check(rd32(ram, road) == clip && rd32(ram, ground) == clip,
+         "the original calls can be installed on a restored matrix");
+   wr32(ram, 0x8080C03Cu, 1);
+   patch_manager_select(f, "59.83");
+   frame(ram);
+   wr32(ram, 0x8082C004u, 0x11u);
+   wr32(ram, 0x8082C028u, 0x1234u);
+   wr32(ram, fps->code_address, 0);
+   frame(ram);
+   check(sites_are(ram, fps, 1) && rd32(ram, fps->code_address) == fps->code[0] &&
+         rd32(ram, 0x8082C004u) == 0x11u && rd32(ram, 0x8082C028u) == 0x1234u,
+         "restore the current draw program without clearing its pose history");
+   {
+      uint32_t regs[34] = {0};
+      const patch_manager_loop_t *loop = fps->shared[0]->loops;
+      uint32_t wait = 0x8008D328u;
+      regs[28] = 0x800A5D10u;
+      regs[29] = 0x1F800308u;
+      regs[31] = 0x8008D264u;
+      toca_display(ram);
+      wr32(ram, 0x8083FFFCu, 0x1F800338u);
+      wr32(ram, 0x8082C004u, 0x11);
+      check(patch_manager_resume(ram, wait, regs) == wait,
+            "an unrecognized wait must not start a redraw");
+      for (i = 0; i < loop->num_words; i++)
+         wr32(ram, loop->head + 4 * i, loop->words[i]);
+      check(patch_manager_resume(ram, wait, regs) == fps->code_address + 0x120 &&
+            rd32(ram, 0x8083FF00u) == wait && rd32(ram, 0x8083FF7Cu) == regs[31],
+            "a current race wait saves the return state for redraw");
+      regs[29] += 4;
+      check(patch_manager_resume(ram, wait, regs) == wait,
+            "an unrelated stack at the same wait must not redraw");
+   }
+   patch_manager_select(g, NULL);
+   frame(ram);
+   check(rd32(ram, 0x800540ACu) == original && rd32(ram, 0x8009C560u) == 0x4A180001u &&
+         rd32(ram, 0x8009C5ACu) == 0x4A280030u && rd32(ram, 0x80079274u) == projector &&
+         rd32(ram, 0x8007928Cu) == projector, "FPS alone leaves skids and grid alone");
+   check(rd32(ram, load) == entry && !was_written(load) &&
+         rd32(ram, 0x8080C03Cu) == 1 && !patch_manager_geometry(),
+         "FPS alone retains the draw without forcing Internal");
+   check(rd32(ram, road) == split && rd32(ram, ground) == split,
+         "FPS alone keeps the original splitter");
+   check(rd32(ram, left[0]) == 0x221000A0u &&
+         rd32(ram, left[2] + 40) == 0x2252FEC0u, "FPS alone keeps the original bounds");
+   wr32(ram, target, 0);
+   frame(ram);
+   check(rd32(ram, target) == first && was_written(target),
+         "restore clears code but keeps the call");
+   patch_manager_select(g, "pgxp");
+   patch_manager_select(f, NULL);
+   frame(ram);
+   check(rd32(ram, load) == original, "PGXP alone uses the game's track");
+   wr32(ram, 0x8082C028u, 0x5678u);
+   patch_manager_select(f, "59.83");
+   frame(ram);
+   check(sites_are(ram, fps, 1) && !rd32(ram, 0x8082C028u),
+         "a fresh installation starts without saved poses");
+   patch_manager_select(f, NULL);
+   frame(ram);
+   for (i = 0; i < 3; i++)
+      check(rd32(ram, sites[i]) == 0x4A280030u, "original track RTPT restored");
+   patch_manager_select(g, "internal");
+   frame(ram);
+   wr32(ram, sites[2], 0x12345678u);
+   frame(ram);
+   check(rd32(ram, sites[2]) == 0x12345678u && rd32(ram, load) == original &&
+         rd32(ram, sites[0]) == 0x4A280030u, "partial replacement leaves foreign words alone");
+   wr32(ram, sites[2], 0x4A280030u);
+   frame(ram);
+   check(rd32(ram, load) == entry, "track hook recovers");
+   wr32(ram, load, 1);
+   frame(ram);
+   check(rd32(ram, load) == 1 && rd32(ram, sites[1]) == 0x4A280030u,
+         "withdraw the track tags even when the call was replaced");
+   wr32(ram, load, original);
+   frame(ram);
+   check(rd32(ram, load) == entry, "track call returns with the executable");
+   patch_manager_set_memory(NULL, 0);
+   frame(ram);
+   check(rd32(ram, load) == original && rd32(ram, ground) == split &&
+         rd32(ram, road) == split, "no track call without patch memory");
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   frame(ram);
+   check(rd32(ram, load) == entry && rd32(ram, road) == clip &&
+         rd32(ram, ground) == clip, "track calls return with patch memory");
+   patch_manager_set_game(NULL);
+}
+
+static void toca_view_test(uint8_t *ram, const patch_manager_game_t *game)
+{
+   const patch_manager_patch_t *wide = patch_named(game, "_widescreen");
+   const patch_manager_patch_t *far = patch_named(game, "_distance");
+   const patch_manager_patch_t *fps = patch_named(game, "_fps");
+   unsigned f = (unsigned)(fps - game->patches);
+   unsigned w = (unsigned)(wide - game->patches);
+   unsigned d = (unsigned)(far - game->patches), i;
+   memset(ram, 0, RAM_SIZE);
+   patch_manager_set_game(game);
+   plant(ram, wide);
+   patch_manager_select(f, "60");
+   patch_manager_select(d, "far");
+   frame(ram);
+   check(!patch_manager_cpu_percent() && !patch_manager_gpu_shift(),
+         "no clock floor while the race executable is absent");
+   plant(ram, fps);
+   frame(ram);
+   check(sites_are(ram, fps, 1) && patch_manager_cpu_percent() == 180 &&
+         patch_manager_gpu_shift() == 1, "only FPS Unlock is installed");
+   plant(ram, far);
+   frame(ram);
+   check(sites_are(ram, far, 1) && patch_manager_cpu_percent() == 250 &&
+         patch_manager_gpu_shift() == 1, "Far raises the shared floor");
+   patch_manager_select(d, NULL);
+   frame(ram);
+   check(patch_manager_cpu_percent() == 180, "releasing Far retains the FPS floor");
+   patch_manager_select(f, NULL);
+   frame(ram);
+   check(!patch_manager_cpu_percent() && !patch_manager_gpu_shift(),
+         "the last release returns both clocks to the user");
+   toca_display(ram);
+   wr32(ram, 0x800A626Cu, 0);
+   patch_manager_select(w, "16:9");
+   patch_manager_select(d, "far");
+   frame(ram);
+   check(sites_are(ram, wide, 1) && !patch_manager_widescreen_scale,
+         "the race executable loads behind native artwork");
+   wr32(ram, 0x800A626Cu, 1);
+   frame(ram);
+   check(patch_manager_widescreen_scale == 49152 &&
+         !patch_manager_widescreen_project(), "race aspect between draws");
+   wr32(ram, 0x800100E0u, 2);
+   frame(ram);
+   check(!patch_manager_widescreen_scale, "split screen stays native");
+   wr32(ram, 0x800100E0u, 1);
+   wr32(ram, 0x800CD6C0u, 0x20402001u);
+   frame(ram);
+   wr32(ram, 0x800A626Cu, 0);
+   wr32(ram, 0x800CD6C0u, 0x20402000u);
+   frame(ram);
+   check(patch_manager_widescreen_scale == 49152, "the closing wipe stays wide");
+   wr32(ram, 0x800CD6C0u, 0);
+   frame(ram);
+   check(!patch_manager_widescreen_scale, "the blackout releases the aspect");
+   wr32(ram, 0x800A626Cu, 1);
+   frame(ram);
+   check(patch_manager_widescreen_scale == 49152, "repeat entry goes wide");
+
+   wr32(ram, wide->state_address, 49152);
+   wr32(ram, far->state_address + 4, 1);
+   patch_manager_select(w, NULL);
+   patch_manager_select(d, NULL);
+   frame(ram);
+   check(patch_manager_race_view && patch_manager_race_view[0] == 1 &&
+         patch_manager_race_view[1] == 49152, "a restored draw retains its projection");
+   for (i = 0; i < far->num_writes; i++)
+   {
+      const patch_manager_write_t *site = &far->writes[i];
+      check(rd32(ram, site->address) == (i ? site->value : site->original),
+            "only the entry is released while the private list is in use");
+   }
+   patch_manager_select(d, "far");
+   frame(ram);
+   check(sites_are(ram, far, 1) && patch_manager_race_view[0] == 1,
+         "reselecting Far does not clear the active draw");
+   patch_manager_select(d, NULL);
+   frame(ram);
+   wr32(ram, wide->state_address, 0);
+   wr32(ram, far->state_address + 4, 0);
+   frame(ram);
+   check(sites_are(ram, far, 0), "all stock readers return after the draw");
+   patch_manager_select(d, "far");
+   wr32(ram, far->writes[1].address, far->writes[1].original ^ 1u);
+   frame(ram);
+   frame(ram);
+   check(rd32(ram, far->writes->address) == far->writes->original,
+         "an unknown companion instruction blocks the whole group");
+   wr32(ram, far->writes[1].address, far->writes[1].original);
+   frame(ram);
+   check(sites_are(ram, far, 1), "the known executable recovers");
+   patch_manager_set_memory(NULL, 0);
+   frame(ram);
+   check(!patch_manager_race_view && sites_are(ram, far, 0),
+         "losing patch memory releases the view and its calls");
+   patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
+   frame(ram);
+   check(patch_manager_race_view && sites_are(ram, far, 1),
+         "mapping recovery restores the selected option");
+   patch_manager_set_game(NULL);
+   check(!patch_manager_race_view, "unload releases the race projection");
+}
+
 static void patch_memory_test(uint8_t *ram, const patch_manager_game_t *game)
 {
    const patch_manager_patch_t *road = patch_named(game, "_road");
@@ -1580,6 +1995,11 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
       cmr2_widescreen_test(ram, game);
       cmr2_distance_test(ram, game);
    }
+   if (!strcmp(serial, "SLUS-00611"))
+   {
+      toca_road_test(ram, game);
+      toca_view_test(ram, game);
+   }
    if (!strcmp(serial, "SCUS-94228"))
    {
       spyro_geometry_test(ram, game);
@@ -1673,6 +2093,8 @@ static int unit_game(const patch_manager_game_t *game, const char *serial)
             wide++;
          patch_manager_set_game(game);
          plant(ram, p);
+         if (!strcmp(serial, "SLUS-00611"))
+            toca_display(ram);
          wr32(ram, p->ready.address, 0);
          patch_manager_select(n, wide->value);
          check(patch_manager_widescreen_scale

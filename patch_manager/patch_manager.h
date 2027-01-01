@@ -309,6 +309,21 @@ RETRO_BEGIN_DECLS
  * patch memory, or PGXP following the processor's own work, "memory + CPU"). */
 #define PATCH_MANAGER_FACES_PORT 0x1F80208Cu
 
+/* TOCA 1's near track faces. The game passes the cursor immediately
+ * after its triangle. The vertex base and three packed indices are at
+ * 0x8080c040. A nonzero result at 0x8080c048 is the new cursor. */
+#define PATCH_MANAGER_TRACK_PORT 0x1F802094u
+
+/* TOCA 1 source transforms and the two halves of a billboard draw. */
+#define PATCH_MANAGER_CAMERA_PORT 0x1F802098u
+#define PATCH_MANAGER_OBJECT_PORT 0x1F80209Cu
+#define PATCH_MANAGER_SHADOW_PORT 0x1F8020A0u
+#define PATCH_MANAGER_SPRITE_PORT 0x1F8020A4u
+#define PATCH_MANAGER_QUAD_PORT   0x1F8020A8u
+#define PATCH_MANAGER_CONTACT_SRC 0x1F8020ACu
+#define PATCH_MANAGER_CONTACT_A   0x1F8020B0u
+#define PATCH_MANAGER_CONTACT_B   0x1F8020B4u
+
 /* NCLIP's unused bits let an opted-in game patch name the original
  * rendering instructions that may recover winding from PGXP. Bits 8..10
  * identify the emitter; the hardware function and timing remain NCLIP's. */
@@ -330,6 +345,28 @@ void patch_manager_project_terrain(const uint8_t *ram, uint32_t instr,
  * project X beyond the range of IR1. */
 #define PATCH_MANAGER_RTPT_FAR 0x4a280070u
 int patch_manager_project_far(void);
+
+/* TOCA tags its three track RTPTs with unused bits 6 and 7.
+ * The three signed Q12 remainders and their valid word follow the
+ * widescreen state in patch memory, relative to the Far flag. */
+#define PATCH_MANAGER_RTPT_ROAD 0x4a2800f0u
+#define PATCH_MANAGER_ROAD_FRACTION 11u
+/* The skid pass projects one quad in two calls. */
+#define PATCH_MANAGER_RTPS_MARK 0x4a180141u
+#define PATCH_MANAGER_RTPT_MARK 0x4a2800b0u
+/* The starting grid uses the same matrix and a separate RTPS tag. */
+#define PATCH_MANAGER_RTPS_GRID 0x4a1801c1u
+#define PATCH_MANAGER_MARK_FRACTION 18u
+/* Further tags in the unused command bits select the source space. */
+#define PATCH_MANAGER_RTPT_OBJECT   0x4a280130u
+#define PATCH_MANAGER_RTPT_SKY      0x4a280170u
+#define PATCH_MANAGER_RTPT_SHADOW_A 0x4a2801b0u
+#define PATCH_MANAGER_RTPS_SHADOW   0x4a180181u
+#define PATCH_MANAGER_RTPT_SHADOW_B 0x4a2801f0u
+
+/* A user state at a known idle point can reconstruct its missing
+ * hardware pictures before returning to the interrupted wait. */
+uint32_t patch_manager_resume(uint8_t *ram, uint32_t pc, const uint32_t *regs);
 
 /* Reserve a winding correction only if the active patch has space. */
 int patch_manager_take_winding(uint8_t *ram);
@@ -689,6 +726,11 @@ extern float patch_manager_widescreen_aspect;
  * ready, NULL otherwise: not zero while it draws the wider scene */
 extern const uint32_t *patch_manager_widescreen_word;
 int patch_manager_widescreen_project(void);
+
+/* TOCA's current draw owns the Far flag and Q16 width scale, in that
+ * order. Both words are zero outside the enhanced passes. */
+extern const uint32_t *patch_manager_race_view;
+
 /* The scale (Q16, 4:3 over the aspect) a widescreen patch set to Auto
  * takes, 0 for none: the core's Widescreen (Hint) where its Widescreen
  * Mode Type is Auto. Set before the patches' options are selected */

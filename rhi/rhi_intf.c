@@ -1106,6 +1106,7 @@ void rhi_intf_push_triangle(
       uint32_t c1,
       uint32_t c2,
       const float *precise_rgb,
+      const uint32_t *uv_fraction,
       uint16_t t0x, uint16_t t0y,
       uint16_t t1x, uint16_t t1y,
       uint16_t t2x, uint16_t t2y,
@@ -1130,16 +1131,18 @@ void rhi_intf_push_triangle(
    }
 
 #ifdef RHI_DUMP
-   const rhi_dump_vertex vertices[3] = {
-      { p0x, p0y, p0w, c0, t0x, t0y },
-      { p1x, p1y, p1w, c1, t1x, t1y },
-      { p2x, p2y, p2w, c2, t2x, t2y },
-   };
-   const rhi_render_state state = {
-      texpage_x, texpage_y, clut_x, clut_y, texture_blend_mode, depth_shift, dither, blend_mode,
-      mask_test, set_mask,
-   };
-   rhi_dump_triangle(vertices, &state);
+   {
+      const rhi_dump_vertex vertices[3] = {
+         { p0x, p0y, p0w, c0, t0x, t0y },
+         { p1x, p1y, p1w, c1, t1x, t1y },
+         { p2x, p2y, p2w, c2, t2x, t2y },
+      };
+      const rhi_render_state state = {
+         texpage_x, texpage_y, clut_x, clut_y, texture_blend_mode, depth_shift, dither, blend_mode,
+         mask_test, set_mask,
+      };
+      rhi_dump_triangle(vertices, &state);
+   }
 #endif
 
    /* Scissor-clipped to the draw area, so it is a guaranteed superset. */
@@ -1152,7 +1155,7 @@ void rhi_intf_push_triangle(
       case RHI_OPENGL:
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
          rhi_gl_push_triangle(p0x, p0y, p0w, p1x, p1y, p1w, p2x, p2y, p2w,
-               c0, c1, c2, precise_rgb, t0x, t0y, t1x, t1y, t2x, t2y,
+               c0, c1, c2, precise_rgb, uv_fraction, t0x, t0y, t1x, t1y, t2x, t2y,
                min_u, min_v, max_u, max_v,
                texpage_x, texpage_y, clut_x, clut_y,
                texture_blend_mode,
@@ -1165,7 +1168,7 @@ void rhi_intf_push_triangle(
       case RHI_VULKAN:
 #if defined(HAVE_VULKAN)
          rhi_vulkan_push_triangle(p0x, p0y, p0w, p1x, p1y, p1w, p2x, p2y, p2w,
-               c0, c1, c2, precise_rgb, t0x, t0y, t1x, t1y, t2x, t2y,
+               c0, c1, c2, precise_rgb, uv_fraction, t0x, t0y, t1x, t1y, t2x, t2y,
                min_u, min_v, max_u, max_v,
                texpage_x, texpage_y, clut_x, clut_y,
                texture_blend_mode,
@@ -1221,7 +1224,7 @@ void rhi_intf_push_quad(
       if ((s0 > 0.0f && s3 > 0.0f) || (s0 < 0.0f && s3 < 0.0f))
       {
          rhi_intf_push_triangle(p0x, p0y, p0w, p1x, p1y, p1w, p2x, p2y, p2w,
-               c0, c1, c2, precise_rgb,
+               c0, c1, c2, precise_rgb, NULL,
                t0x, t0y,
                t1x, t1y,
                t2x, t2y,
@@ -1230,7 +1233,7 @@ void rhi_intf_push_quad(
                texture_blend_mode, depth_shift, quad_dither,
                blend_mode, mask_test, set_mask, may_be_2d, uv_offset);
          rhi_intf_push_triangle(p1x, p1y, p1w, p2x, p2y, p2w, p3x, p3y, p3w,
-               c1, c2, c3, precise_rgb ? precise_rgb + 3 : NULL,
+               c1, c2, c3, precise_rgb ? precise_rgb + 3 : NULL, NULL,
                t1x, t1y,
                t2x, t2y,
                t3x, t3y,
@@ -1269,17 +1272,19 @@ void rhi_intf_push_quad(
    }
 
 #ifdef RHI_DUMP
-   const rhi_dump_vertex vertices[4] = {
-      { p0x, p0y, p0w, c0, t0x, t0y },
-      { p1x, p1y, p1w, c1, t1x, t1y },
-      { p2x, p2y, p2w, c2, t2x, t2y },
-      { p3x, p3y, p3w, c3, t3x, t3y },
-   };
-   const rhi_render_state state = {
-      texpage_x, texpage_y, clut_x, clut_y, texture_blend_mode, depth_shift, quad_dither, blend_mode,
-      mask_test, set_mask,
-   };
-   rhi_dump_quad(vertices, &state);
+   {
+      const rhi_dump_vertex vertices[4] = {
+         { p0x, p0y, p0w, c0, t0x, t0y },
+         { p1x, p1y, p1w, c1, t1x, t1y },
+         { p2x, p2y, p2w, c2, t2x, t2y },
+         { p3x, p3y, p3w, c3, t3x, t3y },
+      };
+      const rhi_render_state state = {
+         texpage_x, texpage_y, clut_x, clut_y, texture_blend_mode, depth_shift, quad_dither, blend_mode,
+         mask_test, set_mask,
+      };
+      rhi_dump_quad(vertices, &state);
+   }
 #endif
 
    /* Scissor-clipped to the draw area, so it is a guaranteed superset. */
@@ -1319,20 +1324,73 @@ void rhi_intf_push_quad(
    }
 }
 
+/* The projected grid bars are one console pixel thick. A binary edge
+ * makes a nearly level bar change slope as it crosses a sample row.
+ * Give the outer quarter of a render pixel on either side of each
+ * edge half coverage, keeping the original center and total width.
+ * Use the same half-pixel end caps as the hardware line expansion. */
+static bool rhi_projected_bar(float x0, float y0, float x1, float y1,
+      uint32_t color, bool dither)
+{
+   float dx = x1 - x0, dy = y1 - y0;
+   float slope, pad;
+   unsigned pass, scale = 0;
+
+   if (fabsf(dx) <= fabsf(dy))
+      return false;
+#if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
+   if (rhi_type == RHI_OPENGL)
+      scale = rhi_gl_render_scale();
+#endif
+#if defined(HAVE_VULKAN)
+   if (rhi_type == RHI_VULKAN)
+      scale = psx_gpu_vulkan_scale;
+#endif
+   if (scale < 2)
+      return false;
+
+   slope = dy / dx;
+   pad = 0.25f / scale;
+   for (pass = 0; pass < 2; pass++, pad = -pad)
+   {
+      float l = (dx > 0 ? x0 : x1) - pad;
+      float r = (dx > 0 ? x1 : x0) + 1.0f + pad;
+      float a = (dx > 0 ? y0 : y1) - (0.5f + pad) * slope;
+      float b = (dx > 0 ? y1 : y0) + (0.5f + pad) * slope;
+      rhi_intf_push_quad(l, a - pad, 1.0f, l, a + 1.0f + pad, 1.0f,
+            r, b - pad, 1.0f, r, b + 1.0f + pad, 1.0f,
+            color, color, color, color, NULL,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            dither, pass ? BLEND_MODE_OPAQUE : BLEND_MODE_AVERAGE,
+            false, false, false, false, 0);
+   }
+   return true;
+}
+
 void rhi_intf_push_line(int16_t p0x, int16_t p0y,
-      int16_t p1x, int16_t p1y,
+      int16_t p1x, int16_t p1y, const float *precise,
       uint32_t c0, uint32_t c1,
       bool dither,
       int blend_mode,
       bool mask_test,
       bool set_mask)
 {
+   const float x0 = precise ? precise[0] : p0x;
+   const float y0 = precise ? precise[1] : p0y;
+   const float x1 = precise ? precise[2] : p1x;
+   const float y1 = precise ? precise[3] : p1y;
+   if (precise && c0 == c1 && blend_mode == BLEND_MODE_OPAQUE &&
+         !mask_test && !set_mask && rhi_projected_bar(x0, y0, x1, y1, c0, dither))
+      return;
 #ifdef RHI_DUMP
-   const rhi_dump_line_data line = {
-      p0x, p0y, p1x, p1y, c0, c1, dither, blend_mode,
-      mask_test, set_mask,
-   };
-   rhi_dump_line(&line);
+   {
+      /* The dump format records the original integer command. */
+      const rhi_dump_line_data line = {
+         p0x, p0y, p1x, p1y, c0, c1, dither, blend_mode,
+         mask_test, set_mask,
+      };
+      rhi_dump_line(&line);
+   }
 #endif
 
    tt_coh_mark_draw_area();
@@ -1343,12 +1401,12 @@ void rhi_intf_push_line(int16_t p0x, int16_t p0y,
          break;
       case RHI_OPENGL:
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
-         rhi_gl_push_line(p0x, p0y, p1x, p1y, c0, c1, dither, blend_mode, mask_test, set_mask);
+         rhi_gl_push_line(x0, y0, x1, y1, c0, c1, dither, blend_mode, mask_test, set_mask);
 #endif
          break;
       case RHI_VULKAN:
 #if defined(HAVE_VULKAN)
-         rhi_vulkan_push_line(p0x, p0y, p1x, p1y, c0, c1, dither, blend_mode, mask_test, set_mask);
+         rhi_vulkan_push_line(x0, y0, x1, y1, c0, c1, dither, blend_mode, mask_test, set_mask);
 #endif
          break;
    }

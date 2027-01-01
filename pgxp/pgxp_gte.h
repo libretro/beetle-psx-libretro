@@ -56,6 +56,8 @@ void	PGXP_StoreVertex(uint32_t addr, float _x, float _y, float _z, uint32_t _v);
 void	PGXP_PlaceVertex(uint32_t addr, unsigned reg, const float p[3],
 		uint32_t v, uint32_t count);
 void	PGXP_CountVertices(uint32_t n);
+void	PGXP_StoreTexturedVertex(uint32_t addr, float x, float y, float z,
+		uint32_t xy, float u, float v, uint32_t uv);
 void	PGXP_pushRGBf(float _r, float _g, float _b, uint32_t _v);
 
 	/* Depth-cue sidecar. The colour FIFO shadow carries the POST-fog value

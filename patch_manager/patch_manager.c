@@ -3082,10 +3082,234 @@ CMR2_PATCHES(us, US, ntsc, 0x80050898u)
 CMR2_PATCHES(jp, JP, ntsc, 0x80050898u)
 CMR2_PATCHES(eu, EU, pal,  0x80050888u)
 
+/* TOCA Championship Racing (USA). The front end and the race
+ * executable share RAM. Check each set of calls as a unit. */
+#include "toca/code.h"
+
+static const uint32_t toca_vsync[] = {
+   0x8FA20010u, 0x00000000u, 0x2442FFFFu, 0xAFA20010u, 0x8FA20010u,
+   0x00000000u, 0x1443000Bu, 0x00000000u, 0x3C048001u, 0x0C02673Eu,
+   0x24844024u, 0x0C021366u, 0x00002021u, 0x24040003u, 0x0C021372u,
+   0x00002821u, 0x080234E2u, 0x00000000u, 0x3C02800Au, 0x8C4258A4u,
+   0x00000000u, 0x0044102Au, 0x1440FFE9u, 0x00000000u
+};
+static const patch_manager_loop_t toca_loops[] = {
+   {0x8008D328u, toca_vsync, COUNT(toca_vsync)}
+};
+static const patch_manager_shared_t toca_waits = {
+   toca_loops, COUNT(toca_loops)
+};
+static const patch_manager_shared_t *const toca_shared[] = {&toca_waits};
+
+/* The Silverstone grid misses half steps at 160%. Far can visit
+ * 128 sectors in a wide view and misses at 240%. Both use ordinary
+ * Patch Manager floors, so the higher clock wins when combined. */
+static const patch_manager_value_t toca_fps_values[] = {
+   {"59.83",  "59.83fps",  2, 0,   0,      180, 1},
+   {"60",     "60fps",     2, 0,   60000,  180, 1},
+   {"90",     "90fps",     3, 0,   90000,  180, 1},
+   {"119.65", "119.65fps", 4, 120, 0,      180, 1},
+   {"119.88", "119.88fps", 4, 0,   119880, 180, 1},
+   {"120",    "120fps",    4, 0,   120000, 180, 1}
+};
+static const patch_manager_value_t toca_distance_values[] = {
+   {"far", "Far", 0xFC00, 0, 0, 250, 1}
+};
+
+static const patch_manager_write_t toca_fps_writes[] = {
+   {0x800354E4u, JAL(TOCA_FPS_CODE), JAL(0x80036D4Cu)},
+   {0x80036700u, JAL(TOCA_FPS_CODE + 0x80), JAL(0x800358BCu)},
+   {0x8007B870u, JAL(TOCA_FPS_CODE + 0x60), JAL(0x80085D94u)}
+};
+static const patch_manager_write_t toca_wide_writes[] = {
+   {0x80036D54u, JAL(TOCA_WIDE_CODE), JAL(0x8007877Cu)},
+   {0x80036708u, JAL(TOCA_WIDE_CODE + 0x60), JAL(0x8007B6ECu)},
+   {0x80077D6Cu, JAL(TOCA_WIDE_CODE + 0xA0), JAL(0x8009A340u)}
+};
+static const patch_manager_write_t toca_distance_writes[] = {
+   {0x8007885Cu, JAL(TOCA_DISTANCE_CODE), JAL(0x80078220u)},
+   /* Sector lookup, append, camera chain, and all three consumers. */
+   {0x80075DFCu, J(TOCA_DISTANCE_CODE + 0x60), 0x3C03800Eu},
+   {0x80075E20u, J(TOCA_DISTANCE_CODE + 0x80), 0x3C0A800Eu},
+   {0x80075F90u, J(TOCA_DISTANCE_CODE + 0xA0), 0x3C07800Eu},
+   {0x8007839Cu, J(TOCA_DISTANCE_CODE + 0xC0), 0x3C12800Eu},
+   {0x8007848Cu, J(TOCA_DISTANCE_CODE + 0xE0), 0x3C12800Eu},
+   {0x800786ACu, J(TOCA_DISTANCE_CODE + 0x100), 0x3C10800Eu},
+   {0x80075F78u, J(TOCA_DISTANCE_CODE + 0x120), 0x8F820544u},
+   /* Both textured and untextured object triangles. */
+   {0x8009A4ACu, J(TOCA_DISTANCE_CODE + 0x150), 0x48123800u},
+   {0x8009A7D8u, J(TOCA_DISTANCE_CODE + 0x190), 0x48123800u}
+};
+
+/* The ground, road and subdivided triangles share one track matrix.
+ * Object draws between them use their own matrices. */
+static const patch_manager_write_t toca_road_writes[] = {
+   {0x80078374u, JAL(TOCA_ROAD_CODE), JAL(0x800A16BCu)},
+   {0x8009BC50u, PATCH_MANAGER_RTPT_ROAD, 0x4A280030u},
+   {0x8009AAC0u, PATCH_MANAGER_RTPT_ROAD, 0x4A280030u},
+   {0x8009B024u, PATCH_MANAGER_RTPT_ROAD, 0x4A280030u}
+};
+/* Track faces are rejected from packed X before the renderer sees
+ * the fractional positions. Keep a two-pixel guard on both sides of
+ * the view in the road, subdivision and ground tests. */
+static const patch_manager_write_t toca_bounds[] = {
+   {0x8009AB18u, 0x221000A2u, 0x221000A0u},
+   {0x8009AB1Cu, 0x223100A2u, 0x223100A0u},
+   {0x8009AB20u, 0x225200A2u, 0x225200A0u},
+   {0x8009AB38u, 0x2210FEBCu, 0x2210FEC0u},
+   {0x8009AB3Cu, 0x2231FEBCu, 0x2231FEC0u},
+   {0x8009AB40u, 0x2252FEBCu, 0x2252FEC0u},
+   {0x8009AD8Cu, 0x22D600A2u, 0x22D600A0u},
+   {0x8009AD90u, 0x22F700A2u, 0x22F700A0u},
+   {0x8009AD94u, 0x21AD00A2u, 0x21AD00A0u},
+   {0x8009ADACu, 0x22D6FEBCu, 0x22D6FEC0u},
+   {0x8009ADB0u, 0x22F7FEBCu, 0x22F7FEC0u},
+   {0x8009ADB4u, 0x21ADFEBCu, 0x21ADFEC0u},
+   {0x8009BCBCu, 0x221000A2u, 0x221000A0u},
+   {0x8009BCC0u, 0x223100A2u, 0x223100A0u},
+   {0x8009BCC4u, 0x225200A2u, 0x225200A0u},
+   {0x8009BCDCu, 0x2210FEBCu, 0x2210FEC0u},
+   {0x8009BCE0u, 0x2231FEBCu, 0x2231FEC0u},
+   {0x8009BCE4u, 0x2252FEBCu, 0x2252FEC0u}
+};
+static const patch_manager_write_t toca_marks[] = {
+   {0x800540ACu, JAL(TOCA_ROAD_CODE + 0xA0), JAL(0x800A16BCu)},
+   {0x8009C560u, PATCH_MANAGER_RTPS_MARK, 0x4A180001u},
+   {0x8009C5ACu, PATCH_MANAGER_RTPT_MARK, 0x4A280030u}
+};
+
+/* Only the two grid calls to the shared projector use the skid matrix.
+ * Keep its two loads and put the tagged RTPS in the jump delay slot.
+ * Rejoin at SWC2 with the same registers and return address. */
+#define TOCA_GRID_CODE (TOCA_ROAD_CODE + (uint32_t)sizeof(toca_road_code))
+static const uint32_t toca_grid_code[] = {
+   0xC8800000u, /* lwc2 $0,0(a0) */
+   0xC8810004u, /* lwc2 $1,4(a0) */
+   J(0x8008A498u),
+   PATCH_MANAGER_RTPS_GRID
+};
+static const patch_manager_write_t toca_grid_calls[] = {
+   {0x80079274u, JAL(TOCA_GRID_CODE), JAL(0x8008A488u)},
+   {0x8007928Cu, JAL(TOCA_GRID_CODE), JAL(0x8008A488u)}
+};
+static const patch_manager_group_t toca_grid = {
+   toca_grid_calls, COUNT(toca_grid_calls), {0, 0},
+   toca_grid_code, TOCA_GRID_CODE, COUNT(toca_grid_code)
+};
+
+/* Capture the source node before conversion to a GTE transform.
+ * Tail calls preserve the loader's return address and argument slots.
+ * The billboard hook runs just after the mixed fourth corner store. */
+#define TOCA_SCENE_CODE (TOCA_GRID_CODE + (uint32_t)sizeof(toca_grid_code))
+static const uint32_t toca_scene_code[] = {
+   0x3C081F80u, J(0x8009A1C4u), 0xAD122098u, /* camera in s2 */
+   0x3C081F80u, J(0x800A16BCu), 0xAD10209Cu, /* node in s0 */
+   0x3C081F80u, J(0x800A16BCu), 0xAD11209Cu, /* node in s1 */
+   0x3C081F80u, 0xAD1220A4u, 0xAD1520A8u,   /* source s2, packet s5 */
+   0x48089800u, J(0x8009C3E0u), 0,         /* mfc2 t0,SZ3 */
+   0x3C081F80u, 0xAD1120ACu, 0xAD1020B0u,   /* source s1, copy s0 */
+   J(0x8009A264u), 0xAD1320B4u              /* second copy s3 */
+};
+static const patch_manager_write_t toca_scene_writes[] = {
+   {0x800787E4u, JAL(TOCA_SCENE_CODE), JAL(0x8009A1C4u)},
+   {0x80077CFCu, JAL(TOCA_SCENE_CODE + 12), JAL(0x800A16BCu)},
+   {0x80077FACu, JAL(TOCA_SCENE_CODE + 12), JAL(0x800A16BCu)},
+   {0x80077EACu, JAL(TOCA_SCENE_CODE + 24), JAL(0x800A16BCu)},
+   {0x8009A448u, PATCH_MANAGER_RTPT_OBJECT, 0x4A280030u},
+   {0x8009A774u, PATCH_MANAGER_RTPT_OBJECT, 0x4A280030u},
+   {0x8009C754u, PATCH_MANAGER_RTPT_SKY, 0x4A280030u},
+   /* The contact patch uses seven world positions in s3. */
+   {0x800539C8u, 0x3C081F80u, 0},
+   {0x800539CCu, 0xAD1320A0u, 0},
+   {0x800539D0u, PATCH_MANAGER_RTPT_SHADOW_A, 0x4A280030u},
+   {0x80053AD0u, PATCH_MANAGER_RTPS_SHADOW, 0x4A180001u},
+   {0x80053C48u, PATCH_MANAGER_RTPT_SHADOW_B, 0x4A280030u},
+   {0x80053E00u, JAL(TOCA_SCENE_CODE + 60), JAL(0x8009A264u)},
+   /* Keep the GTE register identity through the scratch copy. */
+   {0x80079384u, PATCH_MANAGER_RTPT_OBJECT, 0x4A280030u},
+   {0x800794ECu, 0xE88C0008u, 0xAC820008u},
+   {0x800794F8u, 0xE88D000Cu, 0xAC82000Cu},
+   {0x80079508u, 0xE88E0010u, 0xAC820010u},
+   {0x8009C3D8u, J(TOCA_SCENE_CODE + 36), 0x48089800u}
+};
+static const patch_manager_group_t toca_scene_group = {
+   toca_scene_writes, COUNT(toca_scene_writes), {0, 0},
+   toca_scene_code, TOCA_SCENE_CODE, COUNT(toca_scene_code)
+};
+
+/* The two track writers have matching depth tests and packet layouts.
+ * Replace the near rejection only when both split calls can clip. */
+static const patch_manager_write_t toca_split[] = {
+   {0x8009AD30u, JAL(TOCA_ROAD_CODE + 0x30), JAL(0x8009B7BCu)},
+   {0x8009BED4u, JAL(TOCA_ROAD_CODE + 0x30), JAL(0x8009B7BCu)},
+   {0x8009AB64u, JAL(TOCA_ROAD_CODE + 0x68), 0x06200074u},
+   {0x8009BD08u, JAL(TOCA_ROAD_CODE + 0x68), 0x06200074u}
+};
+static const patch_manager_group_t toca_road = {
+   toca_road_writes, COUNT(toca_road_writes), {0, 0},
+   toca_road_code, TOCA_ROAD_CODE, COUNT(toca_road_code)
+};
+
+static const patch_manager_patch_t toca_patches[] = {
+   {
+      BEETLE_OPT(patch_toca_fps),
+      "FPS Unlock",
+      "Draws intermediate single-player race views at the selected rate. "
+      "The game updates the cars and the race clock at its own pace.",
+      toca_fps_values, toca_fps_writes, toca_fps_code,
+      TOCA_FPS_CODE, 0x8082C000u, 0x8082C000u,
+      NULL, 0,
+      COUNT(toca_fps_code), 0x200, COUNT(toca_fps_values),
+      COUNT(toca_fps_writes), NULL, 0, 0,
+      PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_EXACT_WORDS,
+      NULL, 0, NULL, toca_shared, COUNT(toca_shared)
+   },
+   {
+      BEETLE_OPT(patch_toca_widescreen),
+      "Widescreen (Restart)",
+      "Widens the single-player race view and keeps the instruments in "
+      "proportion. Auto follows Widescreen (Hint).",
+      pm_widescreen_values, toca_wide_writes, toca_wide_code,
+      TOCA_WIDE_CODE, 0x8080C008u, 0x8080C018u,
+      NULL, 0,
+      COUNT(toca_wide_code), 10, COUNT(pm_widescreen_values),
+      COUNT(toca_wide_writes), NULL, 0, 0,
+      PATCH_MANAGER_WIDESCREEN | PATCH_MANAGER_WIDESCREEN_IN |
+      PATCH_MANAGER_EXACT_WORDS,
+      NULL, 0, PM_WIDESCREEN_AUTO
+   },
+   {
+      BEETLE_OPT(patch_toca_geometry),
+      "Geometry Correction",
+      "Internal corrects vertex positions and texture perspective for this "
+      "game independently of the PGXP settings. PGXP uses those settings.",
+      pm_geometry_values, NULL, NULL, 0, 0, 0, NULL, 0,
+      0, 0, COUNT(pm_geometry_values), 0, NULL, 0, 0, 0
+   },
+   {
+      BEETLE_OPT(patch_toca_opt),
+      "Code Optimizations", CO_INFO_WAITS(""),
+      pm_on_values, NULL, NULL, 0, 0, 0, NULL, 0,
+      0, 0, COUNT(pm_on_values), 0, NULL, 0, 0, 0, NULL, 0,
+      "enabled", toca_shared, COUNT(toca_shared)
+   },
+   {
+      BEETLE_OPT(patch_toca_distance),
+      "Draw Distance",
+      "Draws more distant track and scenery in single-player races at "
+      "a higher CPU cost.",
+      toca_distance_values, toca_distance_writes, toca_distance_code,
+      TOCA_DISTANCE_CODE, 0x8080C000u, 0x8080C000u, NULL, 0,
+      COUNT(toca_distance_code), 2, COUNT(toca_distance_values),
+      COUNT(toca_distance_writes), NULL, 0, 0, PATCH_MANAGER_EXACT_WORDS
+   }
+};
+
 static const patch_manager_game_t patch_manager_games[] = {
    {"SLUS-01222", cmr2_us_patches, COUNT(cmr2_us_patches)},
    {"SLPS-02878", cmr2_jp_patches, COUNT(cmr2_jp_patches)},
    {"SLES-02605", cmr2_eu_patches, COUNT(cmr2_eu_patches)},
+   {"SLUS-00611", toca_patches, COUNT(toca_patches)},
    {"SCUS-94228", spyro_us_patches, COUNT(spyro_us_patches)},
    {"SCES-01438", spyro_eu_patches, COUNT(spyro_eu_patches)},
    {"SCPS-10083", spyro_jp_patches, COUNT(spyro_jp_patches)},
@@ -3282,12 +3506,23 @@ static int pm_needs_patch_memory(const patch_manager_patch_t *p)
    return 0;
 }
 
+const uint32_t *patch_manager_race_view;
+
+/* A saved draw can still be using its old projection when a setting
+ * has already changed for future draws. */
+static void pm_lend_race_view(void)
+{
+   patch_manager_race_view = pm_mem && pm_game && pm_game->patches == toca_patches
+      ? (const uint32_t *)(pm_mem + 0xC004) : NULL;
+}
+
 void patch_manager_set_game(const patch_manager_game_t *game)
 {
    unsigned i;
 
    pm_game = game;
    pm_base = game;
+   pm_lend_race_view();
    pm_spyro = !game ? NULL
       : game->patches == spyro_us_patches ? &spyro_us_layout
       : game->patches == spyro_eu_patches ? &spyro_eu_layout
@@ -3483,6 +3718,7 @@ static void pm_lend_widescreen(void)
 void patch_manager_set_memory(uint8_t *mem, uint32_t size)
 {
    pm_mem = size >= PATCH_MANAGER_MEM_SIZE ? mem : NULL;
+   pm_lend_race_view();
    pm_update_widescreen();
    pm_lend_widescreen();
 }
@@ -4222,6 +4458,213 @@ static void pm_spyro_frame(uint8_t *ram,
       pm_write_words(ram, call, 1, on, code_written);
 }
 
+/* A state can already have the skid hook and neither grid call.
+ * Withdraw just the grid if its loop or shared projector changed. */
+static void pm_toca_grid(uint8_t *ram, int marks,
+      void (*code_written)(uint32_t address, uint32_t words))
+{
+   unsigned i;
+   int grid = marks && pm_read(ram, 0x800540D0u) == JAL(0x8007916Cu) &&
+         pm_read(ram, 0x8008A488u) == toca_grid_code[0] &&
+         pm_read(ram, 0x8008A48Cu) == toca_grid_code[1] &&
+         pm_read(ram, 0x8008A490u) == 0 &&
+         pm_read(ram, 0x8008A494u) == 0x4A180001u &&
+         pm_read(ram, 0x8008A498u) == 0xE8AE0000u;
+   for (i = 0; i < COUNT(toca_grid_calls); i++)
+   {
+      const patch_manager_write_t *call = toca_grid_calls + i;
+      uint32_t word = pm_read(ram, call->address);
+      if ((word != call->original && word != call->value) ||
+            pm_read(ram, call->address + 4) != 0x02C03821u)
+         grid = 0;
+   }
+   if (grid)
+   {
+      pm_group_code(ram, &toca_grid, code_written);
+      pm_free_add(toca_grid.code_address, toca_grid.code_words);
+   }
+   for (i = 0; i < COUNT(toca_grid_calls); i++)
+   {
+      const patch_manager_write_t *call = toca_grid_calls + i;
+      if (pm_read(ram, call->address) == (grid ? call->original : call->value))
+         pm_write_words(ram, call, 1, grid, code_written);
+   }
+}
+
+/* An overlay can contain ordinary instructions identical to a patched
+ * load or add. Require a surviving scene hook or projection tag before
+ * restoring those words. For the guard band, look for one complete
+ * three-vertex test. Never write through a word the overlay changed. */
+static void pm_toca_restore(uint8_t *ram, const patch_manager_write_t *sites,
+      unsigned count, void (*code_written)(uint32_t, uint32_t))
+{
+   unsigned i;
+   if (sites == toca_scene_writes)
+   {
+      for (i = 0; i < count; i++)
+      {
+         unsigned op = sites[i].value >> 26; /* J, JAL or COP2 */
+         if ((op == 2 || op == 3 || op == 18) &&
+               pm_read(ram, sites[i].address) == sites[i].value)
+            break;
+      }
+      if (i == count)
+         return;
+   }
+   else if (sites == toca_bounds)
+   {
+      for (i = 0; i < count; i += 3)
+         if (pm_words_are(ram, toca_patches, sites + i, 3, PM_CURRENT))
+            break;
+      if (i == count)
+         return;
+   }
+   for (i = 0; i < count; i++)
+      if (pm_read(ram, sites[i].address) == sites[i].value)
+         pm_write_words(ram, sites + i, 1, 0, code_written);
+}
+
+/* Use the same origin on the game's own frames and on extra frames.
+ * Either FPS Unlock or Internal geometry can own this call. Switching
+ * between the two must leave an in-flight track draw alone. */
+static void pm_toca_road(uint8_t *ram,
+      void (*code_written)(uint32_t address, uint32_t words))
+{
+   const patch_manager_write_t *sites = toca_road.writes;
+   unsigned n = toca_road.num_writes;
+   int on = pm_mem && (pm_in[0] ||
+         patch_manager_geometry() == PATCH_MANAGER_GEOMETRY_INTERNAL) &&
+         pm_read(ram, 0x80078378u) == 0x02002021u; /* move a0,s0 */
+   int installed = pm_words_are(ram, toca_patches, sites, n, PM_CURRENT);
+   int partial = !installed && !pm_words_are(ram, toca_patches, sites, n, PM_ORIGINAL);
+   int clip = on && !partial &&
+         patch_manager_geometry() == PATCH_MANAGER_GEOMETRY_INTERNAL;
+   /* This pass consumes the caller's saved camera independently of
+    * the track split calls. Only install it as a complete group. */
+   int marks = clip && pm_read(ram, 0x80078784u) == 0x00809021u && /* camera in s2 */
+         pm_read(ram, 0x800787F8u) == JAL(0x80053E44u) &&
+         pm_read(ram, 0x80053E50u) == 0xAFB20060u && /* saved at sp+0x60 */
+         pm_read(ram, 0x800540B0u) == 0x02002021u;
+   int active = pm_words_are(ram, toca_patches, toca_marks, COUNT(toca_marks), PM_CURRENT);
+   unsigned i;
+
+   if (!active && !pm_words_are(ram, toca_patches, toca_marks, COUNT(toca_marks), PM_ORIGINAL))
+      marks = 0;
+   if (!marks)
+      pm_toca_restore(ram, toca_marks, COUNT(toca_marks), code_written);
+   if (pm_mem && (!marks || !active))
+      pm_write(ram, 0x8080C058u, 0);
+
+   pm_toca_grid(ram, marks, code_written);
+   {
+      const patch_manager_write_t *writes = toca_scene_writes;
+      unsigned count = COUNT(toca_scene_writes);
+      int current = pm_words_are(ram, toca_patches, writes, count, PM_CURRENT);
+      int scene = marks && (current ||
+            pm_words_are(ram, toca_patches, writes, count, PM_ORIGINAL)) &&
+            pm_read(ram, 0x800787E8u) == 0 &&
+            pm_read(ram, 0x80077D00u) == 0x27A40010u &&
+            pm_read(ram, 0x80077FB0u) == 0x27A40040u &&
+            pm_read(ram, 0x80077EB0u) == 0x27A40010u &&
+            pm_read(ram, 0x80053E04u) == 0xA4820022u &&
+            pm_read(ram, 0x8009C3DCu) == 0xAEAA0020u;
+      if (pm_mem && (!scene || !current))
+      {
+         pm_write(ram, 0x8080C080u, 0);
+         pm_write(ram, 0x8080C0C0u, 0);
+      }
+      if (scene)
+      {
+         pm_group_code(ram, &toca_scene_group, code_written);
+         pm_free_add(toca_scene_group.code_address, toca_scene_group.code_words);
+         if (!current)
+            pm_write_words(ram, writes, count, 1, code_written);
+      }
+      else
+         pm_toca_restore(ram, writes, count, code_written);
+   }
+
+   /* The split calls are optional. Leave a changed executable alone and
+    * withdraw any surviving calls before withdrawing the matrix hook. */
+   for (i = 0; i < COUNT(toca_split); i++)
+   {
+      uint32_t addr = toca_split[i].address;
+      uint32_t word = pm_read(ram, addr);
+      int depth = toca_split[i].original == 0x06200074u;
+      if ((word != toca_split[i].original && word != toca_split[i].value) ||
+            pm_read(ram, addr + 4) != (depth ? 0x02168822u : 0) ||
+            (depth && pm_read(ram, addr - 4) != 0x02158822u))
+         clip = 0;
+   }
+   if (clip && pm_words_are(ram, toca_patches, toca_bounds,
+            COUNT(toca_bounds), PM_ORIGINAL))
+      pm_write_words(ram, toca_bounds, COUNT(toca_bounds), 1, code_written);
+   else if (!clip || !pm_words_are(ram, toca_patches, toca_bounds,
+            COUNT(toca_bounds), PM_CURRENT))
+      pm_toca_restore(ram, toca_bounds, COUNT(toca_bounds), code_written);
+
+   if (!clip)
+      pm_toca_restore(ram, toca_split, COUNT(toca_split), code_written);
+
+   if (partial)
+   {
+      pm_toca_restore(ram, sites, n, code_written);
+      return;
+   }
+   if (on)
+   {
+      pm_group_code(ram, &toca_road, code_written);
+      pm_free_add(toca_road.code_address, toca_road.code_words);
+      if (!installed)
+         pm_write(ram, 0x8080C03Cu, 0);
+   }
+   if (on != installed)
+      pm_write_words(ram, sites, n, on, code_written);
+   if (marks && !active)
+      pm_write_words(ram, toca_marks, COUNT(toca_marks), 1, code_written);
+   if (clip)
+      for (i = 0; i < COUNT(toca_split); i++)
+         if (pm_read(ram, toca_split[i].address) == toca_split[i].original)
+            pm_write_words(ram, toca_split + i, 1, 1, code_written);
+}
+
+/* Loading uses the race resolution. The race flag comes up on black,
+ * but falls before the closing wipe. Both draw environments retain
+ * the race clear colour until that last picture has been covered. */
+static int toca_race_view(const uint8_t *ram)
+{
+   uint32_t display = pm_read(ram, 0x800A62D0u);
+   uint32_t race = pm_read(ram, 0x80011B50u);
+   return display && race && pm_read(ram, race + 0x60) == 1 &&
+          pm_read(ram, display + 4) == 0x00F00140u &&
+          (pm_read(ram, 0x800A626Cu) == 1 ||
+           (pm_read(ram, display + 0x78) >> 8) != 0);
+}
+
+uint32_t patch_manager_resume(uint8_t *ram, uint32_t pc, const uint32_t *regs)
+{
+   unsigned i;
+   if (!pm_game || pm_game->patches != toca_patches || !pm_mem ||
+         !pm_in[0] || patch_manager_geometry() != PATCH_MANAGER_GEOMETRY_INTERNAL ||
+         pm_read(ram, 0x8082C000u) != 2 ||
+         pm_read(ram, 0x8082C004u) != 0x11 ||
+         (pc != 0x8008D328u && pc != 0x8008D370u) ||
+         regs[28] != 0x800A5D10u || regs[29] != 0x1F800308u ||
+         regs[31] != 0x8008D264u || pm_read(ram, 0x8083FFFCu) != 0x1F800338u ||
+         !toca_race_view(ram))
+      return pc;
+   for (i = 0; i < COUNT(toca_vsync); i++)
+      if (pm_read(ram, 0x8008D328u + 4 * i) != toca_vsync[i])
+         return pc;
+
+   /* The wait has no pending load. Preserve the call-clobbered registers
+    * and multiply results on the redraw stack. */
+   for (i = 1; i < 34; i++)
+      pm_write(ram, 0x8083FF00u + 4 * i, regs[i]);
+   pm_write(ram, 0x8083FF00u, pc);
+   return TOCA_FPS_CODE + 0x120;
+}
+
 int patch_manager_frame(uint8_t *ram,
       void (*code_written)(uint32_t address, uint32_t words))
 {
@@ -4313,8 +4756,10 @@ int patch_manager_frame(uint8_t *ram,
             /* A restored Far draw may still have a full sector list.
              * Stop new draws, but keep its camera bound and projection
              * until the draw returns the list to the game. */
-            else if (p->code_address == CMR2_DISTANCE_CODE &&
-                  patch_manager_project_far())
+            else if ((p->code_address == CMR2_DISTANCE_CODE &&
+                      patch_manager_project_far()) ||
+                  (p->writes == toca_distance_writes &&
+                      pm_read(ram, 0x8080C004u) == 1))
             {
                if (pm_read(ram, p->writes[0].address) != p->writes[0].original)
                   pm_write_words(ram, p->writes, 1, 0, code_written);
@@ -4403,7 +4848,8 @@ int patch_manager_frame(uint8_t *ram,
             }
          }
          if (in && (p->flags & PATCH_MANAGER_WIDESCREEN)
-               && pm_ready(ram, &p->ready))
+               && pm_ready(ram, &p->ready)
+               && (p->writes != toca_wide_writes || toca_race_view(ram)))
             widescreen_state = p->state_address;
          if (in != pm_in[i])
          {
@@ -4412,6 +4858,8 @@ int patch_manager_frame(uint8_t *ram,
          }
       }
    }
+   if (pm_game->patches == toca_patches)
+      pm_toca_road(ram, code_written);
    if (pm_spyro)
    {
       if (frame_ready)

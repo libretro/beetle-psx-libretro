@@ -117,6 +117,9 @@ STRINGIZE(
    // the console's pixels, where a pixel is at a texel, not between two.
    smooth_texture_coord = vec2(texture_coord) +
          vec2((native_flags & 24u) != 0u ? 0.5 : 0.001);
+   // Outside native planes and lines, the word holds two signed UV offsets.
+   if ((native_flags & 6u) == 0u && native_uv.x != 0u)
+      smooth_texture_coord += vec2(ivec2(int(native_uv.x << 16u), int(native_uv.x)) >> 16) * (1.0 / 32768.0);
 
    frag_texture_page = texture_page;
    frag_clut = clut;

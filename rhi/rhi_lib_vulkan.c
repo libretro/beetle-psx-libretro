@@ -12563,7 +12563,8 @@ static void renderer_prepare_pgxp_depth(Renderer *self, const Vertex *vertices,
    }
 }
 
-static void renderer_draw_triangle(Renderer *self, const Vertex *vertices)
+static void renderer_draw_triangle(Renderer *self, const Vertex *vertices,
+      const uint32_t *uv_fraction)
 {
    HdTextureHandle hd_texture_index;
    BufferVertex vert[3];
@@ -12580,7 +12581,16 @@ static void renderer_draw_triangle(Renderer *self, const Vertex *vertices)
    unsigned shift = 0;
    bool offset_uv = false;
    renderer_build_attribs(self, vert, vertices, 3, &hd_texture_index, &filtering, &scaled_read, &shift, &offset_uv);
-   renderer_build_native_interpolants(self, vert, vertices);
+   /* Clipped, flat-shaded corners use the spare plane word. The native
+    * plane instead derives all its slopes from integral coordinates. */
+   if (uv_fraction)
+   {
+      unsigned j;
+      for (j = 0; j < 3; j++)
+         vert[j].uv_plane = uv_fraction[j];
+   }
+   else
+      renderer_build_native_interpolants(self, vert, vertices);
    { const int scissor_index = self->queue.scissor_invariant ? -1 : (int)(Rect2DVec_size(&self->queue.scissors) - 1);
    const unsigned triangle = (unsigned)BufferVertexVec_size(&self->queue.vertices) / 3;
    unsigned i;
@@ -28959,6 +28969,7 @@ void rhi_vulkan_push_triangle(
       uint32_t c1,
       uint32_t c2,
       const float *precise_rgb,
+      const uint32_t *uv_fraction,
       uint16_t t0x, uint16_t t0y,
       uint16_t t1x, uint16_t t1y,
       uint16_t t2x, uint16_t t2y,
@@ -28997,7 +29008,7 @@ void rhi_vulkan_push_triangle(
          { p2x, p2y, p2w, c2, t2x, t2y },
       };
       vertices_set_cf(vertices, 3, precise_rgb);
-      renderer_draw_triangle(renderer, vertices);
+      renderer_draw_triangle(renderer, vertices, uv_fraction);
    }
 }
 
@@ -29058,8 +29069,8 @@ void rhi_vulkan_push_quad(
 }
 
 void rhi_vulkan_push_line(
-      int16_t p0x, int16_t p0y,
-      int16_t p1x, int16_t p1y,
+      float p0x, float p0y,
+      float p1x, float p1y,
       uint32_t c0,
       uint32_t c1,
       bool dither,
@@ -29078,8 +29089,8 @@ void rhi_vulkan_push_line(
 
    {
       Vertex vertices[2] = {
-         { (float)(p0x), (float)(p0y), 1.0f, c0, 0, 0 },
-         { (float)(p1x), (float)(p1y), 1.0f, c1, 0, 0 },
+         { p0x, p0y, 1.0f, c0, 0, 0 },
+         { p1x, p1y, 1.0f, c1, 0, 0 },
       };
       vertices_set_cf(vertices, 2, NULL);
       renderer->render_state.texture_color_modulate = false;
@@ -29297,8 +29308,13 @@ void rhi_vulkan_slot_stash(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
 bool rhi_vulkan_slot_capture(unsigned slot, uint16_t x, uint16_t y,
       uint16_t w, uint16_t h)
 {
-   return rhi_vulkan_context_ready() && slot < RHI_SLOT_PICTURES
-      && renderer_slot_capture(renderer, slot, x, y, w, h);
+   if (!rhi_vulkan_context_ready() || slot >= RHI_SLOT_PICTURES)
+      return false;
+   /* A restored picture can be captured before the first scanout.
+    * Its texture already includes the display crop. */
+   if (renderer_update_scanout_options(renderer, upscaler_rendering()))
+      vk_dupe_ready = false;
+   return renderer_slot_capture(renderer, slot, x, y, w, h);
 }
 
 void rhi_vulkan_slot_end(void)
