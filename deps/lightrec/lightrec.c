@@ -3092,7 +3092,14 @@ u32 lightrec_run_interpreter(struct lightrec_state *state, u32 pc,
 
 		if (ENABLE_THREADED_COMPILER)
 			lightrec_reaper_reap(state->reaper);
-	} while (state->current_cycle < state->target_cycle);
+
+		/* As the recompiled code does: a block that asked to stop
+		 * (an interrupt to see to, the frontend's idle wait, a
+		 * break) stops the run. Free code's time stands still, so a
+		 * loop of it that waits on the frontend would not reach the
+		 * target. */
+	} while (state->current_cycle < state->target_cycle &&
+		 state->exit_flags == LIGHTREC_EXIT_NORMAL);
 
 	if (LOG_LEVEL >= INFO_L)
 		lightrec_print_info(state);
