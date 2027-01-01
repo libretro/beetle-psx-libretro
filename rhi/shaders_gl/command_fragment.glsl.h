@@ -335,7 +335,7 @@ vec4 hd_sample_trilinear(vec2 uv /* local */, out bool valid) {
    // the LOD from screen-space derivatives of the HD texel coordinate.
    vec2 duvdx = dFdx(hd_uv);
    vec2 duvdy = dFdy(hd_uv);
-   float lod = 0.5 * log2(max(max(dot(duvdx, duvdx), dot(duvdy, duvdy)), 1e-12));
+   float lod = max(0.5 * log2(max(max(dot(duvdx, duvdx), dot(duvdy, duvdy)), 1e-12)), 0.0);
    int lod_low = int(lod);
    int lod_high = lod_low + 1;
    float t = fract(lod);
