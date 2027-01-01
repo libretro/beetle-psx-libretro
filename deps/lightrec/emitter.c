@@ -1842,6 +1842,14 @@ static enum c_wrappers mem_wrapper(union code c)
 		return C_WRAPPER_MEM_LWC2;
 	case OP_SWC2:
 		return C_WRAPPER_MEM_SWC2;
+	case OP_LWL:
+		return C_WRAPPER_MEM_LWL;
+	case OP_LWR:
+		return C_WRAPPER_MEM_LWR;
+	case OP_SWL:
+		return C_WRAPPER_MEM_SWL;
+	case OP_SWR:
+		return C_WRAPPER_MEM_SWR;
 	default:
 		return C_WRAPPER_RW;
 	}

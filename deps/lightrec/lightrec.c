@@ -633,6 +633,43 @@ static void lightrec_mem_##name##_cb(struct lightrec_state *state, u32 arg) \
 		lightrec_rw_cb(state, arg); \
 }
 
+/* LWL and LWR: what the register has stays in part */
+#define LIGHTREC_UNALIGNED_LOAD_CB(name) \
+static void lightrec_mem_##name##_cb(struct lightrec_state *state, u32 arg) \
+{ \
+	union code op = { .opcode = arg }; \
+	const struct lightrec_mem_map_ops *ops; \
+	void *host; \
+	u32 addr, value; \
+\
+	ops = lightrec_mem_ops(state, op, &addr, &host); \
+	if (unlikely(!ops)) { \
+		lightrec_rw_cb(state, arg); \
+		return; \
+	} \
+\
+	value = lightrec_##name(state, ops, arg, host, addr, \
+				state->regs.gpr[op.i.rt]); \
+	if (op.i.rt) \
+		state->regs.gpr[op.i.rt] = value; \
+}
+
+#define LIGHTREC_UNALIGNED_STORE_CB(name) \
+static void lightrec_mem_##name##_cb(struct lightrec_state *state, u32 arg) \
+{ \
+	union code op = { .opcode = arg }; \
+	const struct lightrec_mem_map_ops *ops; \
+	void *host; \
+	u32 addr; \
+\
+	ops = lightrec_mem_ops(state, op, &addr, &host); \
+	if (likely(ops)) \
+		lightrec_##name(state, ops, arg, host, addr, \
+				state->regs.gpr[op.i.rt]); \
+	else \
+		lightrec_rw_cb(state, arg); \
+}
+
 LIGHTREC_LOAD_CB(hw, lb,  lb, (u32) (s32) (s8))
 LIGHTREC_LOAD_CB(hw, lbu, lb, (u32))
 LIGHTREC_LOAD_CB(hw, lh,  lh, (u32) (s32) (s16))
@@ -652,6 +689,10 @@ LIGHTREC_STORE_CB(mem, sh)
 LIGHTREC_STORE_CB(mem, sw)
 LIGHTREC_CP2_CB(lwc2)
 LIGHTREC_CP2_CB(swc2)
+LIGHTREC_UNALIGNED_LOAD_CB(lwl)
+LIGHTREC_UNALIGNED_LOAD_CB(lwr)
+LIGHTREC_UNALIGNED_STORE_CB(swl)
+LIGHTREC_UNALIGNED_STORE_CB(swr)
 
 /* What the loads of a loop that only waits find, and until when: see
  * wait_load. */
@@ -3321,6 +3362,10 @@ struct lightrec_state * lightrec_init(char *argv0,
 	state->c_wrappers[C_WRAPPER_MEM_SW] = lightrec_mem_sw_cb;
 	state->c_wrappers[C_WRAPPER_MEM_LWC2] = lightrec_mem_lwc2_cb;
 	state->c_wrappers[C_WRAPPER_MEM_SWC2] = lightrec_mem_swc2_cb;
+	state->c_wrappers[C_WRAPPER_MEM_LWL] = lightrec_mem_lwl_cb;
+	state->c_wrappers[C_WRAPPER_MEM_LWR] = lightrec_mem_lwr_cb;
+	state->c_wrappers[C_WRAPPER_MEM_SWL] = lightrec_mem_swl_cb;
+	state->c_wrappers[C_WRAPPER_MEM_SWR] = lightrec_mem_swr_cb;
 	state->c_wrappers[C_WRAPPER_RW_GENERIC] = lightrec_rw_generic_cb;
 	state->c_wrappers[C_WRAPPER_HW_LB] = lightrec_hw_lb_cb;
 	state->c_wrappers[C_WRAPPER_HW_LBU] = lightrec_hw_lbu_cb;

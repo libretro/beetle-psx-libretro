@@ -98,8 +98,13 @@ static void LoadPartialWord(PGXP_value *dest, uint32_t value,
 	{
 		/* Merged register bytes do not validate the memory owner. Without
 		 * a whole-word identity, retain only the native coordinate value. */
-		*dest = PGXP_value_zero;
-		SetValue(dest, value);
+		PGXP_fields whole = {0};
+		whole.x     = (float)(int16_t)value;
+		whole.y     = (float)(int16_t)(value >> 16);
+		whole.flags = VALID_01;
+		whole.value = value;
+		PGXP_Put(dest, whole);
+		return;
 	}
 	PGXP_CPU_ValidateColor(dest);
 }
