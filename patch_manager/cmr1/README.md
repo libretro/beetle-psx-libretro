@@ -10,7 +10,10 @@ stages. The game files stay unchanged.
   are sampled before the view call. The extra draws run in the core's
   rollback section. A camera cut skips interpolation.
 * **Widescreen (Restart)** offers Auto, 16:9, 16:10, 32:9 and 21:9.
-  Auto follows Widescreen (Hint). The visibility test widens with the
+  Auto follows Widescreen (Hint). While active, the patch uses the
+  selected aspect in place of the game's own widescreen correction.
+  With the patch off or Auto without a hint, the game's Widescreen
+  setting works as usual. The visibility test widens with the
   projection. The clock and instruments use copies of the game's HUD
   packets. A full-screen fade keeps its original coverage.
   The loading map and the stage both use 512 by 240. The view marks

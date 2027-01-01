@@ -11,6 +11,8 @@
 #define WIDE  WORD(CMR1_WIDE_STATE)
 #define SCALE WORD(CMR1_WIDE_STATE + 4)
 #define DRAWN WORD(CMR1_WIDE_STATE + CMR1_DRAWN)
+#define GAME_WIDE (*(volatile unsigned char *)0x800c67b7)
+#define FLIP_X    (*(volatile unsigned char *)0x800c67b5)
 #define SLOPE WORD(0x800c67bc)
 #define HUD_BYTES 0x4000u
 
@@ -56,7 +58,14 @@ static void hud(u32 index)
       if (words > 1 && cmd >= 0x20 && cmd < 0x80)
       {
          s32 x = (s16)node[2];
-         if (x < 144)
+         /* A long pause heading crosses both edge columns. Centre
+          * its yellow font and the black panel behind the menu. */
+         if ((words == 4 && node[1] == 0x64007f7f && page == 0x6a &&
+               (node[3] >> 16) == 0x33ac && (node[2] >> 16) == 83) ||
+               (words == 5 && node[1] == 0x2a000000 &&
+                (node[2] >> 16) == 71 && (u16)node[3] >= 256))
+            anchor = 256;
+         else if (x < 144)
             anchor = 0;
          else if (x >= 360)
             anchor = 512;
@@ -184,7 +193,8 @@ static void hud(u32 index)
 u32 wrap_wide(u32 camera, u32 view, u32 root, u32 player)
 {
    u32 result, slope = SLOPE, scale = SCALE;
-   if (player || !SINGLE_VIEW || BUFFER > 1 || !scale)
+   u32 game_wide, matrix_x = 0, cached_x = 0;
+   if (player || view != CMR1_STAGE_VIEW || !SINGLE_VIEW || BUFFER > 1 || !scale)
       return original(camera, view, root, player);
 
    rr_ws.scale = scale;
@@ -192,9 +202,25 @@ u32 wrap_wide(u32 camera, u32 view, u32 root, u32 player)
    /* The initial slope can be 1.0 in Q16. Keep its integer part
     * out of the shift so it cannot wrap to zero. */
    SLOPE = ((slope / scale) << 16) + ((slope % scale) << 16) / scale;
+   /* The game multiplies the display's X scale by 3/4 when it
+    * builds the view. Use the unscaled entry for this draw only.
+    * Leave the option and the game's master matrix alone. */
+   game_wide = GAME_WIDE;
+   if (game_wide)
+   {
+      u32 x = WORD(0x800c2f74 + 12 * HALF(DISPLAY));
+      matrix_x = WORD(view);
+      cached_x = WORD(view + 0x8c);
+      WORD(view) = WORD(view + 0x8c) = FLIP_X ? -x : x;
+   }
    WIDE = 1;
    result = original(camera, view, root, player);
    WIDE = 0;
+   if (game_wide)
+   {
+      WORD(view) = matrix_x;
+      WORD(view + 0x8c) = cached_x;
+   }
    SLOPE = slope;
    DRAWN = 1;
    return result;

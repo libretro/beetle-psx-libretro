@@ -153,7 +153,7 @@ void between(unsigned race, unsigned player)
    struct sample *now, *prev;
 
    if (player || !SINGLE_VIEW || !fields || !root || !camera ||
-         view != 0x800dce80 || index > 1 ||
+         view != CMR1_STAGE_VIEW || index > 1 ||
          (call != JAL(CMR1_DRAW_VIEW) && call != JAL(CMR2_WIDE_CODE)))
 #else
    unsigned scene = scene_address();

@@ -18,6 +18,7 @@
 #define CMR1_ADD_CAMERA    0x8008e4fc
 #define CMR1_DISPLAY       0x800c6814
 #define CMR1_STAGE_DISPLAY 0x800d78f8
+#define CMR1_STAGE_VIEW    0x800dce80
 #define CMR1_VIEWS         0x800c6e58
 #define CMR1_PLAYERS       0x800c6f9c
 #define CMR1_SINGLE_VIEW(display, size, views, players) \

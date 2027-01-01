@@ -3139,7 +3139,8 @@ static const patch_manager_patch_t cmr1_patches[] = {
       BEETLE_OPT(patch_cmr1_widescreen),
       "Widescreen (Restart)",
       "Widens the single-player stage view and keeps the instruments "
-      "at the edges. Auto follows Widescreen (Hint).",
+      "at the edges. Replaces the game's widescreen correction while "
+      "active. Auto follows Widescreen (Hint).",
       pm_widescreen_values, cmr1_wide_writes, cmr1_us_wide_code,
       CMR1_WIDE_CODE, CMR1_WIDE_STATE, CMR1_WIDE_STATE + 4, NULL, 0,
       COUNT(cmr1_us_wide_code), 18, COUNT(pm_widescreen_values),
