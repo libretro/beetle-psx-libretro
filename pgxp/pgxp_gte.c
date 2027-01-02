@@ -40,6 +40,7 @@
 #include "pgxp_cpu.h"
 #include "pgxp_gpu.h"
 #include "../mednafen/psx/gte.h"
+#include "../patch_manager/patch_manager.h"
 
 /* Same declaration pgxp_gpu.c uses; the frontend owns the callback. */
 extern retro_log_printf_t log_cb;
@@ -202,6 +203,10 @@ void PGXP_pushSXYZ2f(float _x, float _y, float _z, uint32_t _v)
 	uint32_t modes = PGXP_GetModes();
 
 	vertex_set(sxy2, modes, _x, _y, _z, _v, vertex_push_count++);
+
+	/* Look up the same normalized depth that the projection produced. */
+	if (PGXP_PrecisePicture())
+		sxy2->z = PGXP_PictureVertex(_v, sxy2->x, sxy2->y, sxy2->z);
 
 	if (modes & PGXP_NORMALIZE_STORED_DEPTH)
 	{
@@ -519,16 +524,114 @@ void PGXP_GTE_CTC2(uint32_t instr, uint32_t rdVal, uint32_t rtVal)
 /* ============================================================
  * Memory Access
  * ============================================================ */
-/* PGXP_MODE_PATCH: a screen position loaded into the GTE (MTC2, LWC2 to
- * SXY0..SXYP) gets the precise vertex the picture last projected with
- * that word, so that NCLIP on it is precise as PGXP's memory mode has it.
- * Without one the shadow is left invalid, and NCLIP the console's own */
-void PGXP_PictureSXY(uint32_t reg, uint32_t value)
+/* The game averages the signed halves independently. The tracked
+ * ADD/SRA pair carries the first operand's depth and vertex ID. */
+static void pgxp_picture_midpoint(uint32_t action, uint32_t addr)
+{
+	const PGXP_value *a = &CPU_reg[1 + ((action >> 2) & 3)];
+	const PGXP_value *b = &CPU_reg[1 + (action & 3)];
+	if ((a->flags & b->flags & VALID_012) == VALID_012 &&
+	    PGXP_PictureFresh(a->count) && PGXP_PictureFresh(b->count))
+	{
+		int x = (int16_t)a->value + (int16_t)b->value;
+		int y = (int16_t)(a->value >> 16) + (int16_t)(b->value >> 16);
+		PGXP_value v = *a;
+		v.x = (a->x + b->x) * 0.5f;
+		v.y = (a->y + b->y) * 0.5f;
+		v.value = (uint16_t)(x >> 1) | ((uint32_t)(y >> 1) << 16);
+		WriteMem(&v, addr);
+	}
+	else
+		PGXP_InvalidateMem(addr);
+}
+
+/* Keep the projection's own screen word, even when the game shifts
+ * it to make room for clip flags. MTC2 and the GPU independently
+ * check the unpacked word before using it. */
+void PGXP_PictureMove(uint32_t action, uint32_t reg, uint32_t addr, uint32_t value)
+{
+	PGXP_value *v;
+	if (action & PATCH_MANAGER_SXY_CAPTURE)
+	{
+		CPU_reg[action & 31] = SXY2;
+		return;
+	}
+	if (addr & 3)
+		return;
+	if (action & PATCH_MANAGER_SXY_MIDPOINT)
+	{
+		pgxp_picture_midpoint(action, addr - 4);
+		return;
+	}
+	if (action >= PATCH_MANAGER_SXY_FIRST && action < PATCH_MANAGER_SXY_FIRST + 3)
+	{
+		PGXP_PictureStore(12 + action - PATCH_MANAGER_SXY_FIRST, value, addr);
+		return;
+	}
+	if (action == PATCH_MANAGER_SXY_SHIFT_Y)
+	{
+		PGXP_value p;
+		v = ReadMem(addr);
+		if (!v || (v->flags & VALID_012) != VALID_012 || !PGXP_PictureFresh(v->count) ||
+		    (value - v->value != 0x10000u && v->value - value != 0x10000u))
+		{
+			PGXP_InvalidateMem(addr);
+			return;
+		}
+		p = *v;
+		p.y += value - v->value == 0x10000u ? 1.f : -1.f;
+		p.value = value;
+		WriteMem(&p, addr);
+		return;
+	}
+	if (action == PATCH_MANAGER_SXY_LOAD)
+	{
+		v = ReadMem(addr);
+		if (v && PGXP_PictureFresh(v->count))
+			CPU_reg[reg] = *v;
+		else
+			CPU_reg[reg].flags = 0;
+		return;
+	}
+
+	v = action == PATCH_MANAGER_SXY_STORE ? &CPU_reg[reg] : &SXY2;
+	if ((v->flags & VALID_012) != VALID_012 || !PGXP_PictureFresh(v->count))
+		PGXP_InvalidateMem(addr);
+	else if (action == PATCH_MANAGER_SXY_OFFSET)
+	{
+		/* Billboard corners are integer offsets from one projection.
+		 * Shift them together, keeping the centre's depth. */
+		PGXP_value corner = *v;
+		corner.x += (int16_t)value - (int16_t)v->value;
+		corner.y += (int16_t)(value >> 16) - (int16_t)(v->value >> 16);
+		corner.value = value;
+		WriteMem(&corner, addr);
+	}
+	else if (v->value == value || (action == PATCH_MANAGER_SXY_PROJECT &&
+	         (v->value << 5) == (value & ~31u)))
+		WriteMem(v, addr);
+	else
+		PGXP_InvalidateMem(addr);
+}
+
+/* A marked emitter needs the exact projected corner for winding.
+ * The picture's screen-word fallback has no such identity. */
+void PGXP_PictureSXY(uint32_t reg, uint32_t value, uint32_t source)
 {
 	PGXP_value v = PGXP_value_zero;
 	float x, y, z;
 	if (reg < 12 || reg > 15)
 		return;
+	if (PGXP_PrecisePicture() && source)
+	{
+		const PGXP_value *m = &CPU_reg[source];
+		if ((m->flags & VALID_012) == VALID_012 && m->value == value &&
+		    PGXP_PictureFresh(m->count))
+		{
+			PGXP_MTC2_int(m, reg);
+			return;
+		}
+	}
 	v.value = value;
 	if (PGXP_PictureLatest(value, &x, &y, &z))
 	{
@@ -567,7 +670,7 @@ void PGXP_PictureLoad(uint32_t reg, uint32_t value, uint32_t addr)
 			&& PGXP_PictureFresh(m->count))
 		PGXP_MTC2_int(m, reg);
 	else
-		PGXP_PictureSXY(reg, value);
+		PGXP_PictureSXY(reg, value, 0);
 }
 
 void	PGXP_GTE_LWC2(uint32_t instr, uint32_t rtVal, uint32_t addr)

@@ -3048,7 +3048,7 @@ static void pgxp_cop2_notify(struct lightrec_state *state, uint32_t op, uint32_t
 	/* Geometry Correction (Internal): a screen position loaded */
 	if (PGXP_GetModes() & PGXP_MODE_PATCH) {
 		if ((op >> 26) == OP_CP2 && ((op >> 21) & 0x1F) == 0x04)
-			PGXP_PictureSXY((op >> 11) & 0x1F, data);
+			PGXP_PictureSXY((op >> 11) & 0x1F, data, (op >> 16) & 0x1F);
 		return;
 	}
 	if((op >> 26) == OP_CP2) {
@@ -3647,6 +3647,7 @@ static struct lightrec_ops pgxp_patch_ops = {
 	.cop2_notify_sxy = true,
 	.cop2_load = pgxp_patch_cop2_load,
 	.cop2_store = pgxp_patch_cop2_store,
+	.sxy_move = PGXP_PictureMove,
 	.cop2_op = cop2_op,
 	.enable_ram = enable_ram,
 	.wait_load = wait_load,
@@ -3776,6 +3777,8 @@ static int lightrec_plugin_init(PS_CPU *self)
       lightrec_map[PSX_MAP_SCRATCH_PAD].ops     = NULL;
       lightrec_map[PSX_MAP_PATCH].ops           = NULL;
 
+      pgxp_patch_ops.sxy_select = PGXP_PrecisePicture()
+         ? patch_manager_sxy_move : NULL;
       cop_ops = (PGXP_GetModes() & PGXP_MODE_PATCH) ? &pgxp_patch_ops : &ops;
    }
 

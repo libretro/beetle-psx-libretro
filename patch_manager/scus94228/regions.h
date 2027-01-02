@@ -39,6 +39,7 @@
 /* The EU buffers use all 256 lines. The Japanese buffers start
  * 232 lines apart even though the display still scans 240. */
 #define SPYRO_HEIGHT             REGION(240, 256, 240)
+#define SPYRO_ENV_STRIDE         0x84
 #define SPYRO_SECOND_Y           REGION(240, 256, 232)
 #define SPYRO_MENU_TOP           REGION(8, 0, 8)
 #define SPYRO_MENU_BOTTOM        REGION(231, 255, 232)

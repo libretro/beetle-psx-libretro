@@ -9,7 +9,7 @@ static const spyro_layout_t SPYRO(layout) = {
    SPYRO_MODE, SPYRO_CUTSCENE, SPYRO_FIRST_ENV, SPYRO_ENDING_BYTES, SPYRO_CAMERA_POS,
    /* PAL programs an offset 256-line window. Follow it directly.
     * NTSC scans 240 lines and draws between lines 8 and 231. */
-   {REGION(0, 1, 0), REGION(1, 2, 1), REGION(8, 0, 8), REGION(231, 287, 231)}
+   {REGION(0, 1, 0), REGION(1, 2, 1), REGION(8, 0, 8), REGION(231, 287, 231)}, NULL
 };
 
 #define SPYRO_NCLIP(address, emitter) \

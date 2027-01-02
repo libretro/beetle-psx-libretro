@@ -1345,7 +1345,8 @@ static INLINE void pgxp_corner_push(int32_t x, int32_t y, int64_t z_acc,
       int32_t aspect_q16, float p[3], uint32_t value)
 {
    pgxp_corner_clamp(p);
-   if (!(PGXP_GetModes() & PGXP_MODE_PATCH))
+   if (!(PGXP_GetModes() & PGXP_MODE_PATCH) ||
+         (PGXP_GetModes() & PGXP_PRECISE_PROJECTION))
       PGXP_pushSXYZ2f(p[0], p[1], p[2], value);
    else
    {
@@ -1459,9 +1460,11 @@ static INLINE void TransformXY(int64_t h_div_sz, int64_t acc[3], uint32_t instr)
             : (float)IR2 * screen;
          p[0] = (float)OFX / (float)(1 << 16) + x * aspect;
          p[1] = (float)OFY / (float)(1 << 16) + y;
-         /* A marked repeat supplies a new screen position in sixteenth
-          * units. Return its depth to the units of the first projection. */
-         p[2] = instr == PATCH_MANAGER_RTPS_X16 ? z * (1.f / 16.f) : z;
+         /* Undo the repeat's 16x scale. In Internal mode the close pass
+          * also needs this here, as the CPU shift of SZ3 is not tracked. */
+         p[2] = (instr == PATCH_MANAGER_RTPS_X16 ||
+               (instr == PATCH_MANAGER_RTPS_CLOSE_X16 &&
+                (PGXP_GetModes() & PGXP_MODE_PATCH))) ? z * (1.f / 16.f) : z;
       }
       pgxp_corner_push(screen_x, IR2, acc[2], aspect_q16, p, XY_FIFO(3));
    }

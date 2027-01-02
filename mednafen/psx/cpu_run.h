@@ -760,6 +760,12 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
 
                 if (PGXP_GetModes() & PGXP_MODE_GTE)
                    PGXP_GTE_ReadDelayed(instr, LDValue);
+                else if (MDFN_UNLIKELY(rd == 14 && PGXP_PrecisePicture()))
+                {
+                   uint32_t move = patch_manager_sxy_move(PC, instr);
+                   if (move)
+                      PGXP_PictureMove(move, rt, 0, 0);
+                }
 
 		break;
 
@@ -775,7 +781,7 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
 		GTE_WriteDR(rd, val);
 
                 if (PGXP_GetModes() & PGXP_MODE_PATCH)
-                   PGXP_PictureSXY(rd, val);
+                   PGXP_PictureSXY(rd, val, rt);
 
 		break;
 
@@ -1879,6 +1885,12 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
 
 	if (MDFN_UNLIKELY(!(address & 3) && (PGXP_GetModes() & PGXP_MODE_MEMORY)))
 		PGXP_LoadWord(instr, LDValue, address);
+	else if (MDFN_UNLIKELY(PGXP_PrecisePicture() && !(address & 3)))
+	{
+		uint32_t move = patch_manager_sxy_move(PC, instr);
+		if (move)
+			PGXP_PictureMove(move, rt, address, 0);
+	}
     END_OPF;
 
     //
@@ -1956,6 +1968,12 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
 	  * port as the word is written */
 	 if (MDFN_UNLIKELY(PGXP_GetModes() & PGXP_MODE_MEMORY))
 		PGXP_StoreWord(instr, GPR[rt], PGXP_StoreAddress(address));
+	 else if (MDFN_UNLIKELY(PGXP_PrecisePicture()))
+	 {
+		uint32_t move = patch_manager_sxy_move(PC, instr);
+		if (move)
+			PGXP_PictureMove(move, rt, address, GPR[rt]);
+	 }
 
 	 CPU_WRITE_u32(&timestamp, address, GPR[rt], false);
 	}

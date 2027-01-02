@@ -1,6 +1,8 @@
+#ifndef SPYRO_DRAW
 #include "regions.h"
+#endif
 
-/* Spyro the Dragon. Redraw before the ordinary draw starts.
+/* Spyro and Spyro 2. Redraw before the ordinary draw starts.
  * At the dispatcher's call site only the saved registers are live.
  * Use patch memory for the stack across each restore of main RAM. */
 	.set noreorder
@@ -11,9 +13,16 @@ spyro_fps:
 	lui	$t0, %hi(SPYRO_MODE)
 	lw	$t0, %lo(SPYRO_MODE)($t0)
 	lui	$t1, %hi(spyro_saved_sp)
+#ifdef RIPTO_DIALOG_MODE
+	/* Both normal play and a conversation draw a live world. */
+	sltiu	$t0, $t0, RIPTO_DIALOG_MODE + 1
+	bnez	$t0, enter
+	 lw	$t0, %lo(spyro_valid)($t1)
+#else
 	beqz	$t0, enter
 	 nop
 	lw	$t0, %lo(spyro_valid)($t1)
+#endif
 	 nop
 	beqz	$t0, other
 	 nop
