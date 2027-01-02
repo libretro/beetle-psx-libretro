@@ -20,6 +20,10 @@
  *           VBlank and out of it (nugget, tests/gpu/dfe-480i)
  *   timer2  which sync modes stop timer 2, that clock bit 8 does not, and
  *           that the interrupt bit is set (nugget, tests/timers)
+ *   stack, stack-offset
+ *           a program whose header has no stack keeps the one there is, in
+ *           RAM; one with a stack gets it with what is to be added to it,
+ *           and the global pointer
  *
  * usage: homebrew_test <core> <case>
  * Runs in the current directory: it writes the EXE there. */
@@ -359,6 +363,23 @@ static void build(const char *name)
    put32(exe + 0x1C, EXE_TEXT);
    put32(exe + 0x30, 0x801FFFF0u);
 
+   if (!strncmp(name, "stack", 5))
+   {
+      unsigned loop;
+      const int offset = name[5] != 0;
+      put32(exe + 0x14, 0x80023456u);
+      put32(exe + 0x30, offset ? 0x801F0000u : 0);
+      put32(exe + 0x34, offset ? 0x1230u : 0);
+      li(A0, 0x80000000u + OUT_AT);
+      SW(29, 0, A0);
+      SW(28, 4, A0);
+      li(T0, 0x600DDA7Au);
+      SW(T0, 8, A0);
+      loop = at;
+      BEQ(ZERO, ZERO, loop);
+      NOP();
+      return;
+   }
    op_i(0x0F, 0, S0, 0x1F80);
    if (!strcmp(name, "mdec"))
    {
@@ -612,7 +633,7 @@ int main(int argc, char **argv)
 
    if (argc < 3)
    {
-      fprintf(stderr, "usage: %s <core> <vblank|last|last-field|last-pal|pal|fifo|mdec|dots|skip|timer2>\n",
+      fprintf(stderr, "usage: %s <core> <vblank|last|last-field|last-pal|pal|fifo|mdec|dots|skip|timer2|stack|stack-offset>\n",
             argv[0]);
       return 2;
    }
@@ -708,6 +729,21 @@ int main(int argc, char **argv)
          return 1;
       }
       printf("ok   homebrew mdec: read as it is decoded, in plain order\n");
+      return 0;
+   }
+
+   if (!strncmp(name, "stack", 5))
+   {
+      const uint32_t sp = rd32(ram + OUT_AT), gp = rd32(ram + OUT_AT + 4);
+      if (rd32(ram + OUT_AT + 8) != 0x600DDA7Au || gp != 0x80023456u
+            || (name[5] ? sp != 0x801F1230u
+                  : (sp & 3) || sp < 0x80010000u || sp > 0x80200000u))
+      {
+         printf("FAIL homebrew %s: the stack is at %08x, the global pointer"
+               " %08x\n", name, (unsigned)sp, (unsigned)gp);
+         return 1;
+      }
+      printf("ok   homebrew %s: at %08x\n", name, (unsigned)sp);
       return 0;
    }
 

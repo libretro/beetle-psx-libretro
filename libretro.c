@@ -4741,6 +4741,21 @@ static bool InitCommon(const bool EmulateMemcards, const bool WantPIOMem)
    return true;
 }
 
+static uint32_t exe_header_word(const uint8_t *data, unsigned at)
+{
+   return (uint32_t)data[at] | ((uint32_t)data[at + 1] << 8)
+      | ((uint32_t)data[at + 2] << 16) | ((uint32_t)data[at + 3] << 24);
+}
+
+static uint8_t *exe_put_op(uint8_t *po, uint32_t op)
+{
+   po[0] = (uint8_t)op;
+   po[1] = (uint8_t)(op >> 8);
+   po[2] = (uint8_t)(op >> 16);
+   po[3] = (uint8_t)(op >> 24);
+   return po + 4;
+}
+
 static bool LoadEXE(const uint8_t *data, const uint32_t size, bool ignore_pcsp)
 {
    unsigned i;
@@ -4993,29 +5008,28 @@ static bool LoadEXE(const uint8_t *data, const uint32_t size, bool ignore_pcsp)
 
    /* Loop end */
 
-   /* Load SP into r29 */
+   /* Load SP into r29 and GP into r28 */
    if(ignore_pcsp)
-      po += 16;
+      po += 24;
    else
    {
+      const uint32_t gp = exe_header_word(data, 0x14);
+
+      /* As the kernel's Exec: the base and what is added to it, and without
+       * a base the stack stays where it is */
+      if (SP)
       {
-         uint32_t _ev = (uint32_t)((0xF << 26) | (0 << 21) | (1 << 16)  | (SP >> 16)); // LUI
-#ifdef MSB_FIRST
-         po[0] = _ev; po[1] = _ev >> 8; po[2] = _ev >> 16; po[3] = _ev >> 24;
-#else
-         memcpy(po, &_ev, 4);
-#endif
+         SP += exe_header_word(data, 0x34);
+         po  = exe_put_op(po, (0xFu << 26) | (1u << 16) | (SP >> 16));                  /* LUI */
+         po  = exe_put_op(po, (0xDu << 26) | (1u << 21) | (29u << 16) | (SP & 0xFFFF)); /* ORI */
       }
-      po += 4;
+      else
       {
-         uint32_t _ev = (uint32_t)((0xD << 26) | (1 << 21) | (29 << 16) | (SP & 0xFFFF));    // ORI
-#ifdef MSB_FIRST
-         po[0] = _ev; po[1] = _ev >> 8; po[2] = _ev >> 16; po[3] = _ev >> 24;
-#else
-         memcpy(po, &_ev, 4);
-#endif
+         po = exe_put_op(po, 0);
+         po = exe_put_op(po, 0);
       }
-      po += 4;
+      po = exe_put_op(po, (0xFu << 26) | (1u << 16) | (gp >> 16));
+      po = exe_put_op(po, (0xDu << 26) | (1u << 21) | (28u << 16) | (gp & 0xFFFF));
 
       /* Load PC into r2 */
       {
