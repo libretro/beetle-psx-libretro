@@ -94,19 +94,23 @@ the output path:
           tools/rhi_coherence/filter_model.c says they are
   touch   a fill of (0,0)-(15,15) in the colour it has: nothing to see,
           and a write inside the display area every frame
+  echo    a sprite of what the frame before drew in a page, the page drawn
+          in this frame's colour, and a sprite of that; the first sprite is
+          kept below itself for a frame, where one that run-ahead does not
+          show is seen
 
 usage: gen_keep_exe.py out.exe [draw] [tri] [fill] [copy] [upload] [beside] [plain] [shapes] [masked] [dither] [halves] [reset] [wrap] [textures]
        [slanted] [retexture] [stream] [ahead] [slope]
        [blended] [reblend] [lines]
        [thin] [transfer] [break]
-       [magnified] [redrawn] [apart] [touch]"""
+       [magnified] [redrawn] [apart] [touch] [echo]"""
 import struct, sys
 BASE = 0xA0010000
 GP0 = 0x1F801810
 I_STAT = 0x1F801070
 MODES = sys.argv[2:]
 for m in MODES:
-    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'stream', 'ahead', 'slope', 'blended', 'reblend', 'lines', 'thin', 'transfer', 'break', 'magnified', 'redrawn', 'apart', 'touch'):
+    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'stream', 'ahead', 'slope', 'blended', 'reblend', 'lines', 'thin', 'transfer', 'break', 'magnified', 'redrawn', 'apart', 'touch', 'echo'):
         sys.exit('gen_keep_exe.py: unknown way "%s"' % m)
 def addiu(rt, rs, imm): return (9 << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff)
 def lui(rt, imm):       return (0xF << 26) | (rt << 16) | (imm & 0xffff)
@@ -517,6 +521,13 @@ if 'redrawn' in MODES:
     sprite(136, 176, 196, 88, 48, 40, 0, 'raw')
     wait_vblank(); wait_vblank()
     page(AWAY); sprite(264, 176, 10, 120, 48, 40, 0, 'raw')
+if 'echo' in MODES:
+    copy(40, 60, 40, 150, 80, 80)
+    for k in range(2):
+        wait_bit(26); gp0(0x01000000)
+        wait_bit(26); gp0(0xE1000000 | (1 << 10) | (2 << 7) | 6 | 16)   # the page at (384,256)
+        sprite(40 + 120 * k, 60, 8, 8, 80, 80, 0, 'raw')
+        if k == 0: quad(384 + 8, 256 + 8, 80, 80)
 if 'magnified' in MODES:
     GREY()
     def stretched(x, y, u, v): return (x, y, u, v), (x + 64, y, u + 16, v), (x, y + 64, u, v + 16), (x + 64, y + 64, u + 16, v + 16)

@@ -1385,6 +1385,9 @@ lane_old()
 }
 two lane_ahead plain shown "${P}_internal_resolution=2x"
 two lane_ahead msaa shown "${P}_internal_resolution=2x;${P}_msaa=4x"
+python3 tools/rhi_coherence/gen_keep_exe.py "$T/echo.exe" echo
+two lane_ahead echo echo "${P}_internal_resolution=1x(native)"
+two lane_ahead echo-2x echo "${P}_internal_resolution=2x"
 two lane_mixed mixed "1x(native)" tex+semi+line+gouraud+mask+area+load+copy+fill+window+dither+self+selfclut+again
 two lane_mixed mixed-msaa 2x tex+rects+semi+mask+copy+fill+load+self+selfclut+again ";${P}_msaa=4x"
 two lane_upscaler upscaler motion ""

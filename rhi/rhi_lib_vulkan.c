@@ -8096,6 +8096,8 @@ static bool renderer_snapshot_restore(Renderer *self, uint32_t slot, uint32_t ge
    for (i = 0; i < NUM_BLOCKS_X * NUM_BLOCKS_Y; i++)
       self->atlas.fb_info[i] = sn->fb_info[i]
             | STATUS_TRANSFER_FB_WRITE | STATUS_TRANSFER_SFB_WRITE;
+   /* (what draws sample in the picture's stead is of the one before) */
+   memset(self->atlas.scaled_snapshot_stale, 0xff, sizeof(self->atlas.scaled_snapshot_stale));
    vram_prov_keep(&self->vram_gpu_written, &sn->prov);
    psx_upscaler_drawn_restore(self->upscaler, &sn->drawn);
    /* (One of a time the tracker did not follow: it starts over from what
