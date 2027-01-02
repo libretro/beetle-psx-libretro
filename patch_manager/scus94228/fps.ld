@@ -1,4 +1,6 @@
+#ifndef SPYRO_DRAW
 #include "regions.h"
+#endif
 
 SECTIONS
 {
