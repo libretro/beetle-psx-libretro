@@ -249,19 +249,6 @@ int MDEC_StateAction(StateMem *sm, int load, int data_only)
    return(ret);
 }
 
-static INLINE int8_t Mask9ClampS8(int32_t v)
-{
-   v = sign_x_to_s32(9, v);
-
-   if(v < -128)
-      v = -128;
-
-   if(v > 127)
-      v = 127;
-
-   return v;
-}
-
 static INLINE void IDCT(const int16_t *in_coeff, int8_t *out_coeff)
 {
    if (IDCTStale)
@@ -272,35 +259,31 @@ static INLINE void IDCT(const int16_t *in_coeff, int8_t *out_coeff)
    mdec_idct(&IDCTPrepared, in_coeff, out_coeff);
 }
 
+/* A pixel's colours, in halves, in the 10 bits that the console has for
+ * them. What either depth takes of that is rounded once, from there. (Of
+ * the products for green, some of the lowest bits are not there.) */
 static INLINE void YCbCr_to_RGB(const int8_t y, const int8_t cb, const int8_t cr, int *r, int *g, int *b)
 {
-   /* The formula for green is still a bit off(precision/rounding issues when both cb and cr are non-zero). */
-   *r = Mask9ClampS8(y + (((359 * cr) + 0x80) >> 8));
-   /*g = Mask9ClampS8(y + (((-88 * cb) + (-183 * cr) + 0x80) >> 8)); */
-   *g = Mask9ClampS8(y + ((((-88 * cb) &~ 0x1F) + ((-183 * cr) &~ 0x07) + 0x80) >> 8));
-   *b = Mask9ClampS8(y + (((454 * cb) + 0x80) >> 8));
-
-   *r ^= 0x80;
-   *g ^= 0x80;
-   *b ^= 0x80;
+   *r = sign_x_to_s32(10, y * 2 + ((359 * cr) >> 7));
+   *g = sign_x_to_s32(10, y * 2 + ((((-88 * cb) &~ 0x1F) + ((-183 * cr) &~ 0x07)) >> 7));
+   *b = sign_x_to_s32(10, y * 2 + ((454 * cb) >> 7));
 }
 
-static INLINE uint16_t RGB_to_RGB555(uint8_t r, uint8_t g, uint8_t b)
+static INLINE uint8_t RGB_Halves8(int v)
 {
-   r = (r + 4) >> 3;
-   g = (g + 4) >> 3;
-   b = (b + 4) >> 3;
+   v = (v + 1) >> 1;
+   return (uint8_t)((v < -128 ? -128 : v > 127 ? 127 : v) ^ 0x80);
+}
 
-   if(r > 0x1F)
-      r = 0x1F;
+static INLINE uint16_t RGB_Halves5(int v)
+{
+   v = (v + 8) >> 4;
+   return (uint16_t)((v < -16 ? -16 : v > 15 ? 15 : v) + 16);
+}
 
-   if(g > 0x1F)
-      g = 0x1F;
-
-   if(b > 0x1F)
-      b = 0x1F;
-
-   return((r << 0) | (g << 5) | (b << 10));
+static INLINE uint16_t RGB_to_RGB555(int r, int g, int b)
+{
+   return (uint16_t)(RGB_Halves5(r) | (RGB_Halves5(g) << 5) | (RGB_Halves5(b) << 10));
 }
 
 #if defined(__SSE2__) || defined(MDEC_HAVE_NEON)
@@ -310,26 +293,19 @@ static INLINE uint16_t RGB_to_RGB555(uint8_t r, uint8_t g, uint8_t b)
  * per two pixels, i.e. the x>>1 subsampling).  Two output variants
  * match the scalar EncodeImage 24bpp and 16bpp arms bit-for-bit.
  *
- * Per-pixel scalar reference (YCbCr_to_RGB):
- *   r = M9(y + ((359*cr + 0x80) >> 8))                          ^ 0x80
- *   g = M9(y + (((-88*cb &~ 0x1F) + (-183*cr &~ 0x07) + 0x80) >> 8)) ^ 0x80
- *   b = M9(y + ((454*cb + 0x80) >> 8))                          ^ 0x80
- * with M9(v) = clamp(sign9(v), -128, 127), sign9(v) the low 9 bits of
- * v interpreted signed.  The chroma products overflow int16 (454*127
- * > 32767), so the multiplies and the >>8 run in 32-bit lanes (split
- * into low/high halves); results pack back to 16-bit for M9 (a
- * 16-bit (v<<7)>>7 reproduces sign9 exactly for the actual operand
- * range, which is within +/-512) and the channel assembly.  ^0x80
- * maps the signed [-128,127] result into the [0,255] byte domain.
+ * The chroma products overflow int16 (454*127 > 32767), so the
+ * multiplies and the >>7 run in 32-bit lanes; the rest fits 16 bits, where
+ * (v<<6)>>6 leaves the low 10 bits, signed.
  *
  * Two pixels share their chroma, so what it adds to them is worked out
  * once for both.
  */
 #if defined(__SSE2__)
-#define MDEC_M9(v) _mm_min_epi16(_mm_max_epi16( \
-   _mm_srai_epi16(_mm_slli_epi16(v, 7), 7), _mm_set1_epi16(-128)), _mm_set1_epi16(127))
-/* a and b by turns, 16 bits each, as a constant */
-#define MDEC_PAIR(a, b) _mm_set1_epi32((int)(((uint32_t)(uint16_t)(b) << 16) | (uint16_t)(a)))
+#define MDEC_S10(v) _mm_srai_epi16(_mm_slli_epi16(v, 6), 6)
+/* (v + add) >> down, no less than -lim - 1 and no more than lim */
+#define MDEC_ROUND(v, add, down, lim) _mm_min_epi16(_mm_max_epi16( \
+   _mm_srai_epi16(_mm_add_epi16(v, _mm_set1_epi16(add)), down), \
+   _mm_set1_epi16(-(lim) - 1)), _mm_set1_epi16(lim))
 
 static INLINE void mdec_ycbcr_row(const int8_t *by, const int8_t *cb,
       const int8_t *cr, __m128i *R_out, __m128i *G_out, __m128i *B_out)
@@ -337,7 +313,7 @@ static INLINE void mdec_ycbcr_row(const int8_t *by, const int8_t *cb,
    const __m128i zero = _mm_setzero_si128();
    const __m128i one  = _mm_set1_epi16(1);
    const __m128i Y    = _mm_srai_epi16(_mm_unpacklo_epi8(zero,
-            _mm_loadl_epi64((const __m128i*)by)), 8);
+            _mm_loadl_epi64((const __m128i*)by)), 7);
    int32_t cb4, cr4;
    __m128i CB, CR, r, g, b;
 
@@ -346,17 +322,16 @@ static INLINE void mdec_ycbcr_row(const int8_t *by, const int8_t *cb,
    CB = _mm_srai_epi16(_mm_unpacklo_epi8(zero, _mm_cvtsi32_si128(cb4)), 8);
    CR = _mm_srai_epi16(_mm_unpacklo_epi8(zero, _mm_cvtsi32_si128(cr4)), 8);
 
-   /* What each of the four adds to its two pixels: products in 32 bits,
-    * the rounding a product with 1 */
-   r = _mm_madd_epi16(_mm_unpacklo_epi16(CR, one), MDEC_PAIR(359, 0x80));
-   b = _mm_madd_epi16(_mm_unpacklo_epi16(CB, one), MDEC_PAIR(454, 0x80));
-   g = _mm_add_epi32(_mm_madd_epi16(_mm_unpacklo_epi16(
+   /* What each of the four adds to its two pixels: products in 32 bits */
+   r = _mm_madd_epi16(_mm_unpacklo_epi16(CR, zero), _mm_set1_epi32(359));
+   b = _mm_madd_epi16(_mm_unpacklo_epi16(CB, zero), _mm_set1_epi32(454));
+   g = _mm_madd_epi16(_mm_unpacklo_epi16(
                _mm_andnot_si128(_mm_set1_epi16(0x1F), _mm_mullo_epi16(CB, _mm_set1_epi16(-88))),
                _mm_andnot_si128(_mm_set1_epi16(0x07), _mm_mullo_epi16(CR, _mm_set1_epi16(-183)))),
-            one), _mm_set1_epi32(0x80));
-   r = _mm_srai_epi32(r, 8);
-   g = _mm_srai_epi32(g, 8);
-   b = _mm_srai_epi32(b, 8);
+            one);
+   r = _mm_srai_epi32(r, 7);
+   g = _mm_srai_epi32(g, 7);
+   b = _mm_srai_epi32(b, 7);
    r = _mm_packs_epi32(r, r);
    g = _mm_packs_epi32(g, g);
    b = _mm_packs_epi32(b, b);
@@ -364,9 +339,9 @@ static INLINE void mdec_ycbcr_row(const int8_t *by, const int8_t *cb,
    r = _mm_add_epi16(Y, _mm_unpacklo_epi16(r, r));
    g = _mm_add_epi16(Y, _mm_unpacklo_epi16(g, g));
    b = _mm_add_epi16(Y, _mm_unpacklo_epi16(b, b));
-   *R_out = MDEC_M9(r);
-   *G_out = MDEC_M9(g);
-   *B_out = MDEC_M9(b);
+   *R_out = MDEC_S10(r);
+   *G_out = MDEC_S10(g);
+   *B_out = MDEC_S10(b);
 }
 
 /* Four pixels of 32 bits, to 12 bytes */
@@ -386,9 +361,9 @@ static INLINE void EncodeRow24(const int8_t *by, const int8_t *cb,
    __m128i flip = _mm_set1_epi16((short)(0x80 ^ rgb_xor));
    __m128i rg, bx, lo, hi;
    mdec_ycbcr_row(by, cb, cr, &R, &G, &B);
-   R  = _mm_xor_si128(_mm_and_si128(R, _mm_set1_epi16(0xFF)), flip);
-   G  = _mm_xor_si128(_mm_and_si128(G, _mm_set1_epi16(0xFF)), flip);
-   B  = _mm_xor_si128(_mm_and_si128(B, _mm_set1_epi16(0xFF)), flip);
+   R  = _mm_xor_si128(_mm_and_si128(MDEC_ROUND(R, 1, 1, 127), _mm_set1_epi16(0xFF)), flip);
+   G  = _mm_xor_si128(_mm_and_si128(MDEC_ROUND(G, 1, 1, 127), _mm_set1_epi16(0xFF)), flip);
+   B  = _mm_xor_si128(_mm_and_si128(MDEC_ROUND(B, 1, 1, 127), _mm_set1_epi16(0xFF)), flip);
    rg = _mm_or_si128(R, _mm_slli_epi16(G, 8));
    bx = B;
    lo = mdec_pack24(_mm_unpacklo_epi16(rg, bx));
@@ -401,27 +376,28 @@ static INLINE void EncodeRow16(const int8_t *by, const int8_t *cb,
       const int8_t *cr, uint16_t pixel_xor, uint16_t *out)
 {
    __m128i R, G, B, r5, g5, b5, pix;
-   __m128i o80 = _mm_set1_epi16(0x80), four=_mm_set1_epi16(4), m1F=_mm_set1_epi16(0x1F);
+   const __m128i half = _mm_set1_epi16(16);
    mdec_ycbcr_row(by, cb, cr, &R, &G, &B);
-   R = _mm_add_epi16(R, o80); G = _mm_add_epi16(G, o80); B = _mm_add_epi16(B, o80);
-   r5 = _mm_min_epi16(_mm_srli_epi16(_mm_add_epi16(R, four), 3), m1F);
-   g5 = _mm_min_epi16(_mm_srli_epi16(_mm_add_epi16(G, four), 3), m1F);
-   b5 = _mm_min_epi16(_mm_srli_epi16(_mm_add_epi16(B, four), 3), m1F);
+   r5 = _mm_add_epi16(MDEC_ROUND(R, 8, 4, 15), half);
+   g5 = _mm_add_epi16(MDEC_ROUND(G, 8, 4, 15), half);
+   b5 = _mm_add_epi16(MDEC_ROUND(B, 8, 4, 15), half);
    pix = _mm_or_si128(r5, _mm_or_si128(_mm_slli_epi16(g5, 5), _mm_slli_epi16(b5, 10)));
    pix = _mm_xor_si128(pix, _mm_set1_epi16((short)pixel_xor));
    _mm_storeu_si128((__m128i*)out, pix);
 }
-#undef MDEC_PAIR
-#undef MDEC_M9
+#undef MDEC_ROUND
+#undef MDEC_S10
 
 #else /* MDEC_HAVE_NEON */
-#define MDEC_M9(v) vminq_s16(vmaxq_s16( \
-   vshrq_n_s16(vshlq_n_s16(v, 7), 7), vdupq_n_s16(-128)), vdupq_n_s16(127))
+#define MDEC_S10(v) vshrq_n_s16(vshlq_n_s16(v, 6), 6)
+/* v >> down, rounded, no less than -lim - 1 and no more than lim */
+#define MDEC_ROUND(v, down, lim) vminq_s16(vmaxq_s16( \
+   vrshrq_n_s16(v, down), vdupq_n_s16(-(lim) - 1)), vdupq_n_s16(lim))
 
 static INLINE void mdec_ycbcr_row(const int8_t *by, const int8_t *cb,
       const int8_t *cr, int16x8_t *R_out, int16x8_t *G_out, int16x8_t *B_out)
 {
-   const int16x8_t Y = vmovl_s8(vld1_s8(by));
+   const int16x8_t Y = vshll_n_s8(vld1_s8(by), 1);
    int8_t  c8[8];
    int16x8_t C;
    int16x4_t CB, CR, r, g, b;
@@ -434,17 +410,17 @@ static INLINE void mdec_ycbcr_row(const int8_t *by, const int8_t *cb,
    CR = vget_high_s16(C);
 
    /* What each of the four adds to its two pixels */
-   r = vrshrn_n_s32(vmull_n_s16(CR, 359), 8);
-   b = vrshrn_n_s32(vmull_n_s16(CB, 454), 8);
-   g = vrshrn_n_s32(vaddl_s16(
+   r = vshrn_n_s32(vmull_n_s16(CR, 359), 7);
+   b = vshrn_n_s32(vmull_n_s16(CB, 454), 7);
+   g = vshrn_n_s32(vaddl_s16(
             vbic_s16(vmul_n_s16(CB, -88), vdup_n_s16(0x1F)),
-            vbic_s16(vmul_n_s16(CR, -183), vdup_n_s16(0x07))), 8);
+            vbic_s16(vmul_n_s16(CR, -183), vdup_n_s16(0x07))), 7);
    d = vzip_s16(r, r);
-   *R_out = MDEC_M9(vaddq_s16(Y, vcombine_s16(d.val[0], d.val[1])));
+   *R_out = MDEC_S10(vaddq_s16(Y, vcombine_s16(d.val[0], d.val[1])));
    d = vzip_s16(g, g);
-   *G_out = MDEC_M9(vaddq_s16(Y, vcombine_s16(d.val[0], d.val[1])));
+   *G_out = MDEC_S10(vaddq_s16(Y, vcombine_s16(d.val[0], d.val[1])));
    d = vzip_s16(b, b);
-   *B_out = MDEC_M9(vaddq_s16(Y, vcombine_s16(d.val[0], d.val[1])));
+   *B_out = MDEC_S10(vaddq_s16(Y, vcombine_s16(d.val[0], d.val[1])));
 }
 
 static INLINE void EncodeRow24(const int8_t *by, const int8_t *cb,
@@ -454,9 +430,9 @@ static INLINE void EncodeRow24(const int8_t *by, const int8_t *cb,
    int16x8_t flip = vdupq_n_s16((int16_t)(0x80 ^ rgb_xor));
    uint8x8x3_t rgb;
    mdec_ycbcr_row(by, cb, cr, &R, &G, &B);
-   R = veorq_s16(vandq_s16(R, vdupq_n_s16(0xFF)), flip);
-   G = veorq_s16(vandq_s16(G, vdupq_n_s16(0xFF)), flip);
-   B = veorq_s16(vandq_s16(B, vdupq_n_s16(0xFF)), flip);
+   R = veorq_s16(vandq_s16(MDEC_ROUND(R, 1, 127), vdupq_n_s16(0xFF)), flip);
+   G = veorq_s16(vandq_s16(MDEC_ROUND(G, 1, 127), vdupq_n_s16(0xFF)), flip);
+   B = veorq_s16(vandq_s16(MDEC_ROUND(B, 1, 127), vdupq_n_s16(0xFF)), flip);
    rgb.val[0] = vqmovun_s16(R);
    rgb.val[1] = vqmovun_s16(G);
    rgb.val[2] = vqmovun_s16(B);
@@ -467,17 +443,17 @@ static INLINE void EncodeRow16(const int8_t *by, const int8_t *cb,
       const int8_t *cr, uint16_t pixel_xor, uint16_t *out)
 {
    int16x8_t R, G, B, r5, g5, b5, pix;
-   int16x8_t o80=vdupq_n_s16(0x80), four=vdupq_n_s16(4), m1F=vdupq_n_s16(0x1F);
+   const int16x8_t half = vdupq_n_s16(16);
    mdec_ycbcr_row(by, cb, cr, &R, &G, &B);
-   R = vaddq_s16(R, o80); G = vaddq_s16(G, o80); B = vaddq_s16(B, o80);
-   r5 = vminq_s16(vshrq_n_s16(vaddq_s16(R, four), 3), m1F);
-   g5 = vminq_s16(vshrq_n_s16(vaddq_s16(G, four), 3), m1F);
-   b5 = vminq_s16(vshrq_n_s16(vaddq_s16(B, four), 3), m1F);
+   r5 = vaddq_s16(MDEC_ROUND(R, 4, 15), half);
+   g5 = vaddq_s16(MDEC_ROUND(G, 4, 15), half);
+   b5 = vaddq_s16(MDEC_ROUND(B, 4, 15), half);
    pix = vorrq_s16(r5, vorrq_s16(vshlq_n_s16(g5, 5), vshlq_n_s16(b5, 10)));
    pix = veorq_s16(pix, vdupq_n_s16((int16_t)pixel_xor));
    vst1q_u16(out, vreinterpretq_u16_s16(pix));
 }
-#undef MDEC_M9
+#undef MDEC_ROUND
+#undef MDEC_S10
 #endif
 #endif /* SSE2 || NEON */
 
@@ -553,9 +529,9 @@ static void EncodeImage(const unsigned ybn)
 
                   YCbCr_to_RGB(by[x], cb[x >> 1], cr[x >> 1], &r, &g, &b);
 
-                  pix_out[0] = r ^ rgb_xor;
-                  pix_out[1] = g ^ rgb_xor;
-                  pix_out[2] = b ^ rgb_xor;
+                  pix_out[0] = RGB_Halves8(r) ^ rgb_xor;
+                  pix_out[1] = RGB_Halves8(g) ^ rgb_xor;
+                  pix_out[2] = RGB_Halves8(b) ^ rgb_xor;
                   pix_out += 3;
                }
 #endif
@@ -610,6 +586,29 @@ static INLINE uint32_t CoeffPos(uint32_t index)
    return ZigZag[index];
 }
 
+/* A coefficient, of the 10 bits there are of it in @V and what it is
+ * multiplied by, 0 for nothing at all: in 12 bits, and 3 below those that
+ * are 0. One that comes out even is the odd one next to it, towards 0. */
+static INLINE int16_t ScaleCoeff(uint16_t V, int scale)
+{
+   const int ci = sign_10_to_s16(V & 0x3FF);
+   int v;
+
+   if (scale)
+   {
+      v = (ci * scale) >> 2;
+      if (!(v & 1))
+         v -= (ci > 0) - (ci < 0);
+   }
+   else
+      v = ci * 4;
+   if (v < -2048)
+      v = -2048;
+   if (v > 2047)
+      v = 2047;
+   return (int16_t)(v * 8);
+}
+
 static INLINE void WriteImageData(uint16_t V, int32_t* eat_cycles)
 {
    const uint32_t qmw = (bool)(DecodeWB < 2);
@@ -624,21 +623,9 @@ static INLINE void WriteImageData(uint16_t V, int32_t* eat_cycles)
 
       QScale = V >> 10;
 
-      {
-         /* No QScale here, but 0 means no quantisation at all */
-         int q = QScale ? QMatrix[qmw][0] : 0;
-         int ci = sign_10_to_s16(V & 0x3FF);
-         int tmp;
-
-         if(q != 0)
-            tmp = (int32_t)((uint32_t)(ci * q) << 4) + (ci ? ((ci < 0) ? 8 : -8) : 0);
-         else
-            tmp = (uint32_t)(ci * 2) << 4;
-
-         /* Not sure if it should be 0x3FFF or 0x3FF0 or maybe 0x3FF8? */
-         { int _v = tmp; if (_v < -0x4000) _v = -0x4000; if (_v > 0x3FFF) _v = 0x3FFF; Coeff[ZigZag[0]] = _v; }
-         CoeffIndex++;
-      }
+      /* No QScale here, but 0 means no quantisation at all */
+      Coeff[ZigZag[0]] = ScaleCoeff(V, QScale ? QMatrix[qmw][0] * 8 : 0);
+      CoeffIndex++;
    }
    else
    {
@@ -660,17 +647,7 @@ static INLINE void WriteImageData(uint16_t V, int32_t* eat_cycles)
 
          if(CoeffIndex < 64)
          {
-            int q = QScale * QMatrix[qmw][CoeffIndex];
-            int ci = sign_10_to_s16(V & 0x3FF);
-            int tmp;
-
-            if(q != 0)
-               tmp = (int32_t)((uint32_t)((ci * q) >> 3) << 4) + (ci ? ((ci < 0) ? 8 : -8) : 0);
-            else
-               tmp = (uint32_t)(ci * 2) << 4;
-
-            /* Not sure if it should be 0x3FFF or 0x3FF0 or maybe 0x3FF8? */
-            { int _v = tmp; if (_v < -0x4000) _v = -0x4000; if (_v > 0x3FFF) _v = 0x3FFF; Coeff[CoeffPos(CoeffIndex)] = _v; }
+            Coeff[CoeffPos(CoeffIndex)] = ScaleCoeff(V, QScale * QMatrix[qmw][CoeffIndex]);
             CoeffIndex++;
          }
       }

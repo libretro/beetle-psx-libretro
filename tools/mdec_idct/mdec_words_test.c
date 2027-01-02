@@ -1,5 +1,7 @@
-/* mdec_words_test: the MDEC's fast paths against the plain ones.
+/* mdec_words_test: the MDEC's fast paths against the plain ones, and what
+ * it decodes against what a console did.
  *
+ * - Two pictures that a PlayStation decoded (mdec_console.h), to the bit.
  * - A row's colours, in 24 and in 16 bits, against the sums they are for,
  *   for every chroma with every luma.
  * - The words that DMA moves many at a time against the same moved one by
@@ -11,6 +13,7 @@
 #include <stdlib.h>
 
 #include "mednafen/psx/mdec.c"
+#include "mdec_console.h"
 
 int32_t EventCycles = 128;
 
@@ -273,11 +276,10 @@ static int test_colours(void)
                int red, green, blue;
                YCbCr_to_RGB(luma[i], cb[i >> 1], cr[i >> 1],
                      &red, &green, &blue);
-               want24[i * 3 + 0] = (uint8_t)(red ^ x24);
-               want24[i * 3 + 1] = (uint8_t)(green ^ x24);
-               want24[i * 3 + 2] = (uint8_t)(blue ^ x24);
-               want16[i] = (uint16_t)(x16 ^ RGB_to_RGB555((uint8_t)red,
-                        (uint8_t)green, (uint8_t)blue));
+               want24[i * 3 + 0] = (uint8_t)(RGB_Halves8(red) ^ x24);
+               want24[i * 3 + 1] = (uint8_t)(RGB_Halves8(green) ^ x24);
+               want24[i * 3 + 2] = (uint8_t)(RGB_Halves8(blue) ^ x24);
+               want16[i] = (uint16_t)(x16 ^ RGB_to_RGB555(red, green, blue));
             }
 #if defined(__SSE2__) || defined(MDEC_HAVE_NEON)
             EncodeRow24(luma, cb, cr, x24, got24);
@@ -299,7 +301,65 @@ static int test_colours(void)
    return 0;
 }
 
+/* The words decoded to @n words of ram, in the order they are shown */
+static void decode(uint32_t command, const uint16_t *halves, uint32_t count, uint32_t n)
+{
+   uint32_t i, at = 0;
+
+   memset(ram, 0, sizeof(ram));
+   MDEC_Power();
+   Control = 3u << 29;
+   MDEC_DMAWrite(2u << 29 | 1);
+   MDEC_Run(128);
+   for (i = 0; i < 32; i++, MDEC_Run(128))
+      MDEC_DMAWrite(console_quant[i * 4] | console_quant[i * 4 + 1] << 8
+            | console_quant[i * 4 + 2] << 16 | (uint32_t)console_quant[i * 4 + 3] << 24);
+   MDEC_DMAWrite(3u << 29);
+   MDEC_Run(128);
+   for (i = 0; i < 32; i++, MDEC_Run(128))
+      MDEC_DMAWrite(console_scale[i * 2] | (uint32_t)console_scale[i * 2 + 1] << 16);
+   MDEC_DMAWrite(1u << 29 | command | count / 2);
+   for (i = 0; i < 100000 && at < n; i++)
+   {
+      MDEC_Run(128);
+      if (count && InFIFO.in_count < 8)
+      {
+         MDEC_DMAWrite(halves[0] | (uint32_t)halves[1] << 16);
+         halves += 2;
+         count  -= 2;
+      }
+      if (OutFIFO.in_count)
+      {
+         uint32_t offs = 0;
+         uint32_t v    = MDEC_DMARead(&offs);
+         ram[(at + offs) & (RAM_WORDS - 1)] = v;
+         at++;
+      }
+   }
+}
+
+static int test_console(void)
+{
+   int i, wrong = 0, colour = 0;
+
+   decode(1u << 27, console_mono_in,
+         sizeof(console_mono_in) / sizeof(console_mono_in[0]), 16);
+   for (i = 0; i < 64; i++)
+      wrong += ((ram[i / 4] >> (i % 4 * 8)) & 0xFF) != console_mono_out[i];
+   printf("mdec_words: %d of 64 pixels are not the console's\n", wrong);
+
+   decode(3u << 27, console_colour_in,
+         sizeof(console_colour_in) / sizeof(console_colour_in[0]), 128);
+   for (i = 0; i < 256; i++)
+      colour += ((ram[i / 2] >> (i % 2 * 16)) & 0xFFFF) != console_colour_out[i];
+   printf("mdec_words: %d of 256 pixels in colour are not\n", colour);
+   wrong += colour;
+   if (wrong)
+      printf("mdec_words: FAIL: not what a console decodes\n");
+   return wrong != 0;
+}
+
 int main(void)
 {
-   return test_colours() | test_words();
+   return test_console() | test_colours() | test_words();
 }

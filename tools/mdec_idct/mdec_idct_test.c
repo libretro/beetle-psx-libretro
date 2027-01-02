@@ -47,27 +47,28 @@ static int16_t rand_matrix(void)
    }
 }
 
-/* The passes as plain sums */
+/* The passes as plain sums, each product without the 7 bits it loses */
+static int32_t sum_of(const int16_t *m, unsigned less, const int16_t *r, unsigned off)
+{
+   int32_t  sum = 0;
+   unsigned u;
+   for (u = 0; u < 8; u++)
+      sum += ((r[u] >> off) * (m[u] >> less)) >> 7;
+   sum &= 0x1FFFF;
+   return (sum & 0x10000) ? sum - 0x20000 : sum;
+}
+
 static void reference(const int16_t *m, const int16_t *in, int8_t *out)
 {
    int16_t  t[64];
-   unsigned col, x, u;
+   unsigned col, x;
+   for (col = 0; col < 8; col++)
+      for (x = 0; x < 8; x++)
+         t[x * 8 + col] = (int16_t)(sum_of(&m[x * 8], 0, &in[col * 8], 3) >> 4);
    for (col = 0; col < 8; col++)
       for (x = 0; x < 8; x++)
       {
-         int32_t sum = 0;
-         for (u = 0; u < 8; u++)
-            sum += in[col * 8 + u] * m[x * 8 + u];
-         t[x * 8 + col] = (int16_t)((sum + 0x4000) >> 15);
-      }
-   for (col = 0; col < 8; col++)
-      for (x = 0; x < 8; x++)
-      {
-         int32_t sum = 0, v;
-         for (u = 0; u < 8; u++)
-            sum += t[col * 8 + u] * m[x * 8 + u];
-         v = (sum + 0x4000) >> 15;
-         v = (v & 0x100) ? (v | ~0x1FF) : (v & 0x1FF);
+         int32_t v = ((sum_of(&m[x * 8], 1, &t[col * 8], 0) >> 7) + 1) >> 1;
          out[col * 8 + x] = (int8_t)(v < -128 ? -128 : v > 127 ? 127 : v);
       }
 }
