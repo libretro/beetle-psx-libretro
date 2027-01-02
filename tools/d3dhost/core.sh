@@ -852,14 +852,15 @@ two lane9drawn d3d9-redrawn-2x-xbr 2 "${P}_filter=xBR" ""
 # what a load leaves of VRAM stays as it was drawn and the rest is VRAM's.
 lane9ahead()
 {
-   # $1 name, $2 content, $3 scale, $4... environment for the second
+   # $1 name, $2 content, $3 scale, $4... environment for the second;
+   # AHEAD9 has more options
    name9="$1"; content9="$2"; scale9="$3"; shift 3
    for run9 in next ahead; do
       frames9=31
       [ "$run9" = next ] || { frames9=30; set -- "$@" D3D9HOST_RUNAHEAD=30; }
       mkdir -p "$T/save9_$name9"
       (cd "$T" && if [ "$run9" = next ]; then set --; fi && env "$@" D3D12HOST_DUMP_EVERY=1 \
-         D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=${scale9}x" \
+         D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=${scale9}x;${AHEAD9:-}" \
          D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$name9" \
          timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
          "$content9.exe" "$frames9" "${run9}9_$name9" > "${run9}9_$name9.log" 2>&1) ||
@@ -878,6 +879,11 @@ two lane9ahead d3d9-ahead-halves halves 2
 two lane9ahead d3d9-ahead-still still 2
 two lane9ahead d3d9-ahead-apart apart 2
 two lane9ahead d3d9-ahead-shown shown 4
+# (with MSAA a state has the samples: of their averages, edges would fade)
+AHEAD9="${P}_msaa=4x"
+two lane9ahead d3d9-ahead-msaa apart 2
+two lane9ahead d3d9-ahead-msaa-1x apart 1
+AHEAD9=""
 two lane9ahead d3d9-ahead-redrawn-plain redrawn 2 D3D9HOST_PLAIN_STATES=1
 two lane9ahead d3d9-ahead-apart-plain apart 1 D3D9HOST_PLAIN_STATES=1
 

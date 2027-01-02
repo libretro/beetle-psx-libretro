@@ -183,7 +183,8 @@ struct rhi_d3d9_reuse { struct rhi_d3d9_area reuse_of, reuse_made; };
  * of them than this the last one takes in the rest. */
 #define RHI_D3D9_MAX_DERIVED  64
 /* The pictures put aside for states (rhi_d3d9_snapshot_save): at most
- * this many, and one more only while they take up no more than this */
+ * this many, and one more only while they take up no more than this. With
+ * MSAA their samples are, as long as those do not either. */
 #define RHI_D3D9_KEPT         8
 /* Times in a frame that textures are written after they were drawn from,
  * with something drawn from one in between */
@@ -194,7 +195,9 @@ static uint16_t rhi_d3d9_loaded_words[RHI_D3D9_VRAM_W * RHI_D3D9_VRAM_H];
 #define RHI_D3D9_KEPT_BYTES   (256ul << 20)
 struct rhi_d3d9_kept
 {
+   /* One of the two: averages, where there are samples but no keeping them */
    IDirect3DTexture9 *kept_picture;
+   IDirect3DSurface9 *kept_samples;
    uint32_t           kept_generation;    /* 0: of no state */
    /* The blocks that are not as in the picture */
    uint32_t           kept_changed[RHI_D3D9_BLOCK_ROWS];
@@ -2725,6 +2728,7 @@ static void rhi_d3d9_release_all(void)
    for (i = 0; i < RHI_D3D9_KEPT; i++)
    {
       RHI_D3D9_RELEASE(rhi_d3d9.d3d9_kept[i].kept_picture);
+      RHI_D3D9_RELEASE(rhi_d3d9.d3d9_kept[i].kept_samples);
       rhi_d3d9.d3d9_kept[i].kept_generation = 0;
    }
    RHI_D3D9_RELEASE(rhi_d3d9.d3d9_vram_staged);
@@ -4740,23 +4744,32 @@ void rhi_d3d9_finalize_frame(const void *fb, unsigned width,
 
 /* ---- states kept by the frontend ---- */
 
-/* With the device held: the blocks of @blocks from one texture of the
- * picture's size to another, in as few rectangles as their rows make. What
- * has samples is averaged on the way, and is drawn on: nothing is copied
- * into it. */
-static void rhi_d3d9_copy_blocks(IDirect3DTexture9 *from, IDirect3DTexture9 *to, const uint32_t *blocks)
+/* With the device held: the blocks of @blocks from the picture to one put
+ * aside, or back, in as few rectangles as their rows make. Samples are put
+ * aside as they are. Where only their averages are, those are drawn: nothing
+ * else is copied into what has samples. */
+static bool rhi_d3d9_copy_blocks(const struct rhi_d3d9_kept *kept, bool back, const uint32_t *blocks)
 {
    const LONG width = (LONG)(32 * rhi_d3d9.d3d9_scale), height = (LONG)(16 * rhi_d3d9.d3d9_scale);
-   const bool drawn = to == rhi_d3d9.d3d9_picture && rhi_d3d9.d3d9_samples
+   const bool drawn = back && rhi_d3d9.d3d9_samples && !kept->kept_samples
       && SUCCEEDED(IDirect3DDevice9_BeginScene(rhi_d3d9.d3d9_device));
-   IDirect3DSurface9 *source = rhi_d3d9_drawn_on(from), *target = rhi_d3d9_drawn_on(to);
+   IDirect3DSurface9 *picture = rhi_d3d9_drawn_on(rhi_d3d9.d3d9_picture), *aside = kept->kept_samples;
+   IDirect3DSurface9 *source, *target;
+   bool copied = true;
    unsigned row, last;
    if (drawn)
    {
       const unsigned across = RHI_D3D9_VRAM_W * rhi_d3d9.d3d9_scale, down = RHI_D3D9_VRAM_H * rhi_d3d9.d3d9_scale;
-      rhi_d3d9_begin(to, across, down, rhi_d3d9.d3d9_ps_move, from, 1.0f / (float)across, 1.0f / (float)down);
+      rhi_d3d9_begin(rhi_d3d9.d3d9_picture, across, down, rhi_d3d9.d3d9_ps_move, kept->kept_picture,
+            1.0f / (float)across, 1.0f / (float)down);
       rhi_d3d9_set_mask_bit(false);
    }
+   if (aside)
+      IDirect3DSurface9_AddRef(aside);
+   else
+      aside = rhi_d3d9_drawn_on(kept->kept_picture);
+   source = back ? aside : picture;
+   target = back ? picture : aside;
    if (source && target)
       for (row = 0; row < RHI_D3D9_BLOCK_ROWS; row = last)
       {
@@ -4781,9 +4794,12 @@ static void rhi_d3d9_copy_blocks(IDirect3DTexture9 *from, IDirect3DTexture9 *to,
             else
             {
                RECT at = rect;
-               if (from == rhi_d3d9.d3d9_picture)
+               if (!back || kept->kept_samples)
                   rhi_d3d9_past_margin(&at);
-               IDirect3DDevice9_StretchRect(rhi_d3d9.d3d9_device, source, &at, target, &rect, D3DTEXF_NONE);
+               if (kept->kept_samples)
+                  rect = at;
+               if (FAILED(IDirect3DDevice9_StretchRect(rhi_d3d9.d3d9_device, source, &at, target, &rect, D3DTEXF_NONE)))
+                  copied = false;
             }
          }
       }
@@ -4796,6 +4812,34 @@ static void rhi_d3d9_copy_blocks(IDirect3DTexture9 *from, IDirect3DTexture9 *to,
       IDirect3DSurface9_Release(source);
    if (target)
       IDirect3DSurface9_Release(target);
+   return copied;
+}
+
+/* With the device held: somewhere to put the picture of a state aside */
+static void rhi_d3d9_make_kept(struct rhi_d3d9_kept *kept, bool samples)
+{
+   const unsigned scale = rhi_d3d9.d3d9_scale;
+   unsigned i, size = scale * scale * (samples ? rhi_d3d9.d3d9_sample_count : 1);
+   /* (in pictures of native size, all of them) */
+   for (i = 0; i < RHI_D3D9_KEPT; i++)
+      if (rhi_d3d9.d3d9_kept[i].kept_samples)
+         size += scale * scale * rhi_d3d9.d3d9_sample_count;
+      else if (rhi_d3d9.d3d9_kept[i].kept_picture)
+         size += scale * scale;
+   memset(kept->kept_changed, 0xff, sizeof(kept->kept_changed));
+   if ((samples || kept != rhi_d3d9.d3d9_kept)
+         && size > RHI_D3D9_KEPT_BYTES / (RHI_D3D9_VRAM_W * RHI_D3D9_VRAM_H * 4))
+      return;
+   if (samples)
+   {
+      if (FAILED(IDirect3DDevice9_CreateRenderTarget(rhi_d3d9.d3d9_device, RHI_D3D9_VRAM_W * scale + rhi_d3d9.d3d9_margin,
+                  RHI_D3D9_VRAM_H * scale + rhi_d3d9.d3d9_margin, D3DFMT_A8R8G8B8,
+                  (D3DMULTISAMPLE_TYPE)rhi_d3d9.d3d9_sample_count, 0, FALSE, &kept->kept_samples, NULL)))
+         kept->kept_samples = NULL;
+   }
+   else if (FAILED(IDirect3DDevice9_CreateTexture(rhi_d3d9.d3d9_device, RHI_D3D9_VRAM_W * scale, RHI_D3D9_VRAM_H * scale, 1,
+               D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &kept->kept_picture, NULL)))
+      kept->kept_picture = NULL;
 }
 
 /* The picture as it is after a frame, for a state. A texture is made for
@@ -4804,30 +4848,30 @@ bool rhi_d3d9_snapshot_save(uint32_t *slot, uint32_t *gen)
 {
    static uint32_t generation;
    const struct retro_hw_render_interface_d3d9 *iface = rhi_d3d9.d3d9_iface;
-   const unsigned scale = rhi_d3d9.d3d9_scale;
    struct rhi_d3d9_kept *kept = rhi_d3d9.d3d9_kept;
    unsigned i;
 
-   if (!iface || !scale || rhi_d3d9.d3d9_picture_whole || rhi_d3d9.d3d9_op_count != rhi_d3d9.d3d9_ops_at_frame)
+   if (!iface || !rhi_d3d9.d3d9_scale || rhi_d3d9.d3d9_picture_whole || rhi_d3d9.d3d9_op_count != rhi_d3d9.d3d9_ops_at_frame)
       return false;
    for (i = 0; i < RHI_D3D9_KEPT && kept->kept_generation; i++)
       kept++;
    if (i == RHI_D3D9_KEPT)
       return false;
-   if (!kept->kept_picture && i && (i + 1) * scale * scale > RHI_D3D9_KEPT_BYTES / (RHI_D3D9_VRAM_W * RHI_D3D9_VRAM_H * 4))
-      return false;
    iface->lock_context(iface->handle);
-   if (!kept->kept_picture)
+   if (!kept->kept_picture && !kept->kept_samples && rhi_d3d9.d3d9_samples)
+      rhi_d3d9_make_kept(kept, true);
+   /* (a device that does not copy samples to samples says so here) */
+   if (kept->kept_samples && !rhi_d3d9_copy_blocks(kept, false, kept->kept_changed))
+      RHI_D3D9_RELEASE(kept->kept_samples);
+   if (!kept->kept_samples)
    {
-      if (FAILED(IDirect3DDevice9_CreateTexture(rhi_d3d9.d3d9_device, RHI_D3D9_VRAM_W * scale, RHI_D3D9_VRAM_H * scale, 1,
-                  D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &kept->kept_picture, NULL)))
-         kept->kept_picture = NULL;
-      memset(kept->kept_changed, 0xff, sizeof(kept->kept_changed));
+      if (!kept->kept_picture)
+         rhi_d3d9_make_kept(kept, false);
+      if (kept->kept_picture)
+         rhi_d3d9_copy_blocks(kept, false, kept->kept_changed);
    }
-   if (kept->kept_picture)
-      rhi_d3d9_copy_blocks(rhi_d3d9.d3d9_picture, kept->kept_picture, kept->kept_changed);
    iface->unlock_context(iface->handle);
-   if (!kept->kept_picture)
+   if (!kept->kept_picture && !kept->kept_samples)
       return false;
    memset(kept->kept_changed, 0, sizeof(kept->kept_changed));
    memcpy(kept->kept_drawn, rhi_d3d9.d3d9_drawn, sizeof(kept->kept_drawn));
@@ -4865,7 +4909,7 @@ bool rhi_d3d9_snapshot_restore(uint32_t slot, uint32_t gen)
    if (!rhi_d3d9_snapshot_valid(slot, gen))
       return false;
    iface->lock_context(iface->handle);
-   rhi_d3d9_copy_blocks(kept->kept_picture, rhi_d3d9.d3d9_picture, kept->kept_changed);
+   rhi_d3d9_copy_blocks(kept, true, kept->kept_changed);
    iface->unlock_context(iface->handle);
    for (i = 0; i < RHI_D3D9_KEPT * RHI_D3D9_BLOCK_ROWS; i++)
       if (i / RHI_D3D9_BLOCK_ROWS != slot)
