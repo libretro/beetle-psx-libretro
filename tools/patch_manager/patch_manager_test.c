@@ -1213,6 +1213,19 @@ static void spyro_fps_test(uint8_t *ram, const patch_manager_game_t *game)
          loops[0].head == 0x8005dd34u && loops[0].num_words == 25,
          "the interpreter recognizes the complete Spyro VSync wait");
 
+   /* A state from the previous version has three hooks. Rescues
+    * and fairy visits still have their original calls. */
+   plant(ram, fps);
+   wr32(ram, 0x8001227cu, 0x0c207400u);
+   wr32(ram, 0x8001f084u, 0x0c207414u);
+   wr32(ram, 0x8001f11cu, 0x0c20741du);
+   wr32(ram, 0x8081d050u, 0x3c088081u);
+   wr32(ram, fps->state_address + 8, 0x801fff00u);
+   frame(ram);
+   check(sites_are(ram, fps, 1) && rd32(ram, 0x8081d050u) == 0x3c088081u &&
+         rd32(ram, fps->state_address + 8) == 0x801fff00u,
+         "upgrade the three draw hooks without disturbing a saved return");
+
    wr32(ram, 0x8005dc74u, 0x24050001u);
    patch_manager_select(3, "enabled");
    patch_manager_select(2, "120");
@@ -1233,6 +1246,10 @@ static void spyro_fps_test(uint8_t *ram, const patch_manager_game_t *game)
    wr32(ram, fps->state_address + 8, 0x801fff00u);
    frame(ram);
    check(rd32(ram, 0x8001f084u) == fps->writes[1].value &&
+         rd32(ram, 0x8001d644u) == fps->writes[1].value &&
+         rd32(ram, 0x8001e168u) == fps->writes[1].value &&
+         rd32(ram, 0x8001d6dcu) == fps->writes[2].original &&
+         rd32(ram, 0x8001e200u) == fps->writes[2].original &&
          rd32(ram, 0x8001227cu) == fps->writes[0].original &&
          rd32(ram, 0x8001f11cu) == fps->writes[2].original &&
          rd32(ram, 0x8005dc74u) == 0x24050001u &&
@@ -1245,7 +1262,7 @@ static void spyro_fps_test(uint8_t *ram, const patch_manager_game_t *game)
    frame(ram);
    check(sites_are(ram, fps, 0) && !patch_manager_cpu_percent()
          && !patch_manager_stock_time(59.826, &presents, &fields),
-         "switching FPS Unlock off releases the three hooks and clock floor");
+         "switching FPS Unlock off releases all hooks and the clock floor");
    check(!patch_manager_loops(&loops) && !loops,
          "switching FPS Unlock off removes the VSync wait");
    patch_manager_select(2, "60");

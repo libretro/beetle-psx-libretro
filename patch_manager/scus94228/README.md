@@ -92,9 +92,14 @@ Code Optimizations alone leaves the timeout unchanged.
 
 This is an interpolated unlock. Input, physics, collisions and timers
 run at the game's pace. Extra pictures cost host processing time and
-do not increase the input sampling rate. Menus and movies keep their
-original updates. A cut, a missed update or an unavailable picture
-slot can repeat a frame.
+do not increase the input sampling rate. During a rescue or a visit
+to the save fairy, the gameplay counter can stop while the scene
+continues to animate. Follow the alternating draw buffers across
+those updates. Both routines have their own wait and display flip.
+Only the extra passes skip the wait. The regular draw still submits
+the frame and handles the flip. Pause, movies and the dragon counter
+retain their original timing. A cut, a missed update or an unavailable
+picture slot can repeat a frame.
 
 The patch uses Patch Manager's stock time and picture slots. Before the
 ordinary draw it interpolates the camera, Spyro and matching objects,

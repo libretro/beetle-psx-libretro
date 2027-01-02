@@ -19,10 +19,15 @@ spyro_fps:
 	bnez	$t0, enter
 	 lw	$t0, %lo(spyro_valid)($t1)
 #else
+	/* The rescue and the fairy have separate live draw routines. */
 	beqz	$t0, enter
-	 nop
-	lw	$t0, %lo(spyro_valid)($t1)
+	 xori	$t2, $t0, SPYRO_RESCUE_MODE
+	beqz	$t2, enter
+	 xori	$t2, $t0, SPYRO_FAIRY_MODE
+	beqz	$t2, enter
+	 lw	$t0, %lo(spyro_valid)($t1)
 #endif
+	/* Retire the last batch once, then let the menu draw normally. */
 	 nop
 	beqz	$t0, other
 	 nop
@@ -48,11 +53,21 @@ spyro_sync:
 	lw	$t0, %lo(spyro_extra)($t0)
 	nop
 	bnez	$t0, drawn
+#ifdef SPYRO_RESCUE_MODE
+	 /* All three routines end with the same wait, flip and submit
+	  * sequence. Skip it relative to the caller's return address. */
+	 addiu	$t1, $ra, SPYRO_DRAW_END - SPYRO_SYNC_CALL - 8
+#else
 	 nop
+#endif
 	j	SPYRO_DRAW_SYNC
 	 nop
 drawn:
+#ifdef SPYRO_RESCUE_MODE
+	jr	$t1
+#else
 	j	SPYRO_DRAW_END
+#endif
 	 nop
 
 /* PutDispEnv takes just a0. The scheduler returns it unchanged. */
@@ -60,6 +75,17 @@ drawn:
 spyro_flip:
 	lui	$t0, %hi(spyro_saved_sp)
 	sw	$sp, %lo(spyro_saved_sp)($t0)
+#ifdef SPYRO_RESCUE_MODE
+	/* Keep the actual caller across the scheduling call. */
+	lui	$sp, %hi(spyro_stack - 24)
+	addiu	$sp, $sp, %lo(spyro_stack - 24)
+	sw	$ra, 20($sp)
+	jal	spyro_schedule
+	 nop
+	lw	$ra, 20($sp)
+	lui	$t0, %hi(spyro_saved_sp)
+	lw	$sp, %lo(spyro_saved_sp)($t0)
+#else
 	lui	$sp, %hi(spyro_stack)
 	jal	spyro_schedule
 	 addiu	$sp, $sp, %lo(spyro_stack)
@@ -67,5 +93,6 @@ spyro_flip:
 	lw	$sp, %lo(spyro_saved_sp)($t0)
 	lui	$ra, ((SPYRO_FLIP_CALL + 8) >> 16)
 	ori	$ra, $ra, %lo(SPYRO_FLIP_CALL + 8)
+#endif
 	j	SPYRO_PUT_DISP
 	 move	$a0, $v0

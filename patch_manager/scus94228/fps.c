@@ -368,13 +368,13 @@ void spyro_between(void)
 {
    u32 env = ENV;
    u32 count = state.pictures;
-#ifdef RIPTO_DIALOG_MODE
    int drawing = env == SPYRO_FIRST_ENV ||
          env == SPYRO_FIRST_ENV + SPYRO_ENV_STRIDE;
    u32 mode = WORD(SPYRO_MODE);
    u32 source = !mode;
    u32 tick = TICK;
    int next = tick == state.tick + 1;
+#ifdef RIPTO_DIALOG_MODE
    /* Conversations stop the gameplay counter, but still exchange
     * draw buffers on every update. Use that phase for both timing
     * and slot selection. Reseed the pose when the clock changes. */
@@ -386,7 +386,16 @@ void spyro_between(void)
    }
    if (!source || source != state.valid)
 #else
-   if (!state.valid || WORD(SPYRO_MODE))
+   /* Gameplay can hand a live scene to the fairy or a rescued
+    * dragon. Their clocks can stop while the buffers keep flipping.
+    * Keep the last pose across that handoff, subject to continuous(). */
+   if (mode == SPYRO_FAIRY_MODE || mode == SPYRO_RESCUE_MODE)
+      source = drawing ? 2 : 0;
+   if (state.valid == 2)
+      next = (env == SPYRO_FIRST_ENV) != state.tick;
+   if (source == 2)
+      tick = env == SPYRO_FIRST_ENV;
+   if (!source || !state.valid)
 #endif
    {
       /* A menu can take several fields to draw. Let the display flip
@@ -397,22 +406,12 @@ void spyro_between(void)
          drop(state.pending.first, state.pending.count);
       state.pending.count = 0;
       state.valid = 0;
-#ifdef RIPTO_DIALOG_MODE
       if (!source)
-#else
-      if (WORD(SPYRO_MODE))
-#endif
          return;
    }
 
-#ifdef RIPTO_DIALOG_MODE
    if (state.valid && next && state.level == LEVEL &&
        (count == 2 || count == 4) && drawing && continuous())
-#else
-   if (state.valid && state.tick + 1 == TICK && state.level == LEVEL &&
-       (count == 2 || count == 4) && continuous() &&
-       (env == SPYRO_FIRST_ENV || env == SPYRO_FIRST_ENV + SPYRO_ENV_STRIDE))
-#endif
    {
       /* draw() selects the other buffer. Finish capturing each picture
        * before the game starts writing its own packets to that buffer.
@@ -421,10 +420,10 @@ void spyro_between(void)
       u32 when = (PICTURE + 16) & MASK;
       u32 y = env == SPYRO_FIRST_ENV ? SPYRO_SECOND_Y : 0;
       u32 budget = BUDGET;
-#ifdef RIPTO_DIALOG_MODE
-      u32 first = (tick & 1) * 4;
+#ifdef SPYRO_RESCUE_MODE
+      u32 first = env == SPYRO_FIRST_ENV ? 4 : 0;
 #else
-      u32 first = (TICK & 1) * 4;
+      u32 first = (tick & 1) * 4;
 #endif
       u32 i;
       /* Only the game routines need a saved section. The patch code
@@ -453,13 +452,7 @@ void spyro_between(void)
       GEOMETRY = 1;
    }
    pose(0);
-#ifdef RIPTO_DIALOG_MODE
    state.tick = tick;
    state.level = LEVEL;
    state.valid = source;
-#else
-   state.tick = TICK;
-   state.level = LEVEL;
-   state.valid = 1;
-#endif
 }

@@ -268,6 +268,10 @@ static const patch_manager_write_t SPYRO(fps_writes)[] = {
    {SPYRO_DRAW_CALL, JAL(SPYRO_FPS_CODE), JAL(SPYRO_DRAW)},
    {SPYRO_SYNC_CALL, JAL(SPYRO_SYNC), JAL(SPYRO_DRAW_SYNC)},
    {SPYRO_FLIP_CALL, JAL(SPYRO_FLIP), JAL(SPYRO_PUT_DISP)},
+   {SPYRO_RESCUE_SYNC_CALL, JAL(SPYRO_SYNC), JAL(SPYRO_DRAW_SYNC)},
+   {SPYRO_RESCUE_FLIP_CALL, JAL(SPYRO_FLIP), JAL(SPYRO_PUT_DISP)},
+   {SPYRO_FAIRY_SYNC_CALL, JAL(SPYRO_SYNC), JAL(SPYRO_DRAW_SYNC)},
+   {SPYRO_FAIRY_FLIP_CALL, JAL(SPYRO_FLIP), JAL(SPYRO_PUT_DISP)},
    /* At 180% the library can exhaust 32768 turns before the next
     * VBlank and wait for the following field instead. Allow 16 times
     * as many turns even at 1000%. Only a1 (timeout) changes. The
@@ -298,8 +302,9 @@ static const patch_manager_shared_t *const SPYRO(shared)[] = {
    &SPYRO(waits)
 };
 
-/* Earlier draws may still return into the original terrain code. */
+/* A saved draw may still return into the previous code. */
 static const uint32_t SPYRO(old_geometry)[] = { 0x80814454u };
+static const uint32_t SPYRO(old_fps)[] = { 0x8081d000u };
 
 static const patch_manager_patch_t SPYRO(patches)[] = {
    {
@@ -341,7 +346,7 @@ static const patch_manager_patch_t SPYRO(patches)[] = {
       "speed to at least 180%.",
       spyro_fps_values, SPYRO(fps_writes),
       SPYRO(fps_code), SPYRO_FPS_CODE, SPYRO_FPS_STATE, SPYRO_FPS_STATE,
-      NULL, 0, COUNT(SPYRO(fps_code)), 10,
+      SPYRO(old_fps), COUNT(SPYRO(old_fps)), COUNT(SPYRO(fps_code)), 10,
       COUNT(spyro_fps_values), COUNT(SPYRO(fps_writes)),
       NULL, 0, 0, PATCH_MANAGER_STOCK_TIME | PATCH_MANAGER_EXACT_WORDS |
       PATCH_MANAGER_STATE_KEPT,
