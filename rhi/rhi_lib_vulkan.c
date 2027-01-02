@@ -10556,10 +10556,12 @@ static ImageHandle renderer_scanout_to_texture(Renderer *self)
    if (bpp24)
    {
       TTRect tmp = read_rect;
-      if (bpp24)
+      /* (three bytes a pixel; past the last column it goes on at the first) */
+      tmp.width = (tmp.width * 3 + 1) / 2;
+      if (tmp.x + tmp.width > FB_WIDTH)
       {
-         tmp.width = (tmp.width * 3 + 1) / 2;
-         tmp.width = min_(tmp.width, FB_WIDTH - tmp.x);
+         tmp.x     = 0;
+         tmp.width = FB_WIDTH;
       }
       fbatlas_read_fragment(&self->atlas, Domain_Unscaled, &tmp);
       self->scanout_read = tmp;

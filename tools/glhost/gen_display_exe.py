@@ -5,7 +5,9 @@ some six frames: from any place in VRAM, over its edges too, 256 to 640
 wide, with ranges wider and narrower than the picture; kinds, joined by +:
   lace (480 lines), rgb24, range (narrower and wider horizontal and vertical
   ranges), pal (PAL's timing, up to 288 lines), stay (one way alone, and for
-  good: the first with the lace and rgb24 asked for).
+  good: the first with the lace and rgb24 asked for), drawn (triangles are
+  drawn all over VRAM before each, so that the GPU's picture is newer than
+  the words that were sent).
 usage: gen_display_exe.py out.exe <kinds> [seed]   (SHOW=1 prints the ways)"""
 import os, random, struct, sys
 BASE = 0xA0010000
@@ -84,6 +86,11 @@ R = random.randrange
 opts = set(KIND.split('+'))
 start = here()
 for i in range(12):
+    if 'drawn' in opts:
+        for _ in range(40):
+            wait_ready()
+            x, y, w, h = R(960), R(448), R(8, 64), R(8, 64)
+            gp0(0x30000000 | R(1 << 24)); gp0(xy(x, y)); gp0(R(1 << 24)); gp0(xy(x + w, y)); gp0(R(1 << 24)); gp0(xy(x, y + h))
     hres = R(5)
     lace = R(2) if 'lace' in opts else 0
     rgb = R(2) if 'rgb24' in opts else 0

@@ -56,8 +56,8 @@ def narrowed(p, w):
     return b''.join(p[2][y * p[0] * 3:(y * p[0] + w) * 3] for y in range(p[1])).translate(five)
 wrong = 0
 sw = [None] + [load('sw', i) for i in range(1, frames + 1)]
-# standing still: the same for the two frames before and the one after
-still = [i for i in range(24, frames) if sw[i - 2] == sw[i - 1] == sw[i] == sw[i + 1]
+# standing still, once VRAM is filled: the same for the two frames before and the one after
+still = [i for i in range(26, frames) if sw[i - 2] == sw[i - 1] == sw[i] == sw[i + 1]
          and any(sw[i][2])]
 ways = len(set(sw[i][2] for i in still))
 for r in ('gl', 'vk'):
@@ -82,6 +82,8 @@ EOF
 lane plain 1 "1x(native)"
 lane rgb24 3 "1x(native)"
 lane rgb24 4 "1x(native)"
+lane rgb24+drawn 4 "1x(native)"
+lane rgb24+drawn 8 "1x(native)"
 lane lace+rgb24 1 "1x(native)"
 lane lace+rgb24 3 2x
 
