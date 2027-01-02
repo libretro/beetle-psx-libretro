@@ -2783,15 +2783,24 @@ static const patch_manager_value_t spyro_geometry_values[] = {
    {"enabled", "ON", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_TRACKED}
 };
 
+#define SPYRO_NTSC_RATES(cpu) \
+   {"59.83",  "59.83fps",  2, 0,   0,      cpu, 0, 0, 0}, \
+   {"60",     "60fps",     2, 0,   60000,  cpu, 0, 0, 0}, \
+   {"119.65", "119.65fps", 4, 120, 0,      cpu, 0, 0, 0}, \
+   {"119.88", "119.88fps", 4, 0,   119880, cpu, 0, 0, 0}, \
+   {"120",    "120fps",    4, 0,   120000, cpu, 0, 0, 0}
+
 /* The stock draw can take a third field at 150% in Gnasty's Loot
  * at 32:9. At 170% Twilight Harbor can still repeat a picture at 120. */
 static const patch_manager_value_t spyro_fps_values[] = {
-   {"59.83",  "59.83fps",  2, 0,   0,      180, 0, 0, 0},
-   {"60",     "60fps",     2, 0,   60000,  180, 0, 0, 0},
-   {"119.65", "119.65fps", 4, 120, 0,      180, 0, 0, 0},
-   {"119.88", "119.88fps", 4, 0,   119880, 180, 0, 0, 0},
-   {"120",    "120fps",    4, 0,   120000, 180, 0, 0, 0}
+   SPYRO_NTSC_RATES(180)
 };
+
+/* At 32:9 Metropolis can still miss a flip at 180%. */
+static const patch_manager_value_t ripto_fps_values[] = {
+   SPYRO_NTSC_RATES(200)
+};
+#undef SPYRO_NTSC_RATES
 
 /* Keep the same option keys on PAL. The game still advances every
  * other field, so redraw once or three times between updates. */
@@ -2820,6 +2829,8 @@ static const patch_manager_value_t spyro_fps_values_pal[] = {
 #include "scus94228/patches.h"
 #undef SPYRO
 #undef REGION
+
+#include "scus94425/patches.h"
 
 /* The test lane's (tools/patch_manager): a patch of no game, with which
  * the lane's own programs see the console keep its time at every setting
@@ -3087,6 +3098,7 @@ static const patch_manager_game_t patch_manager_games[] = {
    {"SLUS-01222", cmr2_us_patches, COUNT(cmr2_us_patches)},
    {"SLPS-02878", cmr2_jp_patches, COUNT(cmr2_jp_patches)},
    {"SLES-02605", cmr2_eu_patches, COUNT(cmr2_eu_patches)},
+   {"SCUS-94425", ripto_patches, COUNT(ripto_patches)},
    {"SCUS-94228", spyro_us_patches, COUNT(spyro_us_patches)},
    {"SCES-01438", spyro_eu_patches, COUNT(spyro_eu_patches)},
    {"SCPS-10083", spyro_jp_patches, COUNT(spyro_jp_patches)},
@@ -3290,6 +3302,7 @@ void patch_manager_set_game(const patch_manager_game_t *game)
    pm_game = game;
    pm_base = game;
    pm_spyro = !game ? NULL
+      : game->patches == ripto_patches ? &ripto_layout
       : game->patches == spyro_us_patches ? &spyro_us_layout
       : game->patches == spyro_eu_patches ? &spyro_eu_layout
       : game->patches == spyro_jp_patches ? &spyro_jp_layout : NULL;
@@ -4266,7 +4279,7 @@ int patch_manager_frame(uint8_t *ram,
 
       if (!frame_ready && i < 2)
          v = NULL;
-      if (pm_spyro && i == 1)
+      if (pm_spyro && pm_spyro != &ripto_layout && i == 1)
       {
          const patch_manager_write_t *alloc = &p->writes[0];
          uint32_t word = pm_read(ram, alloc->address);
@@ -4312,13 +4325,14 @@ int patch_manager_frame(uint8_t *ram,
              * draw is inside the game's draw routine. Stop new draws
              * now and remove that last call once the draw is out. */
             if (pm_spyro && i == 2 &&
-                  pm_read(ram, SPYRO_FPS_STATE + 4) == 1)
+                  pm_read(ram, p->state_address + 4) == 1)
             {
+               uint32_t sync = pm_spyro == &ripto_layout ? RIPTO_SYNC : SPYRO_SYNC;
                unsigned j;
                for (j = 0; j < p->num_writes; j++)
                {
                   const patch_manager_write_t *w = &p->writes[j];
-                  if (w->value != JAL(SPYRO_SYNC) &&
+                  if (w->value != JAL(sync) &&
                         pm_read(ram, w->address) != w->original)
                      pm_write_words(ram, w, 1, 0, code_written);
                }
@@ -4417,7 +4431,13 @@ int patch_manager_frame(uint8_t *ram,
          }
          if (in && (p->flags & PATCH_MANAGER_WIDESCREEN)
                && pm_ready(ram, &p->ready))
-            widescreen_state = p->state_address;
+         {
+            /* Ripto's camera does its own projection. Its VSync
+             * wait publishes the next view on the last field before
+             * the flip. Keep the previous aspect until then. */
+            if (pm_spyro != &ripto_layout || pm_read(ram, RIPTO_SHOWING))
+               widescreen_state = p->state_address;
+         }
          if (in != pm_in[i])
          {
             pm_in[i] = in;
