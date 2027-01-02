@@ -11,6 +11,7 @@
 #include "optimizer.h"
 #include "regcache.h"
 
+#include <compat/intrinsics.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -1873,7 +1874,7 @@ static int lightrec_early_unload(struct lightrec_state *state, struct block *blo
 	u16 i, offset;
 	struct opcode *op;
 	s16 last_r[34], last_w[34], last_sync = 0, next_sync = 0;
-	u64 mask_r, mask_w, dirty = 0, loaded = 0;
+	u64 mask_r, mask_w, used, dirty = 0, loaded = 0;
 	u8 reg, load_delay_reg = 0;
 
 	memset(last_r, 0xff, sizeof(last_r));
@@ -1932,7 +1933,9 @@ static int lightrec_early_unload(struct lightrec_state *state, struct block *blo
 			mask_w &= ~BIT(op->c.i.rt);
 		}
 
-		for (reg = 0; reg < 34; reg++) {
+		for (used = mask_r | mask_w; used; used &= used - 1) {
+			reg = (u8)compat_ctz_u64(used);
+
 			if (mask_r & BIT(reg)) {
 				if (dirty & BIT(reg) && last_w[reg] < last_sync) {
 					/* The register is dirty, and is read
@@ -2343,14 +2346,33 @@ static bool lightrec_always_skip_div_check(void)
 #endif
 }
 
+static bool opcode_is_mult_or_div(union code c)
+{
+	switch (c.i.op) {
+	case OP_SPECIAL:
+		return c.r.op == OP_SPECIAL_MULT || c.r.op == OP_SPECIAL_MULTU
+			|| c.r.op == OP_SPECIAL_DIV || c.r.op == OP_SPECIAL_DIVU;
+	case OP_META_MULT2:
+	case OP_META_MULTU2:
+		return true;
+	default:
+		return false;
+	}
+}
+
 static int lightrec_flag_mults_divs(struct lightrec_state *state, struct block *block)
 {
 	struct opcode *list = NULL;
 	struct constprop_data v[32] = LIGHTREC_CONSTPROP_INITIALIZER;
 	u8 reg_hi, reg_lo;
-	unsigned int i;
+	unsigned int i, end;
 
-	for (i = 0; i < block->nb_ops - 1; i++) {
+	/* Nothing to look for from the last one on */
+	for (end = block->nb_ops - 1; end; end--)
+		if (opcode_is_mult_or_div(block->opcode_list[end - 1].c))
+			break;
+
+	for (i = 0; i < end; i++) {
 		list = &block->opcode_list[i];
 
 		lightrec_consts_propagate(block, i, v);

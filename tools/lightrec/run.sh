@@ -48,6 +48,7 @@
 # LIGHTREC_TEST_TAGS: code the LUT has that was compiled without a tag its
 # block has stops the core, and so does code that is never made again with
 # them (gen_inner_exe.py: a loop inside of a block, which nothing leaves).
+# So does a place in the workers' queue that is free and not counted as it.
 #
 # usage: tools/lightrec/run.sh [frames]
 set -e

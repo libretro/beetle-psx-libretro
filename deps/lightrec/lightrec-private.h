@@ -152,6 +152,8 @@ struct block {
 	 * interpreted for, where that is many, before it is compiled */
 	u8 rewrites;
 	u8 defer;
+	u8 rec_slot;	/* emulation thread only: where in the recompiler's
+			 * queue it, or one that has its code, was last */
 };
 
 struct lightrec_branch {

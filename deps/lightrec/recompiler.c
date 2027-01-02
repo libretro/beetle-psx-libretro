@@ -52,6 +52,7 @@
 
 #include <errno.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -118,6 +119,18 @@ struct recompiler {
 	bool joined;
 
 	struct rec_slot slots[REC_SLOTS];
+	/* At most the FREE ones: after a slot is given back one more, before
+	 * one is taken one less */
+	retro_atomic_int_t free_slots;
+	/* Emulation-thread private: the code of the block last put in each,
+	 * by physical address. Code that is new asks for its blocks at every
+	 * run until they are compiled: a slot is looked at only where it may
+	 * have the one asked for. */
+	u32 slot_start[REC_SLOTS];
+	u32 slot_len[REC_SLOTS];
+	/* and how often it was asked for: the slot's own count, which the
+	 * workers read all the time, is brought up to it in steps */
+	u32 slot_requests[REC_SLOTS];
 
 	/* Chunk pool. owner[] is written by the taker before it allocates
 	 * from the chunk; the allocation reaches the emulation thread only
@@ -149,6 +162,15 @@ struct recompiler {
 	struct rec_arena *arenas;
 	struct recompiler_thd thds[];
 };
+
+/* A block that no worker has begun with leaves the queue */
+static bool rec_slot_cancel(struct recompiler *rec, struct rec_slot *slot)
+{
+	if (!retro_atomic_cas_int(&slot->state, SLOT_PENDING, SLOT_FREE))
+		return false;
+	retro_atomic_fetch_add_int(&rec->free_slots, 1);
+	return true;
+}
 
 static unsigned int get_processors_count(void)
 {
@@ -584,7 +606,7 @@ static void rec_cancel_all(struct recompiler *rec)
 	unsigned int i;
 
 	for (i = 0; i < REC_SLOTS; i++)
-		retro_atomic_cas_int(&rec->slots[i].state, SLOT_PENDING, SLOT_FREE);
+		rec_slot_cancel(rec, &rec->slots[i]);
 }
 
 static void lightrec_flush_code_buffer(struct lightrec_state *state, void *d)
@@ -743,6 +765,7 @@ static void lightrec_recompiler_thd(void *d)
 		}
 
 		retro_atomic_store_release_int(&slot->state, SLOT_FREE);
+		retro_atomic_fetch_add_int(&rec->free_slots, 1);
 	}
 }
 
@@ -784,6 +807,7 @@ struct recompiler *lightrec_recompiler_init(struct lightrec_state *state,
 	retro_atomic_int_init(&rec->starved, 0);
 	retro_atomic_ptr_init(&rec->results, NULL);
 
+	retro_atomic_int_init(&rec->free_slots, REC_SLOTS);
 	for (i = 0; i < REC_SLOTS; i++) {
 		retro_atomic_int_init(&rec->slots[i].state, SLOT_FREE);
 		retro_atomic_int_init(&rec->slots[i].requests, 0);
@@ -926,7 +950,7 @@ static void rec_compile_inline(struct recompiler *rec, struct rec_slot *slot,
 	if (retro_atomic_load_acquire_int(&rec->pause))
 		return;
 
-	if (!retro_atomic_cas_int(&slot->state, SLOT_PENDING, SLOT_FREE))
+	if (!rec_slot_cancel(rec, slot))
 		return;
 
 	ret = lightrec_compile_block_code(rec->inline_cstate, block, c);
@@ -950,12 +974,65 @@ static void rec_compile_inline(struct recompiler *rec, struct rec_slot *slot,
 	lightrec_install_block(rec->state, block, c);
 }
 
+#ifdef LIGHTREC_TEST_TAGS
+/* Regression lanes: free_slots is the FREE slots, but for what a worker that
+ * has just given one back has not added yet. A slot that is missing from it
+ * for good is lost to the queue, and nothing else tells. */
+static void rec_check_free_slots(struct recompiler *rec)
+{
+	int before = retro_atomic_load_acquire_int(&rec->free_slots);
+	int after, nb = 0;
+	unsigned int i;
+
+	for (i = 0; i < REC_SLOTS; i++)
+		nb += retro_atomic_load_acquire_int(&rec->slots[i].state) == SLOT_FREE;
+
+	after = retro_atomic_load_acquire_int(&rec->free_slots);
+	if (before < 0 || before > nb || nb > after + (int)rec->nb_recs) {
+		fprintf(stderr, "lightrec: %i to %i slots for %i free ones\n",
+			before, after, nb);
+		abort();
+	}
+}
+#endif
+
+/* The slot whose block has the code at pc, itself or as part of it, or NULL */
+static struct rec_slot * rec_slot_with(struct recompiler *rec,
+				       struct block *block)
+{
+	const u32 pc = kunseg(block->pc);
+	unsigned int i = block->rec_slot;
+
+	if (i < REC_SLOTS && pc - rec->slot_start[i] < rec->slot_len[i]
+	    && retro_atomic_load_acquire_int(&rec->slots[i].state) != SLOT_FREE)
+		return &rec->slots[i];
+
+	/* Code that is new asks for more blocks than there are slots: with
+	 * none to have, whether one covers this block makes no difference but
+	 * to that one's priority */
+	if (rec->nb_recs && !retro_atomic_load_acquire_int(&rec->free_slots))
+		return NULL;
+
+	for (i = 0; i < REC_SLOTS; i++) {
+		if (pc - rec->slot_start[i] < rec->slot_len[i]
+		    && retro_atomic_load_acquire_int(&rec->slots[i].state)
+		       != SLOT_FREE) {
+			block->rec_slot = (u8)i;
+			return &rec->slots[i];
+		}
+	}
+
+	return NULL;
+}
+
 int lightrec_recompiler_add(struct recompiler *rec, struct block *block)
 {
 	struct rec_slot *slot, *free_slot = NULL;
-	u32 pc1, pc2;
 	unsigned int i;
-	int state;
+
+#ifdef LIGHTREC_TEST_TAGS
+	rec_check_free_slots(rec);
+#endif
 
 	/* If the recompiler must flush the code cache, we can't add the new
 	 * job. It will be re-added next time the block's address is jumped to
@@ -968,45 +1045,24 @@ int lightrec_recompiler_add(struct recompiler *rec, struct block *block)
 	if (block_has_flag(block, BLOCK_IS_DEAD))
 		return 0;
 
-	for (i = 0; i < REC_SLOTS; i++) {
-		slot = &rec->slots[i];
-		state = retro_atomic_load_acquire_int(&slot->state);
+	slot = rec_slot_with(rec, block);
+	if (slot) {
+		/* The block to compile is already in the queue, or is covered
+		 * by another one there - increment its counter to increase its
+		 * priority */
+		const u32 requests = ++rec->slot_requests[slot - rec->slots];
 
-		if (state == SLOT_FREE) {
-			if (!free_slot)
-				free_slot = slot;
-			continue;
-		}
+		if (!(requests & (requests - 1)) || !(requests & 15))
+			retro_atomic_store_relaxed_int(&slot->requests,
+						       (int)requests);
 
-		if (slot->block == block) {
-			/* The block to compile is already in the queue -
-			 * increment its counter to increase its priority */
-			retro_atomic_fetch_add_int(&slot->requests, 1);
-
-			if (!rec->nb_recs) {
-				/* On single-core CPUs a worker would only
-				 * run while we sleep, and the block would be
-				 * interpreted until then. Compile it now. */
-				rec_compile_inline(rec, slot, block);
-			}
-			return 0;
-		}
-
-		pc1 = kunseg(slot->block->pc);
-		pc2 = kunseg(block->pc);
-		if (pc2 >= pc1 && pc2 < pc1 + slot->block->nb_ops * 4) {
-			/* The block we want to compile is already covered by
-			 * another one in the queue - increment its counter to
-			 * increase its priority */
-			retro_atomic_fetch_add_int(&slot->requests, 1);
-
-			/* Single-core: nobody else will compile the covering
-			 * block, and the dispatcher keeps asking for this one
-			 * until it or the covering block is installed. */
-			if (!rec->nb_recs)
-				rec_compile_inline(rec, slot, slot->block);
-			return 0;
-		}
+		/* On single-core CPUs a worker would only run while we sleep,
+		 * and the block would be interpreted until then. Compile it
+		 * now, or the one that covers it: the dispatcher keeps asking
+		 * for this one until either is installed. */
+		if (!rec->nb_recs)
+			rec_compile_inline(rec, slot, slot->block);
+		return 0;
 	}
 
 	/* No slot holds the block, so a worker that just finished it has
@@ -1023,6 +1079,11 @@ int lightrec_recompiler_add(struct recompiler *rec, struct block *block)
 	if (block_has_flag(block, BLOCK_IS_DEAD)
 	    || retro_atomic_load_acquire_int(&rec->must_flush))
 		return 0;
+
+	for (i = 0; i < REC_SLOTS && !free_slot
+	     && retro_atomic_load_acquire_int(&rec->free_slots); i++)
+		if (retro_atomic_load_acquire_int(&rec->slots[i].state) == SLOT_FREE)
+			free_slot = &rec->slots[i];
 
 	/* With no worker, a slot is given back only when its block is asked
 	 * for again (rec_compile_inline): blocks run once, as code that sets
@@ -1044,8 +1105,7 @@ int lightrec_recompiler_add(struct recompiler *rec, struct block *block)
 			}
 		}
 
-		if (least && retro_atomic_cas_int(&least->state, SLOT_PENDING,
-						  SLOT_FREE))
+		if (least && rec_slot_cancel(rec, least))
 			free_slot = least;
 	}
 
@@ -1054,6 +1114,13 @@ int lightrec_recompiler_add(struct recompiler *rec, struct block *block)
 
 	pr_debug("Adding block "PC_FMT" to recompiler\n", block->pc);
 
+	i = (unsigned int)(free_slot - rec->slots);
+	rec->slot_start[i] = kunseg(block->pc);
+	rec->slot_len[i] = block->nb_ops * 4;
+	rec->slot_requests[i] = 1;
+	block->rec_slot = (u8)i;
+
+	retro_atomic_fetch_sub_int(&rec->free_slots, 1);
 	free_slot->block = block;
 	retro_atomic_store_relaxed_int(&free_slot->requests, 1);
 	retro_atomic_store_release_int(&free_slot->state, SLOT_PENDING);
@@ -1073,7 +1140,7 @@ void lightrec_recompiler_remove(struct recompiler *rec, struct block *block)
 
 		if (retro_atomic_load_acquire_int(&slot->state) == SLOT_PENDING
 		    && slot->block == block)
-			retro_atomic_cas_int(&slot->state, SLOT_PENDING, SLOT_FREE);
+			rec_slot_cancel(rec, slot);
 	}
 }
 
@@ -1108,7 +1175,8 @@ bool lightrec_recompiler_block_queued(struct recompiler *rec,
 	/* Only this thread queues a block: once no slot holds it, no worker
 	 * reads it until it is queued again */
 	for (i = 0; i < REC_SLOTS; i++)
-		if (retro_atomic_load_acquire_int(&rec->slots[i].state) != SLOT_FREE
+		if (rec->slot_start[i] == kunseg(block->pc)
+		    && retro_atomic_load_acquire_int(&rec->slots[i].state) != SLOT_FREE
 		    && rec->slots[i].block == block)
 			return true;
 

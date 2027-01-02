@@ -1971,6 +1971,7 @@ static struct block * generate_wrapper(struct lightrec_state *state, bool live_a
 	block->reap_queued = 0;
 	block->rewrites = 0;
 	block->defer = 0;
+	block->rec_slot = 0;
 	block->nb_ops = 0;
 
 	block->function = lightrec_emit_code(state, block, _jit,
@@ -2325,6 +2326,7 @@ static struct block * generate_dispatcher(struct lightrec_state *state)
 	block->reap_queued = 0;
 	block->rewrites = 0;
 	block->defer = 0;
+	block->rec_slot = 0;
 	block->nb_ops = 0;
 
 	block->function = lightrec_emit_code(state, block, _jit,
@@ -2545,6 +2547,7 @@ static struct block * lightrec_precompile_block(struct lightrec_state *state,
 	block->reap_queued = 0;
 	block->rewrites = 0;
 	block->defer = 0;
+	block->rec_slot = 0;
 	block->code_size = 0;
 	block->precompile_date = state->current_cycle;
 	block->nb_ops = length / sizeof(u32);
