@@ -105,9 +105,10 @@ struct rhi_d3d9_area { int area_x0, area_y0, area_x1, area_y1; };
 /* What the device is to do to the picture before the next frame, in the
  * order the GPU's commands came: an area to bring over from the software
  * rasterizer's VRAM, triangles to draw, an upload's words as they came,
- * a copy of a part of the picture, or a part of it put aside to be a
- * texture of what follows. */
-enum { RHI_D3D9_OP_AREA, RHI_D3D9_OP_TRIANGLES, RHI_D3D9_OP_UPLOAD, RHI_D3D9_OP_COPY, RHI_D3D9_OP_SNAPSHOT, RHI_D3D9_OP_NONE };
+ * a copy of a part of the picture, a part of it put aside to be a
+ * texture of what follows, or blocks of the VRAM texture that had to stay
+ * as they were for what came before (d3d9_late). */
+enum { RHI_D3D9_OP_AREA, RHI_D3D9_OP_TRIANGLES, RHI_D3D9_OP_UPLOAD, RHI_D3D9_OP_COPY, RHI_D3D9_OP_SNAPSHOT, RHI_D3D9_OP_LATE, RHI_D3D9_OP_NONE };
 /* The pixel shader triangles are drawn with: a texture's bits a texel, or
  * a 15 bit one taken from the picture as it is there (OP_SNAPSHOT) */
 enum { RHI_D3D9_DRAW_PLAIN, RHI_D3D9_DRAW_4BPP, RHI_D3D9_DRAW_8BPP, RHI_D3D9_DRAW_15BPP, RHI_D3D9_DRAW_PICTURE, RHI_D3D9_DRAWS };
@@ -126,7 +127,8 @@ struct rhi_d3d9_op
    uint8_t  op_mask_bit;              /* the mask bit all pixels get */
    /* The area brought over, or a part of VRAM the triangles are all in */
    uint16_t op_x0, op_y0, op_x1, op_y1;
-   /* Where a copy is from, or the page a snapshot is of */
+   /* Where a copy is from, or the page a snapshot is of; which of
+    * rhi_d3d9_late_blocks late ones are */
    uint16_t op_from_x, op_from_y;
    /* What triangles are clipped to */
    uint16_t op_clip_x0, op_clip_y0, op_clip_x1, op_clip_y1;
@@ -183,6 +185,12 @@ struct rhi_d3d9_reuse { struct rhi_d3d9_area reuse_of, reuse_made; };
 /* The pictures put aside for states (rhi_d3d9_snapshot_save): at most
  * this many, and one more only while they take up no more than this */
 #define RHI_D3D9_KEPT         8
+/* Times in a frame that textures are written after they were drawn from,
+ * with something drawn from one in between */
+#define RHI_D3D9_MAX_LATE     64
+static uint32_t rhi_d3d9_late_blocks[RHI_D3D9_MAX_LATE][RHI_D3D9_BLOCK_ROWS];
+/* What a loaded state has in the blocks of d3d9_loaded, each in its place */
+static uint16_t rhi_d3d9_loaded_words[RHI_D3D9_VRAM_W * RHI_D3D9_VRAM_H];
 #define RHI_D3D9_KEPT_BYTES   (256ul << 20)
 struct rhi_d3d9_kept
 {
@@ -323,6 +331,19 @@ static struct
    uint32_t d3d9_sampled[RHI_D3D9_BLOCK_ROWS];
    bool     d3d9_any_sampled;
    struct rhi_d3d9_area d3d9_textured;
+   /* The blocks written since the last frame: the VRAM texture has the
+    * others as they still are. One of those that is written once it was
+    * drawn from is sent to the device between what came before and what
+    * comes after (OP_LATE): which are, how many entries they are in, and
+    * whether nothing was drawn from a texture since the last. */
+   uint32_t d3d9_written[RHI_D3D9_BLOCK_ROWS], d3d9_late[RHI_D3D9_BLOCK_ROWS];
+   unsigned d3d9_late_count;
+   bool     d3d9_late_open;
+   /* The blocks a state was loaded into since the last frame, and whether
+    * a texture was ever written once it was drawn from: from then on they
+    * are kept (Run-Ahead loads a state each frame). */
+   uint32_t d3d9_loaded[RHI_D3D9_BLOCK_ROWS];
+   bool     d3d9_loaded_wanted;
    /* What was copied or drawn from those primitives since, in the picture:
     * it has their texels, and is brought over when they are */
    struct rhi_d3d9_area d3d9_derived[RHI_D3D9_MAX_DERIVED];
@@ -613,6 +634,17 @@ static void rhi_d3d9_forget_sampled(void)
    rhi_d3d9.d3d9_derived_count = 0;
 }
 
+/* The VRAM texture is VRAM but for the blocks that are marked, and then
+ * those of them in d3d9_loaded are in rhi_d3d9_loaded_words. */
+static void rhi_d3d9_forget_written(void)
+{
+   memset(rhi_d3d9.d3d9_written, 0, sizeof(rhi_d3d9.d3d9_written));
+   memset(rhi_d3d9.d3d9_late, 0, sizeof(rhi_d3d9.d3d9_late));
+   memset(rhi_d3d9.d3d9_loaded, 0, sizeof(rhi_d3d9.d3d9_loaded));
+   rhi_d3d9.d3d9_late_count = 0;
+   rhi_d3d9.d3d9_late_open  = false;
+}
+
 static void rhi_d3d9_forget_uploads(void)
 {
    memset(rhi_d3d9.d3d9_uploaded, 0, sizeof(rhi_d3d9.d3d9_uploaded));
@@ -646,6 +678,7 @@ static void rhi_d3d9_mark_all(void)
    rhi_d3d9.d3d9_quad_taken        = false;
    rhi_d3d9_forget_uploads();
    rhi_d3d9_forget_sampled();
+   rhi_d3d9_forget_written();
 }
 
 /* The list is as if nothing had been drawn since the last frame. */
@@ -663,6 +696,7 @@ static void rhi_d3d9_forget_list(void)
    rhi_d3d9.d3d9_listed_clip_y0 = rhi_d3d9.d3d9_listed_clip_y1 = 0;
    rhi_d3d9_forget_uploads();
    rhi_d3d9_forget_sampled();
+   rhi_d3d9_forget_written();
 }
 
 /* A place in the list, or NULL when it is full: then the list is given
@@ -765,7 +799,10 @@ static void rhi_d3d9_list_area(const struct rhi_d3d9_area *a)
    rhi_d3d9_snapshot_written(a);
    rhi_d3d9_clear_blocks(rhi_d3d9.d3d9_drawn, a);
    for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
+   {
       rhi_d3d9.d3d9_brought[row] |= columns;
+      rhi_d3d9.d3d9_written[row] |= columns;
+   }
    if (rhi_d3d9.d3d9_op_count)
    {
       op = &rhi_d3d9_ops[rhi_d3d9.d3d9_op_count - 1];
@@ -902,13 +939,43 @@ static void rhi_d3d9_intact_written(const struct rhi_d3d9_area *a)
       rhi_d3d9_intact_add(&rhi_d3d9.d3d9_intact[i]);
 }
 
+/* The blocks of @columns in the area's rows that were drawn from are to be
+ * as they are until here in the list. False: there is no room to say so. */
+static bool rhi_d3d9_list_late(const struct rhi_d3d9_area *a, uint32_t columns)
+{
+   uint32_t *late;
+   int row;
+   if (!rhi_d3d9.d3d9_late_open)
+   {
+      struct rhi_d3d9_op *op;
+      if (rhi_d3d9.d3d9_late_count >= RHI_D3D9_MAX_LATE || !(op = rhi_d3d9_new_op(0)))
+         return false;
+      op->op_kind   = RHI_D3D9_OP_LATE;
+      op->op_x0     = op->op_y0 = op->op_x1 = op->op_y1 = 0;
+      op->op_from_x = (uint16_t)rhi_d3d9.d3d9_late_count;
+      memset(rhi_d3d9_late_blocks[rhi_d3d9.d3d9_late_count++], 0, sizeof(rhi_d3d9_late_blocks[0]));
+      rhi_d3d9.d3d9_late_open = true;
+   }
+   late = rhi_d3d9_late_blocks[rhi_d3d9.d3d9_late_count - 1];
+   for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
+   {
+      const uint32_t blocks = rhi_d3d9.d3d9_sampled[row] & columns;
+      late[row]                  |= blocks;
+      rhi_d3d9.d3d9_late[row]    |= blocks;
+      rhi_d3d9.d3d9_sampled[row] &= ~blocks;
+   }
+   return true;
+}
+
 /* A command is to write in the area, inside VRAM. The device samples a
- * texture as it is at the frame's end; if one drawn from already is about
- * to be written, what was drawn with it is brought over instead, and what
- * was made of that. */
+ * texture as it was at the last frame's end or as it is at this one's. If
+ * one drawn from already is about to be written, the first is what it was
+ * drawn from, when this is the first write there; otherwise what was drawn
+ * with it is brought over instead, and what was made of that. */
 static void rhi_d3d9_before_write(const struct rhi_d3d9_area *a)
 {
    const uint32_t columns = rhi_d3d9_block_columns(a->area_x0, a->area_x1);
+   uint32_t       sampled = 0, again = 0;
    int            row;
    rhi_d3d9_snapshot_written(a);
    rhi_d3d9_palette_written(a);
@@ -917,21 +984,27 @@ static void rhi_d3d9_before_write(const struct rhi_d3d9_area *a)
       for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
          if (rhi_d3d9.d3d9_uploaded[row] & columns)
             rhi_d3d9.d3d9_upload_overdrawn = true;
-   if (!rhi_d3d9.d3d9_any_sampled)
-      return;
    for (row = a->area_y0 >> 4; row <= (a->area_y1 - 1) >> 4; row++)
-      if (rhi_d3d9.d3d9_sampled[row] & columns)
-      {
-         const struct rhi_d3d9_area textured = rhi_d3d9.d3d9_textured;
-         const unsigned derived = rhi_d3d9.d3d9_derived_count;
-         unsigned i;
-         rhi_d3d9_forget_sampled();
-         rhi_d3d9_list_area(&textured);
-         /* (which writes none of the entries) */
-         for (i = 0; i < derived; i++)
-            rhi_d3d9_list_area(&rhi_d3d9.d3d9_derived[i]);
-         return;
-      }
+   {
+      const uint32_t blocks = rhi_d3d9.d3d9_sampled[row] & columns;
+      sampled |= blocks;
+      again   |= blocks & (rhi_d3d9.d3d9_written[row] | (rhi_d3d9.d3d9_marked[row] & ~rhi_d3d9.d3d9_loaded[row]));
+      rhi_d3d9.d3d9_written[row] |= columns;
+   }
+   if (!sampled)
+      return;
+   rhi_d3d9.d3d9_loaded_wanted = true;
+   if (again || !rhi_d3d9_list_late(a, columns))
+   {
+      const struct rhi_d3d9_area textured = rhi_d3d9.d3d9_textured;
+      const unsigned derived = rhi_d3d9.d3d9_derived_count;
+      unsigned i;
+      rhi_d3d9_forget_sampled();
+      rhi_d3d9_list_area(&textured);
+      /* (which writes none of the entries) */
+      for (i = 0; i < derived; i++)
+         rhi_d3d9_list_area(&rhi_d3d9.d3d9_derived[i]);
+   }
 }
 
 /* Marks the rows of the drawing area, all of which count as written once
@@ -1058,7 +1131,10 @@ static bool rhi_d3d9_sampling(int x, int y, int width, int height,
    {
       const int block = row & (RHI_D3D9_BLOCK_ROWS - 1);
       if (mark)
+      {
          rhi_d3d9.d3d9_sampled[block] |= columns;
+         rhi_d3d9.d3d9_late_open       = false;
+      }
       else if ((columns & written) && block >= a->area_y0 >> 4 && block <= (a->area_y1 - 1) >> 4)
          return true;
    }
@@ -2426,6 +2502,26 @@ static void rhi_d3d9_rows_changed(int y0, int y1, int first, int last)
    rhi_d3d9_list_area(&a);
 }
 
+/* The marked blocks as the state that was just loaded has them */
+static void rhi_d3d9_keep_loaded(const PS_GPU *g)
+{
+   int row, y, column;
+   if (!rhi_d3d9.d3d9_loaded_wanted || rhi_d3d9.d3d9_picture_whole || g->upscale_factor != 1)
+      return;
+   for (row = 0; row < RHI_D3D9_BLOCK_ROWS; row++)
+   {
+      const uint32_t columns = rhi_d3d9.d3d9_marked[row];
+      /* (it was the load that wrote them) */
+      rhi_d3d9.d3d9_written[row] &= ~columns;
+      rhi_d3d9.d3d9_loaded[row]   = columns;
+      for (y = columns ? row * 16 : row * 16 + 16; y < row * 16 + 16; y++)
+         for (column = 0; column < 32; column++)
+            if (columns & (1ul << column))
+               memcpy(&rhi_d3d9_loaded_words[y * RHI_D3D9_VRAM_W + column * 32],
+                     &g->vram[(size_t)y * g->native_row_stride + column * 32], 32 * sizeof(uint16_t));
+   }
+}
+
 /* A state was loaded. The picture stays where VRAM is what it was at the
  * last frame, at the internal resolution; what is not comes from VRAM. */
 static void rhi_d3d9_loaded(const PS_GPU *g)
@@ -2499,6 +2595,7 @@ static void rhi_d3d9_loaded(const PS_GPU *g)
       rhi_d3d9_left_upload();
    }
    rhi_d3d9.d3d9_transfer_coming = false;
+   rhi_d3d9_keep_loaded(g);
    if (g->InCmd == INCMD_FBWRITE)
    {
       rhi_d3d9_transfer_to((g->FBRW_X & 0x3ff) | ((uint32_t)(g->FBRW_Y & 0x1ff) << 16),
@@ -2584,7 +2681,11 @@ static void rhi_d3d9_mark_written_rows(void)
          for (first = y; first < RHI_D3D9_VRAM_H && rows[first] && !rhi_d3d9.d3d9_rows_listed[first]; first++)
             ;
          if (first > y)
+         {
+            /* (before what is drawn or after it is not known) */
+            memset(&rhi_d3d9.d3d9_written[y >> 4], 0xff, (((first - 1) >> 4) - (y >> 4) + 1) * sizeof(uint32_t));
             rhi_d3d9_list_rows(y, first - y);
+         }
       }
    }
    memset(rhi_d3d9.d3d9_rows_listed, 0, sizeof(rhi_d3d9.d3d9_rows_listed));
@@ -3034,23 +3135,15 @@ static void rhi_d3d9_set_mask_bit(bool mask_bit)
    IDirect3DDevice9_SetPixelShaderConstantF(rhi_d3d9.d3d9_device, 0, constants, 1);
 }
 
-/* With the device held: the marked blocks of the software rasterizer's
- * VRAM go into the VRAM texture, and with @into_picture from there into
- * the picture. A run of marked blocks in a row is one rectangle. */
-static void rhi_d3d9_bring_vram_over(const uint16_t *vram, bool into_picture)
+/* With the device held: the blocks of @blocks that are not in @but, if
+ * there is one, go from the software rasterizer's VRAM into the VRAM
+ * texture. */
+static void rhi_d3d9_send_blocks(const uint16_t *vram, const uint32_t *blocks, const uint32_t *but)
 {
-   const float scale = (float)rhi_d3d9.d3d9_scale;
-   unsigned row, i;
-   bool begun = false;
-
-   if (into_picture)
-      for (i = 0; i < RHI_D3D9_KEPT * RHI_D3D9_BLOCK_ROWS; i++)
-         rhi_d3d9.d3d9_kept[i / RHI_D3D9_BLOCK_ROWS].kept_changed[i % RHI_D3D9_BLOCK_ROWS]
-            |= rhi_d3d9.d3d9_marked[i % RHI_D3D9_BLOCK_ROWS];
-
+   unsigned row;
    for (row = 0; row < RHI_D3D9_BLOCK_ROWS; row++)
    {
-      uint32_t columns = rhi_d3d9.d3d9_marked[row];
+      uint32_t columns = blocks[row] & ~(but ? but[row] : 0);
       unsigned first = 0;
       while (columns)
       {
@@ -3085,6 +3178,31 @@ static void rhi_d3d9_bring_vram_over(const uint16_t *vram, bool into_picture)
    IDirect3DDevice9_UpdateTexture(rhi_d3d9.d3d9_device,
          (IDirect3DBaseTexture9 *)rhi_d3d9.d3d9_vram_staged,
          (IDirect3DBaseTexture9 *)rhi_d3d9.d3d9_vram);
+}
+
+/* With the device held: the marked blocks of the software rasterizer's
+ * VRAM go into the VRAM texture, and with @into_picture from there into
+ * the picture. A run of marked blocks in a row is one rectangle. */
+static void rhi_d3d9_bring_vram_over(const uint16_t *vram, bool into_picture)
+{
+   const float scale = (float)rhi_d3d9.d3d9_scale;
+   uint32_t loaded[RHI_D3D9_BLOCK_ROWS];
+   unsigned row, i;
+   bool begun = false;
+
+   if (into_picture)
+      for (i = 0; i < RHI_D3D9_KEPT * RHI_D3D9_BLOCK_ROWS; i++)
+         rhi_d3d9.d3d9_kept[i / RHI_D3D9_BLOCK_ROWS].kept_changed[i % RHI_D3D9_BLOCK_ROWS]
+            |= rhi_d3d9.d3d9_marked[i % RHI_D3D9_BLOCK_ROWS];
+
+   /* (of late blocks what a state had there, for what was drawn before) */
+   for (row = 0; row < RHI_D3D9_BLOCK_ROWS; row++)
+      if ((loaded[row] = rhi_d3d9.d3d9_loaded[row] & rhi_d3d9.d3d9_late[row]))
+         begun = true;
+   if (begun)
+      rhi_d3d9_send_blocks(rhi_d3d9_loaded_words, loaded, NULL);
+   begun = false;
+   rhi_d3d9_send_blocks(vram, rhi_d3d9.d3d9_marked, rhi_d3d9.d3d9_late);
 
    for (row = 0; row < RHI_D3D9_BLOCK_ROWS; row++)
    {
@@ -3133,6 +3251,8 @@ static void rhi_d3d9_drop_covered(void)
    while (i--)
    {
       struct rhi_d3d9_op *op = &rhi_d3d9_ops[i];
+      if (op->op_kind == RHI_D3D9_OP_LATE)
+         continue;
       /* (what a snapshot is of is wanted before it is covered) */
       if (op->op_kind == RHI_D3D9_OP_SNAPSHOT)
          x0 = y0 = x1 = y1 = 0;
@@ -3850,7 +3970,7 @@ static TTGpuImage *rhi_d3d9_bind_replaced(HdTextureHandle handle, unsigned shift
 
 /* With the device held and the VRAM texture brought up to date: the list
  * is gone through, and emptied. */
-static void rhi_d3d9_run_list(void)
+static void rhi_d3d9_run_list(const uint16_t *vram)
 {
    IDirect3DDevice9 *device = rhi_d3d9.d3d9_device;
    const unsigned scale  = rhi_d3d9.d3d9_scale;
@@ -3880,6 +4000,15 @@ static void rhi_d3d9_run_list(void)
       const struct rhi_d3d9_op *op = &rhi_d3d9_ops[i];
       if (op->op_kind == RHI_D3D9_OP_NONE)
          continue;
+      if (op->op_kind == RHI_D3D9_OP_LATE)
+      {
+         rhi_d3d9_draw_areas(areas);
+         areas   = 0;
+         drawing = false;
+         if (vram)
+            rhi_d3d9_send_blocks(vram, rhi_d3d9_late_blocks[op->op_from_x], NULL);
+         continue;
+      }
       if (op->op_kind != RHI_D3D9_OP_SNAPSHOT)
       {
          const uint32_t columns = rhi_d3d9_block_columns(op->op_x0, op->op_x1);
@@ -4071,6 +4200,7 @@ static void rhi_d3d9_run_list(void)
    memset(rhi_d3d9.d3d9_brought, 0, sizeof(rhi_d3d9.d3d9_brought));
    rhi_d3d9_forget_uploads();
    rhi_d3d9_forget_sampled();
+   rhi_d3d9_forget_written();
 }
 
 /* How the picture's colours are shown, for show.ps.asm and the like */
@@ -4562,7 +4692,7 @@ void rhi_d3d9_finalize_frame(const void *fb, unsigned width,
       if (vram)
          rhi_d3d9_bring_vram_over(vram, rhi_d3d9.d3d9_picture_whole);
       rhi_d3d9.d3d9_picture_whole = false;
-      rhi_d3d9_run_list();
+      rhi_d3d9_run_list(vram);
 #if defined(TEXTURE_DUMPING_ENABLED)
       rhi_d3d9_track_frame();
 #endif
@@ -4723,6 +4853,7 @@ bool rhi_d3d9_snapshot_restore(uint32_t slot, uint32_t gen)
 {
    const struct retro_hw_render_interface_d3d9 *iface = rhi_d3d9.d3d9_iface;
    struct rhi_d3d9_kept *kept = &rhi_d3d9.d3d9_kept[slot];
+   uint32_t loaded[RHI_D3D9_BLOCK_ROWS];
    unsigned i;
    if (!rhi_d3d9_snapshot_valid(slot, gen))
       return false;
@@ -4734,7 +4865,9 @@ bool rhi_d3d9_snapshot_restore(uint32_t slot, uint32_t gen)
          rhi_d3d9.d3d9_kept[i / RHI_D3D9_BLOCK_ROWS].kept_changed[i % RHI_D3D9_BLOCK_ROWS]
             |= kept->kept_changed[i % RHI_D3D9_BLOCK_ROWS];
    memset(kept->kept_changed, 0, sizeof(kept->kept_changed));
+   memcpy(loaded, rhi_d3d9.d3d9_loaded, sizeof(loaded));
    rhi_d3d9_forget_list();
+   memcpy(rhi_d3d9.d3d9_loaded, loaded, sizeof(loaded));
    memcpy(rhi_d3d9.d3d9_drawn, kept->kept_drawn, sizeof(kept->kept_drawn));
    memcpy(rhi_d3d9.d3d9_quad_vertex, kept->kept_quad_vertex, sizeof(kept->kept_quad_vertex));
    rhi_d3d9.d3d9_quad_draw  = kept->kept_quad_draw;

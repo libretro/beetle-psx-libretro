@@ -57,6 +57,11 @@ the output path:
           filled with the pass's colour; and
           sprites at 4 and 8 bits are drawn with a CLUT, and again after
           it was written: the GPU has not fetched it again
+  stream  slanting quads of 15, 8 and 4 bits a texel, then other words where
+          their texels and CLUTs are, then the same quads beside them: as a
+          game that loads what the next picture is of
+  ahead   the same picture, of words that are where they are before any quad
+          is drawn
   redrawn  slanting shapes, and the same by way of a 15 bit texture they
           were drawn in: as sprites and a polygon, of a page elsewhere and
           of the picture that is shown, flipped, of a copy, onto
@@ -91,7 +96,7 @@ the output path:
           and a write inside the display area every frame
 
 usage: gen_keep_exe.py out.exe [draw] [tri] [fill] [copy] [upload] [beside] [plain] [shapes] [masked] [dither] [halves] [reset] [wrap] [textures]
-       [slanted] [retexture] [slope]
+       [slanted] [retexture] [stream] [ahead] [slope]
        [blended] [reblend] [lines]
        [thin] [transfer] [break]
        [magnified] [redrawn] [apart] [touch]"""
@@ -101,7 +106,7 @@ GP0 = 0x1F801810
 I_STAT = 0x1F801070
 MODES = sys.argv[2:]
 for m in MODES:
-    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'slope', 'blended', 'reblend', 'lines', 'thin', 'transfer', 'break', 'magnified', 'redrawn', 'apart', 'touch'):
+    if m not in ('draw', 'tri', 'fill', 'copy', 'upload', 'beside', 'plain', 'shapes', 'masked', 'dither', 'halves', 'reset', 'wrap', 'textures', 'slanted', 'retexture', 'stream', 'ahead', 'slope', 'blended', 'reblend', 'lines', 'thin', 'transfer', 'break', 'magnified', 'redrawn', 'apart', 'touch'):
         sys.exit('gen_keep_exe.py: unknown way "%s"' % m)
 def addiu(rt, rs, imm): return (9 << 26) | (rs << 21) | (rt << 16) | (imm & 0xffff)
 def lui(rt, imm):       return (0xF << 26) | (rt << 16) | (imm & 0xffff)
@@ -235,20 +240,29 @@ def textured(depth, clut, *corners, raw=False, page=10):
         gp0(xy(x, y)); gp0(((clut if i == 0 else (depth << 7) | page if i == 1 else 0) << 16) | (v << 8) | u)
 def square(x, y, u, v, w, h):
     return (x, y, u, v), (x + w, y, u + w, v), (x, y + h, u, v + h), (x + w, y + h, u + w, v + h)
-if any(m in MODES for m in ('textures', 'slanted', 'retexture', 'blended', 'reblend', 'thin', 'transfer', 'break', 'magnified', 'redrawn')):
+if any(m in MODES for m in ('textures', 'slanted', 'retexture', 'stream', 'blended', 'reblend', 'thin', 'transfer', 'break', 'magnified', 'redrawn')):
     noise(640, 0, 256, 256, 0x12345678)
     noise(512, 480, 16, 1, 0x3456789A)
     noise(512, 481, 256, 1, 0x56789ABC)
     if 'magnified' in MODES:
         wait_bit(26); gp0(0xA0000000); gp0(xy(544, 480)); gp0(xy(16, 1))
         for w in (0, 0x03FF0000, 0x03FF03FF, 0x03FF03FF, 0x7C1F03FF, 0x7C1F7C1F, 0x7C1F7C1F, 0x90849084): gp0(w)
+    if 'stream' in MODES:
+        noise(512, 400, 16, 1, 0x1456789A)
+        noise(512, 401, 256, 1, 0x36789ABC)
     # (a CLUT's first colour: a word of nought. Eight bits a texel: 16)
     wait_bit(26)
     gp0(0x02000000); gp0(xy(512, 481)); gp0(xy(16, 1))
     wait_bit(26)
     gp0(0xA0000000); gp0(xy(512, 480)); gp0(xy(2, 1)); gp0(0x7FFF0000)
+def swap_words():
+    for x, y, other, w, h in ((640, 0, 200, 64, 32), (512, 480, 400, 16, 1), (512, 481, 401, 256, 1)):
+        copy(x, y, x, 300 + (y & 1), w, h); copy(x, other, x, y, w, h); copy(x, 300 + (y & 1), x, other, w, h)
+    # (the GPU goes on with a palette it has until its cache is emptied)
+    wait_bit(26); gp0(0x01000000)
+if 'ahead' in MODES: swap_words()
 # pass: the noise takes many frames to send, and its colours want light
-emit(addiu(S0, ZERO, 12 if any(m in MODES for m in ('textures', 'slanted', 'blended', 'reblend', 'transfer', 'break', 'redrawn')) else 0))
+emit(addiu(S0, ZERO, 12 if any(m in MODES for m in ('textures', 'slanted', 'stream', 'blended', 'reblend', 'transfer', 'break', 'redrawn')) else 0))
 loop = here()
 # One pass a frame: acknowledge VBlank, then wait for the next one.
 wait_vblank()
@@ -364,6 +378,15 @@ if 'retexture' in MODES:
     drawmode(1); sprite(170, 150, 30, 40, 40, 40, HELD8, 'raw')
     # (and all 16 for this)
     drawmode(0); sprite(220, 150, 30, 40, 40, 40, HELD4, 'raw')
+if 'stream' in MODES:
+    def quads(y, v=0, clut=0):
+        for k, (depth, at) in enumerate(((2, 0), (1, CLUT8 - clut), (0, CLUT4 - clut))):
+            x, u = 10 + 100 * k, (0, 64, 192)[k]
+            textured(depth, at, (x + 4, y, u, v), (x + 90, y + 9, u + 24, v), (x, y + 80, u, v + 24), (x + 84, y + 92, u + 24, v + 24), raw=True)
+    if 'ahead' in MODES:
+        swap_words(); quads(8); quads(128, 200, 80 << 6)
+    else:
+        quads(8); swap_words(); quads(128)
 def block(x, y, w, h, color, blend=True):
     """A flat rectangle, blended the way of the last drawmode."""
     wait_bit(26)

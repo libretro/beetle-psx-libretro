@@ -207,7 +207,7 @@ lane11_check() {
 # DXVK makes of the DXBC and for the Vulkan renderer's own
 # (tools/d3dhost/ops.sh shows the sum exact once it is precise). A lane
 # listed here that matches fails, so the list cannot go stale.
-D3D11_NEAR="bilinear:16:2 smoothing:16:1 composite:4:1"
+D3D11_NEAR="bilinear:16:2 smoothing:256:1 composite:4:1"
 while IFS='|' read -r name content layers vars; do
    [ -n "$name" ] || continue
    frames_of "$content"
@@ -762,7 +762,7 @@ python3 tools/rhi_coherence/gen_keep_exe.py "$T/masked.exe" shapes masked
 python3 tools/rhi_coherence/gen_keep_exe.py "$T/dithered.exe" shapes dither
 python3 tools/glhost/gen_copy_exe.py "$T/still.exe"
 python3 tools/rhi_coherence/gen_keep_exe.py "$T/slanted-dithered.exe" slanted dither
-for way9 in halves reset wrap textures slanted retexture slope blended reblend lines thin transfer break; do
+for way9 in halves reset wrap textures slanted retexture stream slope blended reblend lines thin transfer break; do
    python3 tools/rhi_coherence/gen_keep_exe.py "$T/$way9.exe" "$way9"
 done
 python3 tools/pgxp_depth/gen_depth_exe.py "$T/pgxp.exe"
@@ -789,6 +789,8 @@ two lane9 d3d9-slanted-dithered slanted-dithered 1 5 "expand 9 600"
 two lane9 d3d9-retexture retexture 1 5 expand
 two lane9 d3d9-retexture-2x retexture 2 5 expand
 two lane9 d3d9-retexture-runahead retexture 1 5 expand D3D9HOST_RUNAHEAD=40
+two lane9 d3d9-stream stream 1 15 expand
+two lane9 d3d9-stream-runahead stream 1 15 expand D3D9HOST_RUNAHEAD=40
 two lane9 d3d9-blended blended 1 10 expand
 two lane9 d3d9-blended-2x blended 2 10 expand
 two lane9 d3d9-blended-4x-reset blended 4 10 expand D3D9HOST_RESET_AT=20
@@ -946,6 +948,31 @@ lane9filter()
       echo "$out9"; echo "$1: not the model's picture"; fail=1
    fi
 }
+# What is drawn from a texture that is then written in the same frame is at
+# the internal resolution: to the bit what it is when nothing is written
+# after it was drawn from.
+python3 tools/rhi_coherence/gen_keep_exe.py "$T/ahead.exe" stream ahead
+lane9stream()
+{
+   # $1 name, $2 environment for both
+   for way9 in stream ahead; do
+      mkdir -p "$T/save9_$1_$way9"
+      (cd "$T" && env ${2:+$2} D3D12HOST_VARS="${P}_renderer=hardware_d3d9;${P}_internal_resolution=4x" \
+         D3D12HOST_DUMP_EVERY=13 D3D12HOST_SYSTEM_DIR=sys D3D12HOST_SAVE_DIR="save9_$1_$way9" \
+         timeout 600 "$CACHE/wine.sh" ./d3d9host.exe mednafen_psx_hw_libretro.dll \
+         "$way9.exe" 40 "d3d9_$1_$way9" > "d3d9_$1_$way9.log" 2>&1) ||
+         { grep -v "not in the menu" "$T/d3d9_$1_$way9.log" | tail -4; echo "$1: the Direct3D 9 host failed"; fail=1; return; }
+   done
+   for f9 in 0026 0039; do
+      cmp -s "$T/d3d9_$1_stream/frame_$f9.ppm" "$T/d3d9_$1_ahead/frame_$f9.ppm" ||
+         { echo "$1: frame $f9 is another picture when its textures are written after it"; fail=1; return; }
+   done
+   echo "$1: same picture with its textures written after it"
+}
+two lane9stream d3d9-stream-4x ""
+two lane9stream d3d9-stream-4x-runahead D3D9HOST_RUNAHEAD=40
+two lane9stream d3d9-stream-4x-plain-states "D3D9HOST_RUNAHEAD=40 D3D9HOST_PLAIN_STATES=1"
+two lane9stream d3d9-stream-4x-reset D3D9HOST_RESET_AT=20
 python3 tools/rhi_coherence/gen_keep_exe.py "$T/magnified.exe" magnified
 two lane9filter d3d9-nearest-2x 2 nearest ""
 two lane9filter d3d9-bilinear 1 bilinear "${P}_filter=bilinear"

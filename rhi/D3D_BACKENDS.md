@@ -455,10 +455,15 @@ The order of work:
    VRAM texture (`draw.ps.asm`), raw and modulated. A window whose mask is
    not a power of two's is left to the rasterizer.
    The VRAM texture is as VRAM is at the frame's end. The blocks a texture
-   and its CLUT are in are noted when it is drawn from; if a later command
-   writes in one, what was drawn from textures so far is brought over from
-   the rasterizer's VRAM, as is a primitive drawn on its own texture. Two
-   hundred frames of Spyro the Dragon had no such write.
+   and its CLUT are in are noted when it is drawn from. If a later command
+   writes in one, as a game does that loads what its next picture is of,
+   and nothing had since the last frame, the VRAM texture still has what was
+   drawn from: that block is sent to it at this point of the list
+   (`OP_LATE`), not before. If something had (written, drawn from, written
+   again), what was drawn from textures so far is brought over from the
+   rasterizer's VRAM, as is a primitive drawn on its own texture. A loaded
+   state is a write of its own; once a game was seen to need it, the words
+   a load puts in VRAM are kept for this (Run-Ahead).
    The GPU takes a pixel's texture coordinate at its top left corner and
    rounds it. Above 1x it is taken half a native pixel up and to the left
    of the middle of a picture's pixel, so that a native pixel's worth
