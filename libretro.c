@@ -5052,8 +5052,9 @@ static bool LoadEXE(const uint8_t *data, const uint32_t size, bool ignore_pcsp)
       po += 4;
    }
 
-   /* Half-assed instruction cache flush. ;) */
-   for(i = 0; i < 1024; i++)
+   /* Half-assed instruction cache flush. ;)  With what loads GP it is 1024
+    * instructions, so that a program starts when it always did */
+   for(i = 0; i < 1022; i++)
    {
       {
          uint32_t _ev = (uint32_t)(0);
