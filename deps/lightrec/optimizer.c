@@ -1741,7 +1741,8 @@ static int lightrec_local_branches(struct lightrec_state *state, struct block *b
 	for (i = 0; i < block->nb_ops && nb < LIGHTREC_MAX_TARGETS / 2; i++) {
 		list = &block->opcode_list[i];
 
-		if (should_emulate(list) || !is_local_branch(block, i))
+		if (!has_delay_slot(list->c) || should_emulate(list) ||
+		    !is_local_branch(block, i))
 			continue;
 
 		if (list->c.i.op == OP_J)
@@ -1774,30 +1775,6 @@ static int lightrec_local_branches(struct lightrec_state *state, struct block *b
 	lightrec_reset_syncs(block);
 
 	return 0;
-}
-
-bool has_delay_slot(union code op)
-{
-	switch (op.i.op) {
-	case OP_SPECIAL:
-		switch (op.r.op) {
-		case OP_SPECIAL_JR:
-		case OP_SPECIAL_JALR:
-			return true;
-		default:
-			return false;
-		}
-	case OP_J:
-	case OP_JAL:
-	case OP_BEQ:
-	case OP_BNE:
-	case OP_BLEZ:
-	case OP_BGTZ:
-	case OP_REGIMM:
-		return true;
-	default:
-		return false;
-	}
 }
 
 bool is_delay_slot(const struct opcode *list, unsigned int offset)

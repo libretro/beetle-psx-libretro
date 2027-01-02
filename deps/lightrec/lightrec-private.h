@@ -10,6 +10,7 @@
 #include "lightrec-config.h"
 #include "disassembler.h"
 #include "lightrec.h"
+#include "optimizer.h"
 #include "regcache.h"
 
 #if ENABLE_THREADED_COMPILER
@@ -673,8 +674,22 @@ void lightrec_discard_compiled(struct lightrec_state *state,
 void lightrec_free_opcode_list(struct lightrec_state *state,
 			       struct opcode *list);
 
-unsigned int lightrec_cycles_of_opcode(const struct lightrec_state *state,
-				       union code code);
+static inline unsigned int
+lightrec_cycles_of_opcode(const struct lightrec_state *state,
+			  union code code)
+{
+	u32 cycles = state->cycles_per_op;
+
+	/* Memory accesses are slower than ALU operations on the real
+	 * CPU. The penalty defaults to zero, which keeps the historical
+	 * flat cost; setting cycles_per_op=1 and a penalty of 1 charges
+	 * loads and stores two cycles and everything else one, which is
+	 * much closer to the real machine than either flat value. */
+	if (state->cycles_per_op_mem && opcode_is_io(code))
+		cycles += state->cycles_per_op_mem;
+
+	return cycles;
+}
 
 /* The cycles an opcode of the block being compiled counts: none in a free
  * range's block */

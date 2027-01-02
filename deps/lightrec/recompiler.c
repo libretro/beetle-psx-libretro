@@ -1164,23 +1164,42 @@ bool lightrec_recompiler_block_busy(struct recompiler *rec,
 	return false;
 }
 
+#ifdef LIGHTREC_TEST_TAGS
+/* Regression lane: no slot holds the block but the one that it knows */
+static void rec_check_queued(struct recompiler *rec, const struct block *block)
+{
+	unsigned int i;
+
+	for (i = 0; i < REC_SLOTS; i++) {
+		if (i != block->rec_slot && rec->slots[i].block == block
+		    && retro_atomic_load_acquire_int(&rec->slots[i].state)
+		       != SLOT_FREE) {
+			pr_err("Block at "PC_FMT" is in slot %u, not %u\n",
+			       block->pc, i, block->rec_slot);
+			abort();
+		}
+	}
+}
+#endif
+
 bool lightrec_recompiler_block_queued(struct recompiler *rec,
 				      const struct block *block)
 {
-	unsigned int i;
+	const struct rec_slot *slot = &rec->slots[block->rec_slot];
 
 	if (rec->joined || !rec->nb_recs)
 		return false;
 
-	/* Only this thread queues a block: once no slot holds it, no worker
-	 * reads it until it is queued again */
-	for (i = 0; i < REC_SLOTS; i++)
-		if (rec->slot_start[i] == kunseg(block->pc)
-		    && retro_atomic_load_acquire_int(&rec->slots[i].state) != SLOT_FREE
-		    && rec->slots[i].block == block)
-			return true;
+#ifdef LIGHTREC_TEST_TAGS
+	rec_check_queued(rec, block);
+#endif
 
-	return false;
+	/* Only this thread queues a block: once no slot holds it, no worker
+	 * reads it until it is queued again. The block knows its slot, and
+	 * that of another one that covers it only when it has none
+	 * (rec_slot_with) */
+	return retro_atomic_load_acquire_int(&slot->state) != SLOT_FREE
+		&& slot->block == block;
 }
 
 void * lightrec_recompiler_run_first_pass(struct lightrec_state *state,

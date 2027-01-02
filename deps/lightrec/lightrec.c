@@ -2374,22 +2374,6 @@ union code lightrec_read_opcode(struct lightrec_state *state, u32 pc)
 	return (union code) LE32TOH(*code);
 }
 
-unsigned int lightrec_cycles_of_opcode(const struct lightrec_state *state,
-				       union code code)
-{
-	u32 cycles = state->cycles_per_op;
-
-	/* Memory accesses are slower than ALU operations on the real
-	 * CPU. The penalty defaults to zero, which keeps the historical
-	 * flat cost; setting cycles_per_op=1 and a penalty of 1 charges
-	 * loads and stores two cycles and everything else one, which is
-	 * much closer to the real machine than either flat value. */
-	if (state->cycles_per_op_mem && opcode_is_io(code))
-		cycles += state->cycles_per_op_mem;
-
-	return cycles;
-}
-
 void lightrec_free_opcode_list(struct lightrec_state *state, struct opcode *ops)
 {
 	struct opcode_list *list = container_of(ops, struct opcode_list, ops);
@@ -3275,6 +3259,8 @@ struct lightrec_state * lightrec_init(char *argv0,
 						 + (uintptr_t)ops->code_write_offset);
 
 		if (!ENABLE_THREADED_COMPILER) {
+			lightrec_touch_pages(codebuf_write.address,
+					     codebuf_map->length);
 			tlsf = tlsf_create_with_pool(codebuf_write.address,
 						     codebuf_map->length);
 			if (!tlsf) {

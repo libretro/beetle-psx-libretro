@@ -25,6 +25,8 @@
 #define HEAP_WORKER_SIZE ((size_t)16 << 20)
 #define HEAP_MAX         (LIGHTREC_HEAP_THREADS + 1)
 #define HEAP_PREFIX      16
+#define TOUCH_SIZE       ((size_t)4 << 20)
+#define TOUCH_PAGE       4096
 
 /* Like malloc(), the heaps give addresses that are multiples of 8, which the
  * compiler goes by, and TLSF's are multiples of 4 where pointers have 32 bits.
@@ -82,7 +84,11 @@ static struct lightrec_heap *heap_owner(const void *p)
 
 static void heap_drain(struct lightrec_heap *h)
 {
-	void *p = retro_atomic_exchange_ptr(&h->inbox, NULL);
+	void *p;
+
+	if (!retro_atomic_load_acquire_ptr(&h->inbox))
+		return;
+	p = retro_atomic_exchange_ptr(&h->inbox, NULL);
 	while (p) {
 		void *next = *(void **)p;
 		tlsf_free(h->tlsf, p);
@@ -157,12 +163,29 @@ static void *heap_realloc(void *ptr, size_t size)
 	return q;
 }
 
+/* The system gives a page of memory when it is first written to. Both the
+ * heap and the code buffer are used from their start on: what a game comes to
+ * use of them is written to here, when they are made, and not in the frames
+ * that bring new code. */
+void lightrec_touch_pages(void *mem, size_t size)
+{
+	volatile char *p = mem;
+	size_t i;
+
+	if (size > TOUCH_SIZE)
+		size = TOUCH_SIZE;
+	for (i = 0; i < size; i += TOUCH_PAGE)
+		p[i] = 0;
+}
+
 static int heap_add(size_t size)
 {
 	struct lightrec_heap *h = &heaps[nb_heaps];
 	h->base = malloc(size);
 	if (!h->base)
 		return -1;
+	if (!nb_heaps)
+		lightrec_touch_pages(h->base, size);
 	if (HEAP_ODD_BLOCKS) {
 		/* A block is 4 bytes after the start of the pool */
 		char *pool = h->base + tlsf_size();
