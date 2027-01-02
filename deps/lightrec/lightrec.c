@@ -1035,19 +1035,13 @@ static void lightrec_mfc_cb(struct lightrec_state *state, union code op)
 
 static void lightrec_mtc0(struct lightrec_state *state, u8 reg, u32 data)
 {
+	const u32 mask = cp0_write_mask(reg);
 	u32 status, oldstatus, cause;
 
-	switch (reg) {
-	case 1:
-	case 4:
-	case 8:
-	case 14:
-	case 15:
-		/* Those registers are read-only */
+	if (!mask)
 		return;
-	default:
-		break;
-	}
+
+	data &= mask;
 
 	if (reg == 12) {
 		status = state->regs.cp0[12];
@@ -1062,8 +1056,8 @@ static void lightrec_mtc0(struct lightrec_state *state, u8 reg, u32 data)
 	}
 
 	if (reg == 13) {
-		state->regs.cp0[13] &= ~0x300;
-		state->regs.cp0[13] |= data & 0x300;
+		state->regs.cp0[13] &= ~mask;
+		state->regs.cp0[13] |= data;
 	} else {
 		state->regs.cp0[reg] = data;
 	}

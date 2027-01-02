@@ -27,6 +27,10 @@ REGS = range(8, 14)                     # $t0-$t5
 COUNT = 14                              # $t6, a loop's
 A0 = 0x8c7eff80
 EARLY = len(sys.argv) > 4
+GTE_ON = 1 << 30                        # in the status register
+# COP0's: what can be written of each; 15 is the processor's number. There is
+# none from 16 on: a move from or to one does nothing
+WRITTEN = {3: M, 5: M, 7: 0xff80003f, 9: M, 11: M, 12: 0xf27fff3f}
 
 def i(op, rs, rt, imm):
     return op << 26 | rs << 21 | rt << 16 | (imm & 0xffff)
@@ -45,25 +49,32 @@ def reads(w, n):
     """Whether an opcode takes register n's value (LWL and LWR are there
     for a load that has not landed)"""
     op, rs, rt = w >> 26, w >> 21 & 31, w >> 16 & 31
-    if n == rs and not (op in (15, 18) or op == 0 and w & 63 in (0, 2, 3, 16, 18)):
+    if n == rs and not (op in (15, 16, 18)
+                        or op == 0 and w & 63 in (0, 2, 3, 16, 18)):
         return True
     return n == rt and (op == 0 and w & 63 not in (16, 17, 18, 19)
                         or op in (4, 5) or op >= 40
-                        or op == 18 and not gte_read(w))
+                        or op in (16, 18) and not move_read(w))
 
 def gte(move, t, d):
     """MFC2, CFC2, MTC2 or CTC2 (0, 2, 4, 6)"""
     return 18 << 26 | move << 21 | t << 16 | d << 11
 
-def gte_read(w):
-    return w >> 26 == 18 and w >> 21 & 31 in (0, 2)
+def cop0(move, t, d):
+    """MFC0 or MTC0 (0, 4)"""
+    return 16 << 26 | move << 21 | t << 16 | d << 11
+
+def move_read(w):
+    """Whether it is a move from a coprocessor"""
+    return w >> 26 == 18 and w >> 21 & 31 in (0, 2) \
+        or w >> 26 == 16 and w >> 21 & 31 == 0
 
 def early(ops):
     """Whether an opcode reads a register right after a load to it, on any
     path"""
     branches = (1, 4, 5, 6, 7)
     for k, w in enumerate(ops):
-        if w >> 26 not in (32, 33, 34, 35, 36, 37, 38) and not gte_read(w):
+        if w >> 26 not in (32, 33, 34, 35, 36, 37, 38) and not move_read(w):
             continue
         after = [k + 1]
         if k and ops[k - 1] >> 26 in branches:
@@ -79,6 +90,8 @@ class Model:
         self.reg[a0], self.reg[a1], self.reg[a2] = A0, DATA, DATA
         self.hi = self.lo = 0
         self.gte = [0] * 64
+        self.cop0 = [0] * 32
+        self.cop0[12], self.cop0[15] = GTE_ON, 2
         self.mem = bytearray(4 * WORDS)
 
     def word(self, address):
@@ -150,10 +163,23 @@ class Model:
             return None, (t, v), None
         if w == PATCH:
             return None, None, None
+        if op == 16:
+            move = w >> 21 & 31
+            if move & 16:
+                if w & 31 == 16:        # RFE
+                    sr = self.cop0[12]
+                    self.cop0[12] = sr & ~15 | sr >> 2 & 15
+            elif move == 4 and d < 16:
+                self.cop0[d] ^= (self.cop0[d] ^ rt) & WRITTEN.get(d, 0)
+            elif move == 0 and d < 16:
+                return None, None, (t, self.cop0[d])
+            return None, None, None
         if op == 18:
             move = w >> 21 & 31
+            if move & 25:               # no such one
+                return None, None, None
             n = d + 32 * (move >> 1 & 1)
-            if gte_read(w):
+            if move_read(w):
                 return None, None, (t, self.gte[n])
             self.gte[n] = rt
             return None, None, None
@@ -199,12 +225,15 @@ def any_case(rnd):
         return i(op, base, src() if op >= 40 else reg(), at)
 
     def plain():
-        n = rnd.randrange(21)
+        n = rnd.randrange(22)
         if n < 3:
             return [PATCH]
         if n == 20:                     # of 32 bits: VXY0, and R11 and R12
             move = rnd.choice((0, 2, 4, 6))
             return [gte(move, reg() if move < 4 else src(), 0)]
+        if n == 21:
+            d = rnd.choice((3, 5, 6, 9, 11, 15, rnd.randrange(16, 32)))
+            return [rnd.choice((cop0(0, reg(), d), cop0(4, src(), d)))]
         if n < 6:
             return [i(rnd.choice((9, 9, 10, 11, 12, 13, 14)), src(), reg(),
                       imm())]
@@ -247,6 +276,7 @@ def any_case(rnd):
         ops.append(i(43, a1, rnd.choice(REGS), 4 * n))
     ops += [r(0x11, a0, 0, 0), r(0x13, a0, 0, 0)]
     ops += [gte(4, rnd.choice(REGS), 0), gte(6, rnd.choice(REGS), 0)]
+    ops += [cop0(4, rnd.choice(REGS), d) for d in (3, 5, 9, 11)]
     for _ in range(rnd.randrange(4, 10)):
         n = rnd.randrange(6)
         if n < 3:
@@ -274,7 +304,7 @@ def any_case(rnd):
 UNUSED = {0: (21,), 2: (21,), 3: (21,), 0x10: (21, 16, 6), 0x12: (21, 16, 6),
           0x11: (16, 11, 6), 0x13: (16, 11, 6), 0x18: (11, 6), 0x19: (11, 6),
           0x1a: (11, 6), 0x1b: (11, 6)}
-UNUSED_OP = {6: (16,), 7: (16,), 15: (21,), 18: (0, 6)}
+UNUSED_OP = {6: (16,), 7: (16,), 15: (21,), 16: (0, 6), 18: (0, 6)}
 
 def stray(rnd, w):
     """The opcode, or one that does the same with other bits there"""
@@ -322,6 +352,20 @@ FIXED = (
     # one dropped where another leads to
     [i(5, a0, 0, 2), 0, out(a0), i(1, 0, 0, 2), i(35, a1, T1, 8), 0,
      out(T1), out(a0)],
+    # the bits that the status register and the debugger's do not have
+    [i(15, 0, T0, 0x4d80), i(13, T0, T0, 0xd5), cop0(4, T0, 12), 0, 0,
+     cop0(0, T1, 12), 0, out(T1), i(15, 0, T0, 0x4000), cop0(4, T0, 12), 0, 0,
+     i(15, 0, T0, 0x7f), i(13, T0, T0, 0xffff), cop0(4, T0, 7), 0, 0,
+     cop0(0, T1, 7), 0, out(T1), cop0(4, 0, 7)],
+    # what is neither a move from or to the GTE nor a command of it
+    # (RTPS is command 1, and writes to SXY2)
+    [i(9, 0, T0, 0x1234), gte(4, T0, 14), 0, gte(5, 0, 14), gte(1, T0, 0) | 1,
+     gte(7, 0, 0) | 1, 0, 0, gte(0, T1, 14), 0, out(T0), out(T1)],
+    # RFE by its low five bits; what has others there is none
+    [i(15, 0, T0, 0x4000), i(13, T0, T0, 0x11), cop0(4, T0, 12), 0, 0,
+     0x42000000, 0, 0, cop0(0, T1, 12), 0, out(T1),
+     0x43e00010, 0, 0, cop0(0, T1, 12), 0, out(T1),
+     i(15, 0, T0, 0x4000), cop0(4, T0, 12), 0],
 )
 # and these, where a register is read right after a load to it
 FIXED_EARLY = (
@@ -382,7 +426,7 @@ CASES[:0] = FIXED + (FIXED_EARLY if EARLY else ())
 
 li(s7, 0x800f0000)
 li(t9, 1 << 30)                         # the GTE is on
-emit(16 << 26 | 4 << 21 | t9 << 16 | 12 << 11, 0)
+emit(cop0(4, t9, 12), 0)
 emit(r(ADDU, 0, 0, s2))
 label("loop")
 for n, ops in enumerate(CASES):

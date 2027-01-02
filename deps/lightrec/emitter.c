@@ -4150,22 +4150,14 @@ rec_mtc0(struct lightrec_cstate *state, const struct block *block, u16 offset)
 	struct regcache *reg_cache = state->reg_cache;
 	const union code c = block->opcode_list[offset].c;
 	jit_state_t *_jit = block->_jit;
-	u8 rt, tmp = 0, tmp2, status;
+	const u32 mask = cp0_write_mask(c.r.rd);
+	u8 rt, tmp = 0, tmp2 = 0, status;
 	jit_node_t *to_end;
 
 	jit_note(__FILE__, __LINE__);
 
-	switch(c.r.rd) {
-	case 1:
-	case 4:
-	case 8:
-	case 14:
-	case 15:
-		/* Those registers are read-only */
+	if (!mask)
 		return;
-	default:
-		break;
-	}
 
 	if (!block_uses_icache(state, block) && c.r.rd == 12) {
 		/* If we are not running code from the RAM through kuseg or
@@ -4178,11 +4170,17 @@ rec_mtc0(struct lightrec_cstate *state, const struct block *block, u16 offset)
 
 	rt = lightrec_alloc_reg_in(reg_cache, _jit, c.i.rt, 0);
 
-	if (c.r.rd != 13)
+	if (mask == 0xffffffff)
 		jit_stxi_i(lightrec_offset(regs.cp0[c.r.rd]), LIGHTREC_REG_STATE, rt);
+	else
+		tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
+
+	if (c.r.rd == 7 || c.r.rd == 12) {
+		jit_andi(tmp, rt, mask);
+		jit_stxi_i(lightrec_offset(regs.cp0[c.r.rd]), LIGHTREC_REG_STATE, tmp);
+	}
 
 	if (c.r.rd == 12 || c.r.rd == 13) {
-		tmp = lightrec_alloc_reg_temp(reg_cache, _jit);
 		jit_ldxi_i(tmp, LIGHTREC_REG_STATE, lightrec_offset(regs.cp0[13]));
 
 		tmp2 = lightrec_alloc_reg_temp(reg_cache, _jit);
@@ -4234,6 +4232,11 @@ rec_mtc0(struct lightrec_cstate *state, const struct block *block, u16 offset)
 
 		jit_patch(to_end);
 	}
+
+	if (mask != 0xffffffff)
+		lightrec_free_reg(reg_cache, tmp);
+	if (c.r.rd == 12 || c.r.rd == 13)
+		lightrec_free_reg(reg_cache, tmp2);
 
 	if (!op_flag_no_ds(block->opcode_list[offset].flags) &&
 	    (c.r.rd == 12 || c.r.rd == 13)) {

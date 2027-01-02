@@ -598,13 +598,37 @@ void lightrec_cp(struct lightrec_state *state, union code op);
 struct lightrec_cstate * lightrec_create_cstate(struct lightrec_state *state);
 void lightrec_free_cstate(struct lightrec_cstate *cstate);
 
+/* The bits that can be written of a register of COP0, and none of one that is
+ * read-only. Of Cause (13), which has others that the code can not change, the
+ * two of the software interrupts alone are written. */
+static inline u32 cp0_write_mask(u8 reg)
+{
+	switch (reg) {
+	case 3:
+	case 5:
+	case 9:
+	case 11:
+		return 0xffffffff;
+	case 7:
+		return 0xff80003f;
+	case 12:
+		return 0xf27fff3f;
+	case 13:
+		return 0x300;
+	default:
+		return 0;
+	}
+}
+
 /* An opcode as the compiler and the interpreter know it. The console does not
  * look at what an opcode has no use for, where they do: the other fields of
  * MULT, MULTU, DIV and DIVU are the registers that LO and HI are written to
  * here, a BLEZ of a register and itself is one that is always taken, and what
- * is below the register numbers tells a move from a command of the GTE. And
+ * is below the register numbers tells a move from a command of the GTE (bit 25 does on the console). And
  * there are 32 branches in REGIMM: bit 16 says which of two, and a link is made
- * where the other four bits are 8. */
+ * where the other four bits are 8. A move from or to one of COP0's registers
+ * from 16 on does nothing; RFE is the command whose low five bits are 16, and
+ * the others, but for the TLB's that are exceptions, do nothing either. */
 static inline union code opcode_from_ram(u32 code)
 {
 	union code c;
@@ -625,10 +649,31 @@ static inline union code opcode_from_ram(u32 code)
 	case OP_BGTZ:
 		c.i.rt = 0;
 		break;
+	case OP_CP0:
+		if (c.r.rs & 0x10) {
+			switch (c.opcode & 0x1f) {
+			case 0x10:
+				c.r.rs = OP_CP0_RFE;
+				break;
+			case 0x01:
+			case 0x02:
+			case 0x06:
+			case 0x08:
+				break;
+			default:
+				c.opcode = 0;
+				break;
+			}
+		} else if (!(c.r.rs & ~4u) && c.r.rd >= 16) {
+			c.opcode = 0;
+		}
+		break;
 	case OP_CP2:
 		if (!(c.r.rs & ~6u)) {
 			c.r.imm = 0;
 			c.r.op = 0;
+		} else if (!(c.r.rs & 0x10)) {
+			c.opcode = 0;
 		}
 		break;
 	default:
