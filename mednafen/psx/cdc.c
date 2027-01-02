@@ -1048,23 +1048,30 @@ static void DecodeXAADPCM(const uint8_t *input, int16_t *output, const unsigned 
       { 122,  -60 },
    };
 
-   {
-      int i;
-      for (i = 0; i < 28; i++)
+   const int32_t weight_m1 = Weights[weight][0];
+   const int32_t weight_m2 = Weights[weight][1];
+   int32_t m1 = output[-1];
+   int32_t m2 = output[-2];
+   int i;
+
+   for (i = 0; i < 28; i++)
    {
       int32_t sample = (int16_t)(input[i] << 8);
       sample >>= shift;
 
-      sample += ((output[i - 1] * Weights[weight][0]) >> 6) + ((output[i - 2] * Weights[weight][1]) >> 6);
+      sample += ((m1 * weight_m1) >> 6) + ((m2 * weight_m2) >> 6);
 
       /* Saturate to signed 16-bit. The clamped value is fed back
-       * via output[i-1]/output[i-2] into subsequent iterations'
-       * IIR-style filter (weights from SPU's ADPCM playback - may
-       * not be exact for CD-XA ADPCM per the comment above). */
-      if      (sample < -32768) sample = -32768;
-      else if (sample >  32767) sample =  32767;
+       * into subsequent iterations' IIR-style filter (weights from
+       * SPU's ADPCM playback - may not be exact for CD-XA ADPCM per
+       * the comment above). Hardly any sample is out of range: as a
+       * branch that is not taken, the next one does not wait for the
+       * comparison. */
+      if (MDFN_UNLIKELY(sample != (int16_t)sample))
+         sample = sample < 0 ? -32768 : 32767;
       output[i] = sample;
-   }
+      m2 = m1;
+      m1 = sample;
    }
 }
 

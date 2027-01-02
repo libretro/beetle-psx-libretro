@@ -755,9 +755,11 @@ static INLINE void SPU_DecodeWord(SPU_Voice *voice)
        * IIR-style filter, so the clamp bounds those stored
        * values to int16 range too (matching PS1 silicon
        * behaviour where the ADPCM unit operates on 16-bit
-       * intermediates). */
-      if      (sample < -32768) sample = -32768;
-      else if (sample >  32767) sample =  32767;
+       * intermediates). Hardly any sample is out of that range:
+       * as a branch that is not taken, the next one, which is
+       * made from this, does not wait for the comparison. */
+      if(MDFN_UNLIKELY(sample != (int16_t)sample))
+         sample = sample < 0 ? -32768 : 32767;
 
       tb[i] = sample;
       m2 = m1;
