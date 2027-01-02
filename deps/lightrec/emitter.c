@@ -1929,6 +1929,25 @@ static void rec_cp2_sxy(struct lightrec_cstate *state,
 	call_to_c_wrapper(state, block, c.opcode, C_WRAPPER_CP2_SXY);
 }
 
+/* Only the moves the patch selected get a call. Reuse the instruction's
+ * opcode field for the action, leaving both registers and offset intact. */
+static void rec_sxy_move(struct lightrec_cstate *state, const struct block *block,
+			 u16 offset, union code c)
+{
+	u32 action = state->state->ops.sxy_select(block->pc + (offset << 2), c.opcode);
+
+	if (!action)
+		return;
+
+	if (c.i.op != OP_CP2) {
+		lightrec_clean_reg_if_loaded(state->reg_cache, block->_jit, c.i.rs, false);
+		if (c.i.op != OP_LW)
+			lightrec_clean_reg_if_loaded(state->reg_cache, block->_jit, c.i.rt, false);
+	}
+	c.i.op = action;
+	call_to_c_wrapper(state, block, c.opcode, C_WRAPPER_SXY_MOVE);
+}
+
 static u32 rec_ram_mask(const struct lightrec_state *state)
 {
 	return (state->mirrors_mapped ? RAM_WINDOW_SIZE : state->ram_size) - 1;
@@ -3487,6 +3506,8 @@ static void rec_SW(struct lightrec_cstate *state,
 	union code c = block->opcode_list[offset].c;
 
 	_jit_name(block->_jit, c.i.op == OP_SWC2 ? "rec_SWC2" : "rec_SW");
+	if (c.i.op == OP_SW && state->state->ops.sxy_select)
+		rec_sxy_move(state, block, offset, c);
 	/* cop2_store is told where a screen position goes */
 	if (c.i.op == OP_SWC2 && state->state->ops.cop2_store
 	    && c.i.rt >= 12 && c.i.rt <= 14) {
@@ -3970,6 +3991,8 @@ static void rec_LW(struct lightrec_cstate *state, const struct block *block, u16
 		code = jit_code_ldxi_i;
 
 	_jit_name(block->_jit, c.i.op == OP_LWC2 ? "rec_LWC2" : "rec_LW");
+	if (c.i.op == OP_LW && state->state->ops.sxy_select)
+		rec_sxy_move(state, block, offset, c);
 	/* cop2_load is told where a screen position comes from */
 	if (c.i.op == OP_LWC2 && state->state->ops.cop2_load
 	    && c.i.rt >= 12 && c.i.rt <= 15) {
@@ -4384,6 +4407,8 @@ static void rec_cp2_basic_MFC2(struct lightrec_cstate *state,
 	if (rec_pgxp_gte_move(state, block, offset))
 		return;
 
+	if (c.r.rd == 14 && state->state->ops.sxy_select)
+		rec_sxy_move(state, block, offset, c);
 	rec_cp2_do_mfc2(state, block, offset, c.r.rd, c.r.rt);
 }
 

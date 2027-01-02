@@ -203,6 +203,12 @@ struct lightrec_ops {
 	/* Optional: an SWC2 stores data at addr */
 	void (*cop2_store)(struct lightrec_state *state, u32 op, u32 addr,
 			   u32 data);
+	/* Optional observation of selected LW/SW/SH and MFC2 transfers.
+	 * At compile time return a six-bit action (zero skips it). At run
+	 * time the observer receives the action and register, plus address
+	 * and store value for memory transfers. The instruction still runs. */
+	u32 (*sxy_select)(u32 pc, u32 op);
+	void (*sxy_move)(u32 action, u32 reg, u32 addr, u32 value);
 	void (*cop2_op)(struct lightrec_state *state, u32 op);
 	void (*enable_ram)(struct lightrec_state *state, _Bool enable);
 	_Bool (*hw_direct)(u32 kaddr, _Bool is_write, u8 size);

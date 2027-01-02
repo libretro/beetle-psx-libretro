@@ -309,6 +309,22 @@ RETRO_BEGIN_DECLS
  * patch memory, or PGXP following the processor's own work, "memory + CPU"). */
 #define PATCH_MANAGER_FACES_PORT 0x1F80208Cu
 
+/* A projected vertex, then a load from its array and a store to a packet. */
+#define PATCH_MANAGER_SXY_PROJECT 1u
+#define PATCH_MANAGER_SXY_LOAD    2u
+#define PATCH_MANAGER_SXY_STORE   3u
+#define PATCH_MANAGER_SXY_OFFSET  4u
+#define PATCH_MANAGER_SXY_SHIFT_Y 5u
+#define PATCH_MANAGER_SXY_FIRST   6u /* SXY0, SXY1, SXY2 */
+/* A pair of source registers ($1..$4) for the midpoint immediately
+ * preceding the store. Fit the action into the opcode's six bits. */
+#define PATCH_MANAGER_SXY_MIDPOINT 16u
+#define PATCH_MANAGER_SXY_EDGE(a,b) (PATCH_MANAGER_SXY_MIDPOINT | (((a)-1u)<<2) | ((b)-1u))
+/* Keep SXY2 at a selected MFC2 until the packet store. The low
+ * five bits name the register used there, including any move. */
+#define PATCH_MANAGER_SXY_CAPTURE 32u
+uint32_t patch_manager_sxy_move(uint32_t pc, uint32_t op);
+
 /* NCLIP's unused bits let an opted-in game patch name the original
  * rendering instructions that may recover winding from PGXP. Bits 8..10
  * identify the emitter; the hardware function and timing remain NCLIP's. */
@@ -414,6 +430,9 @@ typedef struct patch_manager_value
 /* Track packed corners through CPU copies and correct winding only at
  * the game's marked drawing instructions. */
 #define PATCH_MANAGER_GEOMETRY_TRACKED  3u
+/* Internal vertex lookup with marked terrain projections and guarded
+ * winding. No CPU tracking or global primitive culling. */
+#define PATCH_MANAGER_GEOMETRY_INTERNAL_PRECISE 4u
 
 /* patch_manager_patch_t.flags */
 /* The game keeps the console's own time at every setting: its vertical

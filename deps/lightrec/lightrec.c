@@ -875,6 +875,14 @@ static void lightrec_rw_generic_cb(struct lightrec_state *state, u32 arg)
 	lightrec_rw_helper(state, op->c, &op->flags, block, offset);
 }
 
+static void lightrec_sxy_move_cb(struct lightrec_state *state, u32 arg)
+{
+	union code c = { .opcode = arg };
+	u32 addr = state->regs.gpr[c.i.rs] + (s16)c.i.imm;
+
+	state->ops.sxy_move(c.i.op, c.i.rt, addr, state->regs.gpr[c.i.rt]);
+}
+
 /* SWC2 of, LWC2 to a screen position while cop2_store, cop2_load are
  * told its address (rec_cp2_sxy). A game keeps its polygons and what it
  * makes them of in main RAM, on the scratch pad or, a patched game, in
@@ -3420,6 +3428,7 @@ struct lightrec_state * lightrec_init(char *argv0,
 	state->c_wrappers[C_WRAPPER_PGXP_ADDU_IDENTITY] =
 		lightrec_pgxp_addu_identity_cb;
 	state->c_wrappers[C_WRAPPER_CP2_SXY] = lightrec_cp2_sxy_cb;
+	state->c_wrappers[C_WRAPPER_SXY_MOVE] = lightrec_sxy_move_cb;
 
 	map = &maps[PSX_MAP_BIOS];
 	state->offset_bios = (uintptr_t)map->address - map->pc;

@@ -2771,6 +2771,7 @@ typedef struct
    uint32_t limit, cursor, sprites, overflow;
    uint32_t mode, cutscene, first_env, ending_bytes, camera;
    patch_manager_crop_t crop;
+   uint32_t (*sxy_move)(uint32_t pc, uint32_t op);
 } spyro_layout_t;
 
 static const patch_manager_write_t scus94228_old_camera[] = {
@@ -3577,6 +3578,18 @@ static double pm_value_rate(const patch_manager_value_t *v, double console)
 {
    return v->millihertz ? v->millihertz / 1000.0
       : console * v->fields / 60.0;
+}
+
+/* Select transfers at block compilation time for the active executable.
+ * The interpreters use the same selection on the original instruction. */
+uint32_t patch_manager_sxy_move(uint32_t pc, uint32_t op)
+{
+   if (!pm_spyro || !pm_spyro->sxy_move)
+      return 0;
+   if ((op >> 26) != 0x23 && (op >> 26) != 0x2b &&
+         (op & 0xffe0ffffu) != 0x48007000u)
+      return 0;
+   return pm_spyro->sxy_move(pc & 0x1fffffffu, op);
 }
 
 unsigned patch_manager_geometry(void)

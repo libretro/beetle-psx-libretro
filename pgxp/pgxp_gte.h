@@ -134,7 +134,8 @@ void	PGXP_GTE_LWC2(uint32_t instr, uint32_t rtVal, uint32_t addr);
 void	PGXP_PictureLoad(uint32_t reg, uint32_t value, uint32_t addr);	// PGXP_MODE_PATCH: a screen position loaded from memory
 	void	PGXP_PictureStore(uint32_t reg, uint32_t value, uint32_t addr);	// PGXP_MODE_PATCH: a screen position stored
 	uint32_t	PGXP_VertexPushCount(void);
-	void	PGXP_PictureSXY(uint32_t reg, uint32_t value);	// PGXP_MODE_PATCH: a screen position loaded	// copy memory to GTE reg
+void PGXP_PictureMove(uint32_t action, uint32_t reg, uint32_t addr, uint32_t value);
+void PGXP_PictureSXY(uint32_t reg, uint32_t value, uint32_t source);
 void	PGXP_GTE_SWC2(uint32_t instr, uint32_t rtVal, uint32_t addr);	// copy GTE reg to memory
 void PGXP_GTE_ReadDelayed(uint32_t instr, uint32_t value);
 
