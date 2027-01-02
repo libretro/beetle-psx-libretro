@@ -25,6 +25,8 @@
  *     goes to its address in RAM before the first frame, for a BIOS that
  *     jumps there (gen_patch_disc.py makes both).
  *   LRHOST_SYS: the system directory.
+ *   LRHOST_AHEAD: after each frame this many more, from a state that is then
+ *     gone back to, as a frontend that runs ahead does.
  *   LRHOST_PICTURE: the last picture's hash, in hex, which it must have.
  */
 #define _GNU_SOURCE
@@ -61,6 +63,7 @@ static void set_var(const char *k, const char *v)
    add_var(k, v);
 }
 static int vars_updated;
+static int ahead;
 
 /* LRHOST_SET entries whose frame has come */
 static void apply_sets(unsigned frame)
@@ -107,6 +110,12 @@ static bool env_cb(unsigned cmd, void *data)
       case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
          pixels_32 = *(const enum retro_pixel_format *)data
             == RETRO_PIXEL_FORMAT_XRGB8888;
+         return true;
+      case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT:
+         if (!ahead)
+            return false;
+         if (data)
+            *(int *)data = RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE;
          return true;
       case RETRO_ENVIRONMENT_GET_CAN_DUPE:
          *(bool *)data = true; return true;
@@ -229,6 +238,27 @@ static uint32_t expected_sum(uint32_t iterations)
    return sum;
 }
 
+static bool run_ahead(void *core, void (*run)(void))
+{
+   size_t (*size)(void) = dlsym(core, "retro_serialize_size");
+   bool (*save)(void *, size_t) = dlsym(core, "retro_serialize");
+   bool (*load)(const void *, size_t) = dlsym(core, "retro_unserialize");
+   static void *state;
+   static size_t room;
+   size_t now = size();
+   int n;
+   if (now > room)
+   {
+      free(state);
+      state = malloc(room = now);
+   }
+   if (!state || !save(state, now))
+      return false;
+   for (n = 0; n < ahead; n++)
+      run();
+   return load(state, now);
+}
+
 int main(int argc, char **argv)
 {
    const char *core_path, *content, *mode = "execute";
@@ -260,6 +290,8 @@ int main(int argc, char **argv)
       exact_sum_value = strtoul(argv[6] + 4, NULL, 10);
    }
 
+   if (getenv("LRHOST_AHEAD"))
+      ahead = atoi(getenv("LRHOST_AHEAD"));
    if (getenv("LRHOST_SYS"))
       snprintf(sysdir, sizeof(sysdir), "%s", getenv("LRHOST_SYS"));
    add_var("beetle_psx_cpu_dynarec", mode);
@@ -322,6 +354,9 @@ int main(int argc, char **argv)
          apply_sets(i);
          hash_now = i + 1 == frames;
          retro_run_fn();
+         hash_now = 0;
+         if (ahead && !run_ahead(core, retro_run_fn))
+         { fprintf(stderr, "[lrhost] FAIL: a state at frame %u\n", i); return 1; }
       }
 
       ram = retro_get_memory_data_fn(RETRO_MEMORY_SYSTEM_RAM);

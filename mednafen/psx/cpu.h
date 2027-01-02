@@ -178,6 +178,9 @@ void              CPU_SetHalt_method  (PS_CPU *self, bool status);
 void              CPU_SetBIU     (PS_CPU *self, uint32_t val);
 uint32_t          CPU_GetBIU     (PS_CPU *self);
 int               CPU_StateAction(PS_CPU *self, StateMem *sm, const unsigned load, const bool data_only);
+/* The next load is of a state of this instance: the dynarec's code stays, but
+ * for what the caller says has changed (CPU_LightrecClear) */
+void              CPU_SetStateKeepsCode(bool keeps);
 /* The part of a state that is free code's (CPU_SetFreeRanges,
  * CPU_FreeSection): for a disc that has patches, after CPU_StateAction */
 int               CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only);

@@ -283,6 +283,8 @@ __api u32 lightrec_run_interpreter(struct lightrec_state *state,
 
 __api void lightrec_invalidate(struct lightrec_state *state, u32 addr, u32 len);
 __api void lightrec_invalidate_all(struct lightrec_state *state);
+/* Registers and memory are another moment's: the loop that waited may not */
+__api void lightrec_forget_wait(struct lightrec_state *state);
 
 /* True if the written address lies inside a cached block installed in
  * the code LUT. Custom mem_map_ops store handlers must perform the same

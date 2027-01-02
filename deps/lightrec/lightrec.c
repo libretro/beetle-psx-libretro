@@ -3613,6 +3613,11 @@ void lightrec_invalidate_all(struct lightrec_state *state)
 		memset(state->patch_code_map, 0, PATCH_MEM_SIZE / 4);
 }
 
+void lightrec_forget_wait(struct lightrec_state *state)
+{
+	state->wait_loop = 0;
+}
+
 void lightrec_set_unsafe_opt_flags(struct lightrec_state *state, u32 flags)
 {
 	if ((flags ^ state->opt_flags) & LIGHTREC_OPT_INV_DMA_ONLY)

@@ -1198,6 +1198,13 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
    return ret;
 }
 
+static bool cpu_state_keeps_code;
+
+void CPU_SetStateKeepsCode(bool keeps)
+{
+   cpu_state_keeps_code = keeps;
+}
+
 int CPU_StateAction(PS_CPU *self, StateMem *sm, const unsigned load, const bool data_only)
 {
    SFORMAT StateRegs[] =
@@ -1269,6 +1276,8 @@ int CPU_StateAction(PS_CPU *self, StateMem *sm, const unsigned load, const bool 
                 * 76 for NTSC, 93 for PAL seems to prevent crash at max runahead */
                next_interpreter = 93;
             }
+            else if (cpu_state_keeps_code)
+               lightrec_forget_wait(lightrec_state);
             else
                lightrec_invalidate_all(lightrec_state);
          }

@@ -5224,6 +5224,58 @@ static int patch_memory_extent(StateMem *sm, int load, int data_only,
    return MDFNSS_StateActionOptional(sm, load, data_only, fields, "PMEM");
 }
 
+/* What of a memory a state's load changed, by page: loads compare before
+ * they write (MDFNSTATE_DIFF), as a state of a frame ago has most of it as it
+ * is. */
+#define STATE_PAGE 4096u
+static uint16_t state_pages[PSX_RAM_WINDOW_SIZE / STATE_PAGE];
+
+static void state_pages_begin(void)
+{
+   memset(state_pages, 0, sizeof(state_pages));
+   MDFNSS_SetDiffMap(state_pages, STATE_PAGE);
+}
+
+/* The dynarec's code goes where the memory it is from has changed. Only for a
+ * state of this instance's own: with another all of it does, in
+ * CPU_StateAction(). */
+static void state_pages_end(uint32_t addr, uint32_t size, bool own)
+{
+   MDFNSS_SetDiffMap(NULL, 0);
+#ifdef HAVE_LIGHTREC
+   if (own)
+   {
+      uint32_t i;
+      for (i = 0; i < size / STATE_PAGE; i++)
+      {
+         const uint16_t e = state_pages[i];
+         if (e & MDFNSS_DIFF_CHANGED)
+            CPU_LightrecClear(addr + i * STATE_PAGE
+                  + MDFNSS_DIFF_FIRST(e) * MDFNSS_DIFF_BLOCK,
+                  (MDFNSS_DIFF_LAST(e) - MDFNSS_DIFF_FIRST(e) + 1)
+                  * (MDFNSS_DIFF_BLOCK / 4));
+      }
+   }
+#else
+   (void)addr;
+   (void)size;
+   (void)own;
+#endif
+}
+
+static bool state_page_clear(const uint8_t *page)
+{
+   uint64_t any = 0;
+   uint32_t i;
+   for (i = 0; i < STATE_PAGE; i += sizeof(any))
+   {
+      uint64_t v;
+      memcpy(&v, page + i, sizeof(v));
+      any |= v;
+   }
+   return !any;
+}
+
 static int MainStateAction(StateMem *sm, int load, int data_only, bool probe)
 {
    SFORMAT StateRegs[] =
@@ -5232,7 +5284,7 @@ static int MainStateAction(StateMem *sm, int load, int data_only, bool probe)
       SFVAR(CD_SelectedDisc),
       SFARRAYN((uint8_t *)compatibility_disc_serial,
             sizeof(compatibility_disc_serial), "CompatibilityDiscSerial"),
-      SFARRAYN(MainRAM->data8, MainRAM->size, "MainRAM.data8"),
+      { MainRAM->data8, MainRAM->size, MDFNSTATE_DIFF, "MainRAM.data8" },
       SFARRAY32(SysControl.Regs, 9),
       SFVAR(PSX_PRNG.lcgo),
       SFVAR(PSX_PRNG.x),
@@ -5258,6 +5310,7 @@ static int MainStateAction(StateMem *sm, int load, int data_only, bool probe)
 int StateAction(StateMem *sm, int load, int data_only)
 {
    int ret;
+   const bool own = load && state_same_instance();
 
    /* a state of a game with patches made with free code open, the
     * console's own time kept or pictures of a patch's is read with the
@@ -5268,7 +5321,11 @@ int StateAction(StateMem *sm, int load, int data_only)
             || MDFNSS_HasSection(sm, "GPUSTOCK")
             || MDFNSS_HasSection(sm, "PMPIC")))
       CPU_SetFreeCapable(true);
+   if (load)
+      state_pages_begin();
    ret = MainStateAction(sm, load, data_only, false);
+   if (load)
+      state_pages_end(0x80000000u, MainRAM->size, own);
 
    /* Call SetDisc() BEFORE we load CDC state, since SetDisc() has emulation side effects.
     * We might want to clean this up in the future. */
@@ -5316,6 +5373,7 @@ int StateAction(StateMem *sm, int load, int data_only)
 
    /* TODO: Remember to increment dirty count in memory card state loading routine. */
 
+   CPU_SetStateKeepsCode(own);
    ret &= CPU_StateAction(PSX_CPU, sm, load, data_only);
    ret &= DMA_StateAction(sm, load, data_only);
    ret &= TIMER_StateAction(sm, load, data_only);
@@ -5348,14 +5406,12 @@ int StateAction(StateMem *sm, int load, int data_only)
       int pic_ok = GPU_PictureStateAction(sm, load, data_only,
             !state_managed() && !state_netplay(), state_same_instance());
       SFORMAT PmemData[3];
+      uint32_t at;
 
       ret &= free_ok;
       ret &= pic_ok;
       if (load)
-      {
          extent = 0;
-         memset(PatchMem->data8, 0, PSX_PATCH_MEM_SIZE);
-      }
       else if (sm->sizing)
          /* retro_serialize_size(): the most it can be, so the size a
           * frontend sizes its buffers by once holds every later state */
@@ -5363,12 +5419,12 @@ int StateAction(StateMem *sm, int load, int data_only)
       else
       {
          extent = PSX_PATCH_MEM_SIZE;
-         while (extent && !PatchMem->data8[extent - 1])
-            extent--;
-         extent = (extent + 0xFFF) & ~0xFFFu;
+         while (extent && state_page_clear(PatchMem->data8 + extent
+                  - STATE_PAGE))
+            extent -= STATE_PAGE;
       }
       ret &= patch_memory_extent(sm, load, data_only, &extent);
-      if (extent > PSX_PATCH_MEM_SIZE || (extent & 0xFFF))
+      if (extent > PSX_PATCH_MEM_SIZE || extent % STATE_PAGE)
          extent = 0;
       /* the size, so the section always has something in it */
       PmemData[0].v     = &size;
@@ -5377,11 +5433,27 @@ int StateAction(StateMem *sm, int load, int data_only)
       PmemData[0].name  = "size";
       PmemData[1].v     = PatchMem->data8;
       PmemData[1].size  = extent;
-      PmemData[1].flags = 0;
+      PmemData[1].flags = MDFNSTATE_DIFF;
       PmemData[1].name  = "data";
       memset(&PmemData[2], 0, sizeof(SFORMAT));
+      if (load)
+      {
+         state_pages_begin();
+         /* what the state has nothing for is clear */
+         if (!MDFNSS_StateFieldSizeMatches(sm, PmemData, "PMEMD", "data"))
+            extent = PmemData[1].size = 0;
+         for (at = extent; at < PSX_PATCH_MEM_SIZE; at += STATE_PAGE)
+            if (!state_page_clear(PatchMem->data8 + at))
+            {
+               memset(PatchMem->data8 + at, 0, STATE_PAGE);
+               state_pages[at / STATE_PAGE] = MDFNSS_DIFF_CHANGED
+                  | ((STATE_PAGE / MDFNSS_DIFF_BLOCK - 1) << 7);
+            }
+      }
       ret &= MDFNSS_StateActionOptional(sm, load, data_only, PmemData,
             "PMEMD");
+      if (load)
+         state_pages_end(PSX_PATCH_MEM_BASE, PSX_PATCH_MEM_SIZE, own);
    }
 
    /* What the devices' spans left over under a CPU overclock: a section of
