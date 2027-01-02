@@ -5214,6 +5214,7 @@ static void CDSelect(void)
 
 static bool state_managed(void);
 static bool state_same_instance(void);
+static bool state_second_instance(void);
 static bool state_of_user(void);
 static bool state_netplay(void);
 
@@ -5236,14 +5237,15 @@ static void state_pages_begin(void)
    MDFNSS_SetDiffMap(state_pages, STATE_PAGE);
 }
 
-/* The dynarec's code goes where the memory it is from has changed. Only for a
- * state of this instance's own: with another all of it does, in
+/* The dynarec's code goes where the memory it is from has changed, for the
+ * states a frontend loads all the time: run-ahead's, in this instance or
+ * another, and netplay's. With one that a user loads all of it does, in
  * CPU_StateAction(). */
-static void state_pages_end(uint32_t addr, uint32_t size, bool own)
+static void state_pages_end(uint32_t addr, uint32_t size, bool again)
 {
    MDFNSS_SetDiffMap(NULL, 0);
 #ifdef HAVE_LIGHTREC
-   if (own)
+   if (again)
    {
       uint32_t i;
       for (i = 0; i < size / STATE_PAGE; i++)
@@ -5259,7 +5261,7 @@ static void state_pages_end(uint32_t addr, uint32_t size, bool own)
 #else
    (void)addr;
    (void)size;
-   (void)own;
+   (void)again;
 #endif
 }
 
@@ -5310,7 +5312,7 @@ static int MainStateAction(StateMem *sm, int load, int data_only, bool probe)
 int StateAction(StateMem *sm, int load, int data_only)
 {
    int ret;
-   const bool own = load && state_same_instance();
+   const bool again = load && !state_of_user();
 
    /* a state of a game with patches made with free code open, the
     * console's own time kept or pictures of a patch's is read with the
@@ -5325,7 +5327,7 @@ int StateAction(StateMem *sm, int load, int data_only)
       state_pages_begin();
    ret = MainStateAction(sm, load, data_only, false);
    if (load)
-      state_pages_end(0x80000000u, MainRAM->size, own);
+      state_pages_end(0x80000000u, MainRAM->size, again);
 
    /* Call SetDisc() BEFORE we load CDC state, since SetDisc() has emulation side effects.
     * We might want to clean this up in the future. */
@@ -5373,7 +5375,7 @@ int StateAction(StateMem *sm, int load, int data_only)
 
    /* TODO: Remember to increment dirty count in memory card state loading routine. */
 
-   CPU_SetStateKeepsCode(own);
+   CPU_SetStateKeepsCode(again);
    ret &= CPU_StateAction(PSX_CPU, sm, load, data_only);
    ret &= DMA_StateAction(sm, load, data_only);
    ret &= TIMER_StateAction(sm, load, data_only);
@@ -5453,7 +5455,7 @@ int StateAction(StateMem *sm, int load, int data_only)
       ret &= MDFNSS_StateActionOptional(sm, load, data_only, PmemData,
             "PMEMD");
       if (load)
-         state_pages_end(PSX_PATCH_MEM_BASE, PSX_PATCH_MEM_SIZE, own);
+         state_pages_end(PSX_PATCH_MEM_BASE, PSX_PATCH_MEM_SIZE, again);
    }
 
    /* What the devices' spans left over under a CPU overclock: a section of
@@ -5924,6 +5926,14 @@ static bool state_same_instance(void)
    return environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &context)
       && (context == RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE
        || context == RETRO_SAVESTATE_CONTEXT_SAME_INSTANCE_MANAGED);
+}
+
+/* A state for run-ahead's other instance of this core */
+static bool state_second_instance(void)
+{
+   int context = RETRO_SAVESTATE_CONTEXT_NORMAL;
+   return environ_cb(RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT, &context)
+      && context == RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_BINARY;
 }
 
 /* A netplay state: its checksum is checked against the other peers' */
@@ -9426,12 +9436,13 @@ bool retro_serialize(void *data, size_t size)
 
    /* The rest of the buffer is zeroed, not left as it was: the same moment
     * saves the same bytes, whatever the buffer held before. Of a state that
-    * nothing but this instance reads, only the next section's name, which is
+    * nothing but this instance or run-ahead's other reads, only the next section's name, which is
     * where a load stops looking. */
    if (ret && st.len < size)
    {
       size_t rest = size - st.len;
-      if (rest > STATE_SECTION_NAME && state_same_instance())
+      if (rest > STATE_SECTION_NAME
+            && (state_same_instance() || state_second_instance()))
          rest = STATE_SECTION_NAME;
       memset((uint8_t*)data + st.len, 0, rest);
    }

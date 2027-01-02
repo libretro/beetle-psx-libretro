@@ -27,6 +27,10 @@
  *   LRHOST_SYS: the system directory.
  *   LRHOST_AHEAD: after each frame this many more, from a state that is then
  *     gone back to, as a frontend that runs ahead does.
+ *   LRHOST_CONTEXT: what those states are said to be for (the number of a
+ *     RETRO_SAVESTATE_CONTEXT); run-ahead in this instance if not given.
+ *   LRHOST_SECOND: a copy of the core, which runs the frames ahead from the
+ *     first one's states, and whose program must find no error either.
  *   LRHOST_PICTURE: the last picture's hash, in hex, which it must have.
  */
 #define _GNU_SOURCE
@@ -64,6 +68,7 @@ static void set_var(const char *k, const char *v)
 }
 static int vars_updated;
 static int ahead;
+static int context = RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE;
 
 /* LRHOST_SET entries whose frame has come */
 static void apply_sets(unsigned frame)
@@ -115,7 +120,7 @@ static bool env_cb(unsigned cmd, void *data)
          if (!ahead)
             return false;
          if (data)
-            *(int *)data = RETRO_SAVESTATE_CONTEXT_RUNAHEAD_SAME_INSTANCE;
+            *(int *)data = context;
          return true;
       case RETRO_ENVIRONMENT_GET_CAN_DUPE:
          *(bool *)data = true; return true;
@@ -238,7 +243,31 @@ static uint32_t expected_sum(uint32_t iterations)
    return sum;
 }
 
-static bool run_ahead(void *core, void (*run)(void))
+/* A core from its file to its first frame, or NULL */
+static void *second_core(const char *path, const char *content,
+      const char *disc)
+{
+   struct retro_game_info info;
+   struct retro_system_av_info av;
+   void *core = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+   if (!core)
+      return NULL;
+   ((void (*)(retro_environment_t))dlsym(core, "retro_set_environment"))(env_cb);
+   ((void (*)(void))dlsym(core, "retro_init"))();
+   ((void (*)(retro_video_refresh_t))dlsym(core, "retro_set_video_refresh"))(video_cb);
+   ((void (*)(retro_input_poll_t))dlsym(core, "retro_set_input_poll"))(input_poll_cb);
+   ((void (*)(retro_input_state_t))dlsym(core, "retro_set_input_state"))(input_state_cb);
+   ((void (*)(retro_audio_sample_t))dlsym(core, "retro_set_audio_sample"))(audio_cb);
+   ((void (*)(retro_audio_sample_batch_t))dlsym(core, "retro_set_audio_sample_batch"))(audio_batch_cb);
+   memset(&info, 0, sizeof(info));
+   info.path = disc ? disc : content;
+   if (!((bool (*)(const struct retro_game_info *))dlsym(core, "retro_load_game"))(&info))
+      return NULL;
+   ((void (*)(struct retro_system_av_info *))dlsym(core, "retro_get_system_av_info"))(&av);
+   return core;
+}
+
+static bool run_ahead(void *core, void (*run)(void), void *second)
 {
    size_t (*size)(void) = dlsym(core, "retro_serialize_size");
    bool (*save)(void *, size_t) = dlsym(core, "retro_serialize");
@@ -247,6 +276,11 @@ static bool run_ahead(void *core, void (*run)(void))
    static size_t room;
    size_t now = size();
    int n;
+   if (second)
+   {
+      load = dlsym(second, "retro_unserialize");
+      run  = dlsym(second, "retro_run");
+   }
    if (now > room)
    {
       free(state);
@@ -254,6 +288,18 @@ static bool run_ahead(void *core, void (*run)(void))
    }
    if (!state || !save(state, now))
       return false;
+   if (second)
+   {
+      void *(*memory)(unsigned) = dlsym(second, "retro_get_memory_data");
+      uint32_t error;
+      if (!load(state, now))
+         return false;
+      for (n = 0; n < ahead; n++)
+         run();
+      memcpy(&error, (uint8_t *)memory(RETRO_MEMORY_SYSTEM_RAM)
+            + RESULT_OFFSET + 8, 4);
+      return !error;
+   }
    for (n = 0; n < ahead; n++)
       run();
    return load(state, now);
@@ -263,7 +309,7 @@ int main(int argc, char **argv)
 {
    const char *core_path, *content, *mode = "execute";
    const char *disc = getenv("LRHOST_DISC");
-   void *core;
+   void *core, *second = NULL;
    unsigned frames, i;
    const uint8_t *ram;
    uint32_t sum, count, want, error = 0;
@@ -349,13 +395,19 @@ int main(int argc, char **argv)
                (uint8_t *)retro_get_memory_data_fn(RETRO_MEMORY_SYSTEM_RAM)))
       { fprintf(stderr, "[lrhost] no program in %s\n", content); return 3; }
 
+      if (getenv("LRHOST_CONTEXT"))
+         context = atoi(getenv("LRHOST_CONTEXT"));
+      if (getenv("LRHOST_SECOND")
+            && !(second = second_core(getenv("LRHOST_SECOND"), content, disc)))
+      { fprintf(stderr, "[lrhost] no second core\n"); return 3; }
+
       for (i = 0; i < frames; i++)
       {
          apply_sets(i);
          hash_now = i + 1 == frames;
          retro_run_fn();
          hash_now = 0;
-         if (ahead && !run_ahead(core, retro_run_fn))
+         if (ahead && !run_ahead(core, retro_run_fn, second))
          { fprintf(stderr, "[lrhost] FAIL: a state at frame %u\n", i); return 1; }
       }
 
@@ -372,6 +424,12 @@ int main(int argc, char **argv)
               mode, frames, count, sum, want, picture);
    }
 
+   if (second)
+   {
+      ((void (*)(void))dlsym(second, "retro_unload_game"))();
+      ((void (*)(void))dlsym(second, "retro_deinit"))();
+      dlclose(second);
+   }
    { void (*f)(void) = dlsym(core, "retro_unload_game"); if (f) f(); }
    { void (*f)(void) = dlsym(core, "retro_deinit"); if (f) f(); }
    dlclose(core);
