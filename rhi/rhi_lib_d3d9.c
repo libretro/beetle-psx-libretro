@@ -1724,16 +1724,23 @@ static void rhi_d3d9_limits(struct rhi_d3d9_draw_vertex *v, unsigned count, int 
    }
 }
 
-/* What the device draws nothing of: a field's lines only, a drawing area
- * past the last row, which is the first one again to the GPU, and what is
- * averaged with what is there and tested against the mask bit, for which
- * no blending does. @blend is how the command's pixels go on what is there. */
+/* The GPU draws on the lines of one field alone, maybe. The device draws on
+ * all, as the other renderers do: a picture at 480 lines that is of one
+ * moment. VRAM has the other lines as they were a field ago. */
+static bool rhi_d3d9_field_drawn(const PS_GPU *g)
+{
+   return (g->DisplayMode & 0x24) == 0x24;
+}
+
+/* What the device draws nothing of: a drawing area past the last row, which
+ * is the first one again to the GPU, and what is averaged with what is there
+ * and tested against the mask bit, for which no blending does. @blend is how the command's pixels go on what is there. */
 static bool rhi_d3d9_drawing_taken(const PS_GPU *g, unsigned blend)
 {
    if (blend != RHI_D3D9_OVER || g->MaskEvalAND)
       if (!rhi_d3d9.d3d9_blends || (blend == RHI_D3D9_AVERAGE && g->MaskEvalAND))
          return false;
-   return (g->DisplayMode & 0x24) != 0x24 && g->ClipY1 < RHI_D3D9_VRAM_H;
+   return g->ClipY1 < RHI_D3D9_VRAM_H;
 }
 
 static struct rhi_d3d9_area rhi_d3d9_drawing_area(const PS_GPU *g)
@@ -2160,7 +2167,7 @@ static void rhi_d3d9_line(const PS_GPU *g, uint32_t cc, bool cont, const uint32_
    bounds = rhi_d3d9_bounds(end, 2);
    if (bounds.area_x1 - bounds.area_x0 >= 1024 || bounds.area_y1 - bounds.area_y0 >= 512)
       return;
-   if ((!rhi_d3d9_on_grid() || rhi_d3d9.d3d9_wide) && rhi_d3d9_drawing_taken(g, blend))
+   if ((!rhi_d3d9_on_grid() || rhi_d3d9.d3d9_wide || rhi_d3d9_field_drawn(g)) && rhi_d3d9_drawing_taken(g, blend))
    {
       const bool wide = bounds.area_x1 - bounds.area_x0 > bounds.area_y1 - bounds.area_y0;
       float length, slant, from = 0.0f;
@@ -2225,7 +2232,7 @@ static void rhi_d3d9_fill(const PS_GPU *g, const uint32_t *cb)
                | (((cb[0] >> 11) & 0x1f) << 5) | (((cb[0] >> 19) & 0x1f) << 10)));
    }
 #endif
-   if (x + width <= RHI_D3D9_VRAM_W && y + height <= RHI_D3D9_VRAM_H && (g->DisplayMode & 0x24) != 0x24)
+   if (x + width <= RHI_D3D9_VRAM_W && y + height <= RHI_D3D9_VRAM_H)
    {
       static const struct rhi_d3d9_area all = { 0, 0, RHI_D3D9_VRAM_W, RHI_D3D9_VRAM_H };
       struct rhi_d3d9_area bounds;

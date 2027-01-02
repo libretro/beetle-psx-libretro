@@ -1166,6 +1166,13 @@ two lane9gl d3d9-replaced-reset "$R9;${P}_internal_resolution=4x" page9/hd 8 D3D
 # it blends over the same pixels each time, and roundings add up.)
 mix9 mix9again tex+rects+semi+again 5
 two lane9gl d3d9-sent-again-4x "$Q;${P}_internal_resolution=4x;${P}_depth=32bpp;${P}_filter=bilinear" mix9again 8
+# At 480 lines the GPU draws on those of one field alone. The device draws on
+# all of them, as the OpenGL renderer does: a scene drawn once is all there.
+python3 tools/glhost/gen_mix_exe.py "$T/field9.exe" gouraud+semi+line+field 7
+python3 tools/glhost/gen_mix_exe.py "$T/field9tex.exe" tex+semi+gouraud+field 8
+two lane9gl d3d9-480i "$Q;${P}_internal_resolution=1x(native)" field9 "16 40"
+two lane9gl d3d9-480i-4x "$Q;${P}_internal_resolution=4x" field9 "16 2500"
+two lane9gl d3d9-480i-textured "$Q;${P}_internal_resolution=1x(native)" field9tex "16 40"
 # A copy down over itself has the rows it has just made copied again, at the
 # internal resolution.
 mix9 mix9copies gouraud+copy 5

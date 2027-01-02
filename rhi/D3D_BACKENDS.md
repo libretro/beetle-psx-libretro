@@ -443,7 +443,10 @@ The order of work:
    the device draws, at the internal resolution, or rows brought over from
    the software rasterizer's VRAM. The rasterizer still runs every
    command, so its VRAM stays the truth and any command can be left to it:
-   drawing in 480i, and what the points below say. The list is gone
+   what the points below say. At 480 lines the GPU draws on those of one
+   field alone and VRAM has half of each picture; the device draws on all
+   lines, as the other renderers do, and what is brought over then has the
+   other field's lines as they were. The list is gone
    through before a frame; a full one is dropped and all of VRAM brought
    over.
    What is left is brought over as the rectangle the command writes in,

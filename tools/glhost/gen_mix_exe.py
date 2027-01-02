@@ -9,7 +9,8 @@ kinds asked for, joined by +. Triangles, quads and rectangles always; with
   come out the same at every internal resolution); flat2d (rectangles and
   upright quads with their texture along them, alone); late (the mask bit is not
   asked for until three quarters of it are drawn); again (drawn anew after
-  every readback, so that it goes on for as long as the content runs).
+  every readback, so that it goes on for as long as the content runs);
+  field (480 lines, interlaced: the GPU draws on those of one field).
 The top left 256x256 of VRAM is then read into RAM at 100000h over and over.
 usage: gen_mix_exe.py out.exe <kinds> [seed]
 To narrow a failure down: NP=<n> draws only the first n commands, SKIP=<list>
@@ -52,7 +53,7 @@ def wait_ready():
 li32(S1, GP0)
 gp1(0x00000000)                        # reset
 gp1(0x03000000)                        # display enable
-gp1(0x08000001)                        # 320x240 NTSC
+gp1(0x08000025 if 'field' in KIND.split('+') else 0x08000001)   # 320x240 NTSC
 gp0(0xE3000000)                        # draw area top-left
 gp0(0xE4000000 | (511 << 10) | 1023)   # draw area bottom-right
 gp0(0xE5000000)                        # draw offset
