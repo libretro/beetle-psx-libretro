@@ -9375,6 +9375,16 @@ size_t retro_serialize_size(void)
    return state_size_most + (state_managed() ? STATE_TOKEN_SIZE : 0);
 }
 
+/* Most of what is past a state is clear already, from the save before or as
+ * the frontend got it: only what is not is written. */
+static void state_rest_clear(uint8_t *at, size_t size)
+{
+   for (; size >= STATE_PAGE; at += STATE_PAGE, size -= STATE_PAGE)
+      if (!state_page_clear(at))
+         memset(at, 0, STATE_PAGE);
+   memset(at, 0, size);
+}
+
 bool UsingFastSavestates(void)
 {
    int flags;
@@ -9444,7 +9454,7 @@ bool retro_serialize(void *data, size_t size)
       if (rest > STATE_SECTION_NAME
             && (state_same_instance() || state_second_instance()))
          rest = STATE_SECTION_NAME;
-      memset((uint8_t*)data + st.len, 0, rest);
+      state_rest_clear((uint8_t*)data + st.len, rest);
    }
 
    if (!ret)

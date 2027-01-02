@@ -4191,6 +4191,9 @@ int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels,
 {
    static uint32_t magic, counter, bytes, shown[2];
    static uint32_t size = PM_PIC_DATA_MAX;
+   /* what the pictures have in a state's size: nothing but with the software
+    * renderer, as no other's have pixels there */
+   static uint32_t room;
    static uint32_t gen_lo[PM_PIC_SLOTS], gen_hi[PM_PIC_SLOTS];
    static uint32_t present[PM_PIC_SLOTS], wh[PM_PIC_SLOTS];
    static uint32_t flags[PM_PIC_SLOTS], at[PM_PIC_SLOTS];
@@ -4230,6 +4233,10 @@ int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels,
    Data[1].name  = "data";
    memset(&Data[2], 0, sizeof(SFORMAT));
 
+   if (sm->sizing)
+      room = pixels && rhi_intf_is_type() == RHI_SOFTWARE
+         ? PM_PIC_DATA_MAX : 0;
+
    if (!load)
    {
       if (!sm->sizing && !pm_pic.used)
@@ -4261,7 +4268,7 @@ int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels,
          if (     sm->sizing || !pixels || !s->valid || !e || !pm_pic.stage
                || rhi_intf_is_type() != RHI_SOFTWARE
                || ((s->present - pm_pic.counter) & 0xFFFFFF) >= 0x800000
-               || bytes + n > PM_PIC_DATA_MAX)
+               || bytes + n > room)
             continue;
          for (py = 0; py < s->h; py++)
          {
@@ -4277,8 +4284,8 @@ int GPU_PictureStateAction(StateMem *sm, int load, int data_only, bool pixels,
          at[i]  = bytes;
          bytes += n;
       }
-      if (sm->sizing && pixels)
-         bytes = PM_PIC_DATA_MAX;
+      if (sm->sizing)
+         bytes = room;
       ret &= MDFNSS_StateAction(sm, load, data_only, Regs, "PMPIC");
       if (bytes && (pm_pic.stage || sm->sizing))
       {

@@ -1117,6 +1117,76 @@ void CPU_Power(PS_CPU *self)
 #endif
 }
 
+/* What a state has of cpu_keep_ram: the pages that are not as RAM has them
+ * now, a bit each and then the pages. A patch's sections write to some 60 at
+ * the most; room is kept for KEEP_PAGES, as a frontend's buffers have all the
+ * room there is in every state. Of more, a state has all of the RAM, if the
+ * buffer has room. */
+#define KEEP_PAGES 256
+
+static int cpu_keep_state(StateMem *sm, const unsigned load,
+      const bool data_only)
+{
+   static uint32_t map[PSX_RAM_WINDOW_SIZE / 0x1000 / 32];
+   static SFORMAT  page_data[KEEP_PAGES + 1];
+   static char     page_name[KEEP_PAGES][4];
+   static const char digits[] = "0123456789abcdef";
+   const uint32_t pages = (uint32_t)(MainRAM->size >> 12);
+   SFORMAT KeepMap[] =
+   {
+      SFARRAY32N(map, sizeof(map) / sizeof(map[0]), "map"),
+      SFEND
+   };
+   SFORMAT KeepRAM[] =
+   {
+      SFARRAY(cpu_keep_ram, MainRAM->size),
+      SFEND
+   };
+   uint32_t page, n = 0;
+   int ret = 1;
+
+   if (load)
+   {
+      if (!MDFNSS_HasSection(sm, "CPUKEEPM"))
+         return MDFNSS_StateActionOptional(sm, load, data_only, KeepRAM,
+               "CPUKEEPR");
+      memcpy(cpu_keep_ram, MainRAM->data8, MainRAM->size);
+   }
+   else
+   {
+      memset(map, 0, sizeof(map));
+      for (page = 0; page < pages && !sm->sizing; page++)
+         if (memcmp(cpu_keep_ram + (page << 12), MainRAM->data8
+                  + (page << 12), 0x1000))
+         {
+            map[page >> 5] |= 1u << (page & 31);
+            n++;
+         }
+      if (n > KEEP_PAGES)
+         return MDFNSS_StateAction(sm, load, data_only, KeepRAM,
+               "CPUKEEPR");
+   }
+   ret &= MDFNSS_StateAction(sm, load, data_only, KeepMap, "CPUKEEPM");
+
+   for (page = 0, n = 0; page < pages && n < KEEP_PAGES; page++)
+      if (sm->sizing || (map[page >> 5] & (1u << (page & 31))))
+      {
+         page_name[n][0]    = digits[page >> 8];
+         page_name[n][1]    = digits[(page >> 4) & 15];
+         page_name[n][2]    = digits[page & 15];
+         page_name[n][3]    = 0;
+         page_data[n].v     = cpu_keep_ram + (page << 12);
+         page_data[n].size  = 0x1000;
+         page_data[n].flags = 0;
+         page_data[n].name  = page_name[n];
+         n++;
+      }
+   memset(&page_data[n], 0, sizeof(page_data[n]));
+   if (n)
+      ret &= MDFNSS_StateAction(sm, load, data_only, page_data, "CPUKEEPP");
+   return ret;
+}
+
 /* Free code being run (nearly always, in a patch's wait) or a free
  * section, the pipeline as it was when free code was entered, and what a
  * section puts back at its close. One section of the state for both CPU
@@ -1149,11 +1219,6 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
       SFVAR(cpu_later),
       SFEND
    };
-   SFORMAT KeepRAM[] =
-   {
-      SFARRAY(cpu_keep_ram, MainRAM->size),
-      SFEND
-   };
    /* (a patch may yet be switched on) */
    if (!cpu_free_capable && !sm->sizing)
       return 1;
@@ -1171,8 +1236,7 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
       ret &= MDFNSS_StateActionOptional(sm, load, data_only, FreeRegs,
             "CPUFREE");
       if (cpu_keep && cpu_keep_ram)
-         ret &= MDFNSS_StateActionOptional(sm, load, data_only, KeepRAM,
-               "CPUKEEPR");
+         ret &= cpu_keep_state(sm, load, data_only);
       else
          cpu_keep = false;
       cpu_later_drop();
@@ -1191,8 +1255,7 @@ int CPU_FreeStateAction(StateMem *sm, const unsigned load, const bool data_only)
          /* all of it, as a state has it */
          if (!sm->sizing)
             cpu_keep_complete();
-         ret &= MDFNSS_StateAction(sm, load, data_only, KeepRAM,
-               "CPUKEEPR");
+         ret &= cpu_keep_state(sm, load, data_only);
       }
    }
    return ret;

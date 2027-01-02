@@ -3800,6 +3800,9 @@ static int pmem_test(const char *core_path, const char *serial,
    check(size && size == size0,
          "a frontend taking variable-size states is given one size, the"
          " most patch memory can take, before and after it is used");
+   check(size <= 2 * 1024 * 1024 + 8900 * 1000,
+         "which is not that of the RAM twice: a section's has room for the"
+         " pages it changed");
    st   = (uint8_t *)malloc(size ? size : 1);
    check(st && c.serialize(st, size), "a state is saved");
    c1 = pmem_count(ram);
