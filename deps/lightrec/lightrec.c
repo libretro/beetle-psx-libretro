@@ -2371,7 +2371,7 @@ union code lightrec_read_opcode(struct lightrec_state *state, u32 pc)
 		return (union code) (u32)LIGHTREC_OPCODE_NONE;
 
 	code = (u32 *)host;
-	return (union code) LE32TOH(*code);
+	return opcode_from_ram(*code);
 }
 
 void lightrec_free_opcode_list(struct lightrec_state *state, struct opcode *ops)
@@ -2390,7 +2390,7 @@ static unsigned int lightrec_get_mips_block_len(const u32 *src, unsigned int lim
 	bool in_ds = false;
 
 	for (i = 1; i <= limit; i++) {
-		c.opcode = LE32TOH(*src++);
+		c = opcode_from_ram(*src++);
 
 		if (is_syscall(c))
 			return i;
@@ -2461,7 +2461,7 @@ static struct opcode * lightrec_disassemble(struct lightrec_state *state,
 	list->nb_ops = (u16) length;
 
 	for (i = 0; i < length; i++) {
-		list->ops[i].opcode = LE32TOH(src[i]);
+		list->ops[i].c = opcode_from_ram(src[i]);
 		if (unlikely(opcode_is_none(list->ops[i].c)))
 			list->ops[i].opcode = LIGHTREC_OPCODE_NONE;
 		/* The exception of one in a delay slot is the branch's: that is

@@ -598,6 +598,46 @@ void lightrec_cp(struct lightrec_state *state, union code op);
 struct lightrec_cstate * lightrec_create_cstate(struct lightrec_state *state);
 void lightrec_free_cstate(struct lightrec_cstate *cstate);
 
+/* An opcode as the compiler and the interpreter know it. The console does not
+ * look at what an opcode has no use for, where they do: the other fields of
+ * MULT, MULTU, DIV and DIVU are the registers that LO and HI are written to
+ * here, a BLEZ of a register and itself is one that is always taken, and what
+ * is below the register numbers tells a move from a command of the GTE. And
+ * there are 32 branches in REGIMM: bit 16 says which of two, and a link is made
+ * where the other four bits are 8. */
+static inline union code opcode_from_ram(u32 code)
+{
+	union code c;
+
+	c.opcode = LE32TOH(code);
+
+	switch (c.i.op) {
+	case OP_SPECIAL:
+		if ((c.r.op & ~3u) == OP_SPECIAL_MULT) {
+			c.r.rd = 0;
+			c.r.imm = 0;
+		}
+		break;
+	case OP_REGIMM:
+		c.r.rt &= (c.r.rt & 0x1e) == OP_REGIMM_BLTZAL ? 0x11 : 0x1;
+		break;
+	case OP_BLEZ:
+	case OP_BGTZ:
+		c.i.rt = 0;
+		break;
+	case OP_CP2:
+		if (!(c.r.rs & ~6u)) {
+			c.r.imm = 0;
+			c.r.op = 0;
+		}
+		break;
+	default:
+		break;
+	}
+
+	return c;
+}
+
 union code lightrec_read_opcode(struct lightrec_state *state, u32 pc);
 
 /* PGXP CPU-mode tracking.

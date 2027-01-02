@@ -45,17 +45,25 @@ def reads(w, n):
     """Whether an opcode takes register n's value (LWL and LWR are there
     for a load that has not landed)"""
     op, rs, rt = w >> 26, w >> 21 & 31, w >> 16 & 31
-    if n == rs and not (op == 15 or op == 0 and w & 63 in (0, 2, 3, 16, 18)):
+    if n == rs and not (op in (15, 18) or op == 0 and w & 63 in (0, 2, 3, 16, 18)):
         return True
     return n == rt and (op == 0 and w & 63 not in (16, 17, 18, 19)
-                        or op in (4, 5) or op >= 40)
+                        or op in (4, 5) or op >= 40
+                        or op == 18 and not gte_read(w))
+
+def gte(move, t, d):
+    """MFC2, CFC2, MTC2 or CTC2 (0, 2, 4, 6)"""
+    return 18 << 26 | move << 21 | t << 16 | d << 11
+
+def gte_read(w):
+    return w >> 26 == 18 and w >> 21 & 31 in (0, 2)
 
 def early(ops):
     """Whether an opcode reads a register right after a load to it, on any
     path"""
     branches = (1, 4, 5, 6, 7)
     for k, w in enumerate(ops):
-        if w >> 26 not in (32, 33, 34, 35, 36, 37, 38):
+        if w >> 26 not in (32, 33, 34, 35, 36, 37, 38) and not gte_read(w):
             continue
         after = [k + 1]
         if k and ops[k - 1] >> 26 in branches:
@@ -70,6 +78,7 @@ class Model:
         self.reg = [0] * 32
         self.reg[a0], self.reg[a1], self.reg[a2] = A0, DATA, DATA
         self.hi = self.lo = 0
+        self.gte = [0] * 64
         self.mem = bytearray(4 * WORDS)
 
     def word(self, address):
@@ -131,7 +140,7 @@ class Model:
                 return None, (d, v) if d else None, None
             return None, None, None
         if op in (1, 4, 5, 6, 7):
-            taken = {1: ext(rs) >= 0 if t else ext(rs) < 0, 4: rs == rt,
+            taken = {1: ext(rs) >= 0 if t & 1 else ext(rs) < 0, 4: rs == rt,
                      5: rs != rt, 6: ext(rs) <= 0, 7: ext(rs) > 0}[op]
             return simm if taken else None, None, None
         if 9 <= op <= 15:
@@ -140,6 +149,13 @@ class Model:
                  14: rs ^ imm, 15: imm << 16}[op]
             return None, (t, v), None
         if w == PATCH:
+            return None, None, None
+        if op == 18:
+            move = w >> 21 & 31
+            n = d + 32 * (move >> 1 & 1)
+            if gte_read(w):
+                return None, None, (t, self.gte[n])
+            self.gte[n] = rt
             return None, None, None
         address = rs + simm & M
         n, v = self.word(address)
@@ -165,6 +181,9 @@ class Model:
         self.mem[n:n + 4] = (v & M).to_bytes(4, "little")
         return None, None, None
 
+# REGIMM's without a link, all 30: bit 16 says which of two one is
+BRANCHES = tuple(t for t in range(32) if t & 30 != 16) + (0, 1) * 15
+
 def any_case(rnd):
     reg = lambda: rnd.choice(REGS)
     src = lambda: rnd.choice((0,) + tuple(REGS) * 2)
@@ -180,9 +199,12 @@ def any_case(rnd):
         return i(op, base, src() if op >= 40 else reg(), at)
 
     def plain():
-        n = rnd.randrange(20)
+        n = rnd.randrange(21)
         if n < 3:
             return [PATCH]
+        if n == 20:                     # of 32 bits: VXY0, and R11 and R12
+            move = rnd.choice((0, 2, 4, 6))
+            return [gte(move, reg() if move < 4 else src(), 0)]
         if n < 6:
             return [i(rnd.choice((9, 9, 10, 11, 12, 13, 14)), src(), reg(),
                       imm())]
@@ -224,6 +246,7 @@ def any_case(rnd):
     for n in range(WORDS):
         ops.append(i(43, a1, rnd.choice(REGS), 4 * n))
     ops += [r(0x11, a0, 0, 0), r(0x13, a0, 0, 0)]
+    ops += [gte(4, rnd.choice(REGS), 0), gte(6, rnd.choice(REGS), 0)]
     for _ in range(rnd.randrange(4, 10)):
         n = rnd.randrange(6)
         if n < 3:
@@ -237,7 +260,7 @@ def any_case(rnd):
             continue
         over = some(rnd.randrange(1, 4))
         op = rnd.choice((1, 4, 5, 6, 7))
-        t = {1: rnd.randrange(2), 4: src(), 5: src()}.get(op, 0)
+        t = {1: rnd.choice(BRANCHES), 4: src(), 5: src()}.get(op, 0)
         ops += [i(op, src(), t, len(over) + 1)] + slot + over
     # all of it into $v0; a load has landed by then
     ops += [0, r(0x10, 0, 0, v0), r(0x12, 0, 0, v1), r(ADDU, v0, v1, v0)]
@@ -246,9 +269,25 @@ def any_case(rnd):
         ops += [i(35, a1, v1, 4 * n), 0, r(ADDU, v0, v1, v0)]
     return ops
 
+# The fields that opcodes have no use for, of SPECIAL by function and of the
+# others by opcode: the console does not look at them
+UNUSED = {0: (21,), 2: (21,), 3: (21,), 0x10: (21, 16, 6), 0x12: (21, 16, 6),
+          0x11: (16, 11, 6), 0x13: (16, 11, 6), 0x18: (11, 6), 0x19: (11, 6),
+          0x1a: (11, 6), 0x1b: (11, 6)}
+UNUSED_OP = {6: (16,), 7: (16,), 15: (21,), 18: (0, 6)}
+
+def stray(rnd, w):
+    """The opcode, or one that does the same with other bits there"""
+    if not w or rnd.randrange(3):
+        return w
+    op, rs = w >> 26, w >> 21 & 31
+    for at in UNUSED_OP.get(op, ()) if op else UNUSED.get(w & 63, (6,)):
+        w |= rnd.choice((0, rs) + tuple(REGS)) << at
+    return w
+
 def case(rnd):
     while True:
-        ops = any_case(rnd)
+        ops = [stray(rnd, w) for w in any_case(rnd)]
         if EARLY or not early(ops):
             return ops
 
@@ -342,6 +381,8 @@ CASES = [case(rnd) for _ in range(int(sys.argv[2])
 CASES[:0] = FIXED + (FIXED_EARLY if EARLY else ())
 
 li(s7, 0x800f0000)
+li(t9, 1 << 30)                         # the GTE is on
+emit(16 << 26 | 4 << 21 | t9 << 16 | 12 << 11, 0)
 emit(r(ADDU, 0, 0, s2))
 label("loop")
 for n, ops in enumerate(CASES):

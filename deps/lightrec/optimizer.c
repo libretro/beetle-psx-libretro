@@ -567,13 +567,13 @@ static bool code_reads_register(const struct block *block,
 
 	/* The opcode is the program's next one where it was switched with
 	 * its branch, or with the load before it */
-	c.opcode = LE32TOH(block->code[b]);
+	c = opcode_from_ram(block->code[b]);
 	if (op_flag_no_ds(block->opcode_list[b].flags) ||
 	    opcode_has_load_delay(c))
 		b++;
 
 	for (a++; a <= b && a < block->nb_ops; a++) {
-		c.opcode = LE32TOH(block->code[a]);
+		c = opcode_from_ram(block->code[a]);
 		if (opcode_read_mask(c) & BIT(reg))
 			return true;
 	}
