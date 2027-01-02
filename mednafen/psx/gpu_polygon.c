@@ -1973,6 +1973,138 @@ GPU_DRAW_LOCAL const gpu_wide_fn gpu_wide_fns[3][5][2] =
 #endif /* GPU_DRAW_PART */
 #endif
 
+/* A span that steps a texel a pixel within one row of the texture, as flat
+ * pictures at the console's size do, goes through whole lines of the texture
+ * cache. Their texels go to buf as they are, in front of the span's first one
+ * too, so that each line's go to whole places. Returns where that one is,
+ * with 16 of 0 after the last of the n, no more than GPU_ALONG_TEXELS. */
+#define GPU_ALONG_TEXELS 128
+#define GPU_ALONG_BUFFER (16 + GPU_ALONG_TEXELS + 16 + 16)
+
+GPU_SPAN_INLINE const uint16_t *gpu_texels_along(PS_GPU *gpu, uint16_t *buf,
+      const uint32_t u, const uint32_t v, const int32_t n, const int MO_LIT)
+{
+   const uint32_t in_line = (16u >> MO_LIT) - 1;
+   const uint32_t row     = ((v & gpu->SUCV.TWY_AND) + gpu->SUCV.TWY_ADD) << 10;
+   const uint16_t *clut   = gpu->CLUT_Cache;
+   uint16_t *const first  = buf + (u & in_line);
+   uint16_t *const end    = first + n;
+   uint16_t *to           = buf;
+   uint32_t at            = u & ~in_line;
+
+   do
+   {
+      const uint32_t line = row + (((((at & 0xFF) + gpu->SUCV.TWX_ADD)
+                  >> (2 - MO_LIT))) & 1020u);
+      const struct TexCache_t *c = gpu_texel_line(gpu, line, MO_LIT, 0);
+
+      if (MO_LIT == 2)
+         memcpy(to, c->Data, sizeof(c->Data));
+      else if (MO_LIT == 1)
+      {
+         const uint8_t *b = (const uint8_t*)c->Data;
+         int k;
+         for (k = 0; k < 8; k++)
+#ifdef MSB_FIRST
+            to[k] = clut[b[k ^ 1]];
+#else
+            to[k] = clut[b[k]];
+#endif
+      }
+      else
+      {
+         int k;
+         for (k = 0; k < 16; k++)
+            to[k] = clut[(c->Data[k >> 2] >> ((k & 3) * 4)) & 0xF];
+      }
+      to += in_line + 1;
+      at += in_line + 1;
+   } while (to < end);
+   gpu->last_tex_c = NULL; /* its entry may hold another line now */
+   memset(end, 0, 16 * sizeof(*end));
+   return first;
+}
+static NO_INLINE const uint16_t *gpu_texels_along_MO0(PS_GPU *gpu, uint16_t *buf,
+      uint32_t u, uint32_t v, int32_t n)
+{
+   return gpu_texels_along(gpu, buf, u, v, n, 0);
+}
+static NO_INLINE const uint16_t *gpu_texels_along_MO1(PS_GPU *gpu, uint16_t *buf,
+      uint32_t u, uint32_t v, int32_t n)
+{
+   return gpu_texels_along(gpu, buf, u, v, n, 1);
+}
+static NO_INLINE const uint16_t *gpu_texels_along_MO2(PS_GPU *gpu, uint16_t *buf,
+      uint32_t u, uint32_t v, int32_t n)
+{
+   return gpu_texels_along(gpu, buf, u, v, n, 2);
+}
+#ifdef GPU_TABLE_WALK
+/* gpu_texels_along() for texels of 4 bits, a line's 16 looked up at once */
+GPU_TABLE_TARGET static NO_INLINE const uint16_t *gpu_texels_along_table(
+      PS_GPU *gpu, uint16_t *buf, uint32_t u, uint32_t v, int32_t n)
+{
+   const uint32_t row    = ((v & gpu->SUCV.TWY_AND) + gpu->SUCV.TWY_ADD) << 10;
+   uint16_t *const first = buf + (u & 15);
+   uint16_t *const end   = first + n;
+   uint16_t *to          = buf;
+   uint32_t at           = u & ~15u;
+#if defined(__SSE2__)
+   const __m128i m4      = _mm_set1_epi8(0xF);
+   __m128i clut_lo, clut_hi;
+#else
+   uint8x8x2_t clut_lo, clut_hi;
+#endif
+   GPU_CLUT_BYTES(gpu, clut_lo, clut_hi);
+
+   do
+   {
+      const uint32_t line = row + ((((at & 0xFF) + gpu->SUCV.TWX_ADD) >> 2) & 1020u);
+      const struct TexCache_t *c = gpu_texel_line(gpu, line, 0, 0);
+      {
+#if defined(__SSE2__)
+         const __m128i two = _mm_loadl_epi64((const __m128i*)c->Data);
+         const __m128i b   = _mm_unpacklo_epi8(_mm_and_si128(two, m4),
+               _mm_and_si128(_mm_srli_epi16(two, 4), m4));
+         const __m128i lo  = _mm_shuffle_epi8(clut_lo, b);
+         const __m128i hi  = _mm_shuffle_epi8(clut_hi, b);
+         _mm_storeu_si128((__m128i*)&to[0], _mm_unpacklo_epi8(lo, hi));
+         _mm_storeu_si128((__m128i*)&to[8], _mm_unpackhi_epi8(lo, hi));
+#else
+         const uint8x8_t   two = vld1_u8((const uint8_t*)c->Data);
+         const uint8x8x2_t b   = vzip_u8(vand_u8(two, vdup_n_u8(0xF)),
+               vshr_n_u8(two, 4));
+         int h;
+         for (h = 0; h < 2; h++)
+         {
+            uint8x8x2_t c8;
+            c8.val[0] = vtbl2_u8(clut_lo, b.val[h]);
+            c8.val[1] = vtbl2_u8(clut_hi, b.val[h]);
+            vst2_u8((uint8_t*)&to[h * 8], c8);
+         }
+#endif
+      }
+      to += 16;
+      at += 16;
+   } while (to < end);
+   gpu->last_tex_c = NULL; /* its entry may hold another line now */
+   memset(end, 0, 16 * sizeof(*end));
+   return first;
+}
+#endif
+GPU_SPAN_INLINE const uint16_t *gpu_texels_along_any(PS_GPU *gpu,
+      uint16_t *buf, const uint32_t u, const uint32_t v, const int32_t n,
+      const int MO_LIT)
+{
+#ifdef GPU_TABLE_WALK
+   if (MO_LIT == 0 && gpu_has_table)
+      return gpu_texels_along_table(gpu, buf, u, v, n);
+#endif
+   return (MO_LIT == 0) ? gpu_texels_along_MO0(gpu, buf, u, v, n)
+      : (MO_LIT == 1) ? gpu_texels_along_MO1(gpu, buf, u, v, n)
+      : gpu_texels_along_MO2(gpu, buf, u, v, n);
+}
+
 /*
  * Vectorised inner loop for the *textured* span, affine or perspective-
  * corrected, at every upscale factor.  Returns the pixels consumed: all of
@@ -2028,7 +2160,17 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
    int16x8_t      d;
 #endif
 
-   if (!texels)
+   /* (w counts where the span is long: below 2^13 no product wraps) */
+   const bool     along = !TRACK && !texels && !pct
+      && idl->du_dx == (1u << 24) && idl->dv_dx + (1u << 18) < (1u << 19)
+      && (gpu->SUCV.TWX_AND & 0xFF) == 0xFF
+      && !(gpu->SUCV.TWX_ADD & ((16u >> MO_LIT) - 1)) && w < (1 << 13)
+      && !((igp->v ^ (igp->v + idl->dv_dx * (uint32_t)(w - 1))) >> 24);
+   uint16_t       along_buf[GPU_ALONG_BUFFER];
+   const uint16_t *along_at = NULL;
+   int32_t        along_from;
+
+   if (!texels && !along)
       gpu_texel_walk_row(walk, igp, idl);
 #ifdef GPU_WIDE_SPANS
    if (!texels && w >= GPU_WIDE_LEAST && gpu_has_wide)
@@ -2055,8 +2197,15 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
             : GPU_WIDE_TEXELS;
          const int32_t in = (w - done < n) ? w - done : n;
          int32_t       i  = 0;
+         const uint16_t *from = t;
+         if (along)
+         {
+            from = gpu_texels_along_any(gpu, along_buf,
+                  (igp->u >> 24) + (uint32_t)done, igp->v >> 24, in, MO_LIT);
+            i    = n;
+         }
 #ifdef GPU_TABLE_WALK
-         if (!TRACK && walk->wide)
+         else if (!TRACK && walk->wide)
          {
             i_group *const ig = pct ? igp : NULL;
             if (MO_LIT == 0)
@@ -2082,7 +2231,7 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
          s.c[1]      = igp->g + s.d[1] * (uint32_t)done;
          s.c[2]      = igp->b + s.d[2] * (uint32_t)done;
          s.dither_at = (uint32_t)(x + done);
-         draw(&row[x + done], t, n, &s);
+         draw(&row[x + done], from, n, &s);
          done += n;
       }
       if (done >= w)
@@ -2122,6 +2271,7 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
 #endif
    }
 
+   along_from = done;
    for (; done < w; done += 8)
    {
       const int32_t bx = x + done;
@@ -2141,6 +2291,20 @@ GPU_SPAN_INLINE int DrawSpanVec_T(PS_GPU *gpu, uint16_t *row,
 #else
          t = vld1q_u16(&texels[done]);
 #endif
+      else if (along)
+      {
+         const int32_t k = (done - along_from) & (GPU_ALONG_TEXELS - 1);
+         if (!k)
+            along_at = gpu_texels_along_any(gpu, along_buf,
+                  (igp->u >> 24) + (uint32_t)done, igp->v >> 24,
+                  (w - done < GPU_ALONG_TEXELS) ? w - done : GPU_ALONG_TEXELS,
+                  MO_LIT);
+#if defined(__SSE2__)
+         t = _mm_loadu_si128((const __m128i*)&along_at[k]);
+#else
+         t = vld1q_u16(&along_at[k]);
+#endif
+      }
       else
          t = gpu_texel_walk_next(gpu, walk, n, MO_LIT, TRACK);
       if (TM_LIT && DITHER_ON && done && dither_at > 7)

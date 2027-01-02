@@ -487,7 +487,8 @@ options only while a disc that has patches is loaded.
   interlaced, with the same emulated GPU timing at each, and triangles
   through the GTE, affine and with PGXP's perspective-correct texturing,
   sprites with the time they take, lists of commands of every kind, and one
-  of copies, uploads and lines, with DMA reads of VRAM (`moves`). Needs
+  of copies, uploads and lines, with DMA reads of VRAM (`moves`), and one of
+  quads a texel a pixel (`along`). Needs
   a built core; runs an ARM build under qemu too, and an x86 one as on a
   processor without AVX2 (`RUN="qemu-x86_64 -cpu Nehalem"`).
 - `sh tools/glhost/timing_lanes.sh` - the emulated GPU's time is the same on

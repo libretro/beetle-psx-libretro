@@ -18,13 +18,14 @@
  * the probe counts how long it waited for the GPU each frame: that hash is
  * the same at every resolution, as emulated GPU timing must be.
  *
- * usage: gpu_span_test <core> <1x|2x|4x|8x|16x> [deinterlacer|moves]
+ * usage: gpu_span_test <core> <1x|2x|4x|8x|16x> [deinterlacer|moves|along]
  * With a deinterlacer's name the picture is an interlaced one of 480 lines
  * and one of 240 by turns, changing while the list is drawn,
  * and the list ends with polygons that skip the lines of the field shown.
  * With "moves" the list is another: copies in VRAM, uploads to it and lines,
  * over each other, past the ends of VRAM and under the mask test. After it
  * the probe has some of VRAM read into main RAM by DMA.
+ * With "along" it is one of textured quads that step a texel a pixel.
  * Runs in the current directory: it writes the probe EXE and an all-zero
  * BIOS image there. */
 #include <stdio.h>
@@ -95,6 +96,7 @@ struct pinned
 #define PINNED_RAM       0x5c73d533u
 #define PINNED_RAM_INTER 0x3000dfa8u
 #define PINNED_RAM_MOVES 0x2801f519u
+#define PINNED_RAM_ALONG 0xae901664u
 
 /* From the scalar renderer (an ARMv7 build without NEON), FRAMES frames. */
 static const struct pinned pins[] =
@@ -113,6 +115,9 @@ static const struct pinned pins[] =
    { "2x", "moves", 0xc521cd5cu, 0x96988d45u, PINNED_RAM_MOVES },
    { "4x", "moves", 0xc521cd5cu, 0x18dc6bc5u, PINNED_RAM_MOVES },
    { "8x", "moves", 0xc521cd5cu, 0x55322dc5u, PINNED_RAM_MOVES },
+   { "1x", "along", 0xd46a0119u, 0xde9217d5u, PINNED_RAM_ALONG },
+   { "2x", "along", 0x7353fd39u, 0x5e74b9cdu, PINNED_RAM_ALONG },
+   { "4x", "along", 0x99cf3351u, 0xa27ed96du, PINNED_RAM_ALONG },
    { "16x", "moves", 0xc521cd5cu, 0xd3cd7dc5u, PINNED_RAM_MOVES }
 };
 
@@ -121,6 +126,7 @@ static const char *resolution = "1x";
 /* A 480-line interlaced picture now and then: its deinterlacer, or NULL */
 static const char *interlaced;
 static int         moves;
+static int         along;
 static uint32_t    video_hash;
 
 /* --- probe EXE ------------------------------------------------------ */
@@ -496,6 +502,76 @@ static void build_list(void)
    w[0] = 0xE6000000u; node(w, 1);
 }
 
+/* Textured quads that step a texel a pixel, or a scaled one: as wide as they
+ * are in the texture or half that, level or a little aslant */
+static void build_along(void)
+{
+   uint32_t w[256];
+   unsigned i, j, n;
+
+   list_len = 0;
+   w[0] = 0xE1000600u;                        node(w, 1);
+   w[0] = 0xE3000000u;                        node(w, 1);
+   w[0] = 0xE4000000u | (511u << 10) | 1023u; node(w, 1);
+   w[0] = 0xE5000000u;                        node(w, 1);
+   w[0] = 0xE6000000u;                        node(w, 1);
+   for (i = 0; i < 16; i++)
+   {
+      /* noise for texels and colours, some of them 0 */
+      w[0] = 0xA0000000u;
+      w[1] = ((256u + 16u * i) << 16) | 512u;
+      w[2] = (16u << 16) | 256u;
+      node(w, 3);
+      for (j = 0; j < 2048; j += n)
+      {
+         for (n = 0; n < 128; n++)
+            w[n] = rnd(0) & (rnd(3) ? 0xFFFFFFFFu : 0xFFFF0000u);
+         node(w, n);
+      }
+   }
+   for (i = 0; i < 500; i++)
+   {
+      const int      tw    = 1 + (int)rnd(rnd(2) ? 255 : 40);
+      const int      dw    = rnd(3) ? tw : (tw + 1) / 2;
+      const int      h     = 1 + (int)rnd(24);
+      const int      u     = (int)rnd((uint32_t)(256 - tw));
+      const int      v     = (int)rnd(200);
+      const int      slope = rnd(3) ? 0 : (int)rnd(5);
+      const int      x     = (int)rnd(330) - 30, y = (int)rnd(240) - 10;
+      const uint32_t depth = rnd(3);
+      const uint32_t page  = 8u | 16u | (rnd(4) << 5) | (depth << 7);
+      const uint32_t clut  = (256u + rnd(250)) << 6 | 32u;
+      const int      shade = (int)rnd(2);
+
+      if (!rnd(3))
+      {
+         w[0] = 0xE2000000u | (rnd(4) ? 0 : rnd(0) & 0xFFFFFu);
+         node(w, 1);
+      }
+      if (!rnd(6))
+      {
+         w[0] = 0xE6000000u | rnd(4);
+         node(w, 1);
+      }
+      n      = 0;
+      w[n++] = 0x2C000000u | ((uint32_t)shade << 28) | (rnd(2) << 25)
+         | (rnd(2) << 24) | (rnd(3) ? rcol() : 0x808080u);
+      for (j = 0; j < 4; j++)
+      {
+         const int right = (int)(j & 1), down = (int)(j >> 1);
+         if (j && shade)
+            w[n++] = rcol();
+         w[n++] = xy(x + right * dw, y + down * h);
+         w[n++] = (uint32_t)(((v + down * h + right * slope) & 255) << 8)
+            | (uint32_t)((u + right * tw) & 255)
+            | (j == 0 ? clut << 16 : j == 1 ? page << 16 : 0);
+      }
+      node(w, n);
+   }
+   w[0] = 0xE2000000u; node(w, 1);
+   w[0] = 0xE6000000u; node(w, 1);
+}
+
 /* Copies, uploads and lines */
 static void build_moves(void)
 {
@@ -629,6 +705,8 @@ static int write_probe(void)
 
    if (moves)
       build_moves();
+   else if (along)
+      build_along();
    else
       build_list();
    if (interlaced)
@@ -892,12 +970,14 @@ int main(int argc, char **argv)
 
    if (argc < 3)
    {
-      fprintf(stderr, "usage: %s <core> <1x|2x|4x|8x|16x> [deinterlacer|moves]\n", argv[0]);
+      fprintf(stderr, "usage: %s <core> <1x|2x|4x|8x|16x> [deinterlacer|moves|along]\n", argv[0]);
       return 2;
    }
    resolution = argv[2];
    if (argc > 3 && !strcmp(argv[3], "moves"))
       moves = 1;
+   else if (argc > 3 && !strcmp(argv[3], "along"))
+      along = 1;
    else if (argc > 3)
       interlaced = argv[3];
    for (i = 0; i < sizeof(pins) / sizeof(pins[0]); i++)
