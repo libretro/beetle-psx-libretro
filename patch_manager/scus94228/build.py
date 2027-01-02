@@ -38,7 +38,7 @@ def build(region):
         assemble("widescreen.S", wide)
         run("ld", "-EL", "-T", "geometry.ld", "-e", "spyro_frame", obj, wide, "-o", elf)
         sections = {}
-        for section in (".text", ".widescreen"):
+        for section in (".text", ".near", ".widescreen"):
             run("objcopy", "-O", "binary", "-j", section, elf, binary)
             sections[section] = binary.read_bytes()
         entry = obj.with_name("entry.o")
@@ -72,11 +72,11 @@ def build(region):
 builds = [build(region) for region in ("us", "eu", "jp")]
 
 
-def write_header(name, section, start, end, entries):
+def code_text(name, section, start, end, entries):
     # The entry points and patch RAM layout are common to all discs.
     symbols = builds[0][1]
     entries = tuple(entries)
-    inputs = "fps.S and fps.c" if name == "fps" else f"{name}.S"
+    inputs = {"fps": "fps.S and fps.c", "near": "geometry.S"}.get(name, f"{name}.S")
     lines = [f"/* Made by build.py from {inputs}: do not edit. */",
              f"#define SPYRO_{name.upper()}_CODE 0x{symbols[start]:08X}u"]
     for entry in entries:
@@ -95,11 +95,22 @@ def write_header(name, section, start, end, entries):
             lines.append("   " + " ".join(f"0x{word:08X}u," for word in words[i:i + 6]))
         lines.append("};")
     lines.append("")
-    (source / f"{name}_code.h").write_text("\n".join(lines), encoding="ascii", newline="\n")
+    return "\n".join(lines)
 
 
-write_header("geometry", ".text", "spyro_frame", "spyro_frame_end",
-             ("spyro_geometry_param", "spyro_winding_budget", "spyro_winding_max",
+def write_header(name, *args):
+    text = code_text(name, *args)
+    if name == "geometry":
+        text += code_text("near", ".near", "spyro_close_quad", "spyro_frame_end",
+                          ("spyro_queue_quad", "spyro_queue_tri", "spyro_queue_quads",
+                           "spyro_queue_tris", "spyro_close_quad", "spyro_detail_centre",
+                           "spyro_frame_entry", "spyro_frame_end"))
+    (source / f"{name}_code.h").write_text(text, encoding="ascii", newline="\n")
+
+
+write_header("geometry", ".text", "spyro_quad", "spyro_geometry_end",
+             ("spyro_far_quad",
+              "spyro_geometry_param", "spyro_winding_budget", "spyro_winding_max",
               "spyro_arena_first", "spyro_arena_second", "spyro_arena_size",
               "spyro_quad", "spyro_triangle", "spyro_centre", "spyro_centres",
               *(f"spyro_pack_{i}" for i in range(8)), "spyro_portal",

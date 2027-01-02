@@ -4,6 +4,7 @@
  *  - which faces are split, and which of those keep the whole face's place;
  *  - a face's place in the ordering table, in an empty bucket and in one
  *    with packets, and its pieces there when others came in between;
+ *  - the texture grid of a close wall and the depth of a lower floor;
  *  - a split quad's priority at an edge with no neighbour;
  *  - an object's offset by its model;
  *  - the mark on the projection of an ordinary and of a scaled corner.
@@ -22,6 +23,7 @@ static unsigned region;
 #include "../../patch_manager/scus94228/geometry_code.h"
 
 #define CODE_WORDS (sizeof(spyro_us_geometry_code) / sizeof(uint32_t))
+#define NEAR_WORDS (sizeof(spyro_us_near_code) / sizeof(uint32_t))
 #define BLOCK      0x200000u
 
 enum
@@ -139,7 +141,8 @@ static uint32_t run(uint32_t pc)
       unsigned had = 0, had_reg = 0;
       uint32_t had_value = 0;
 
-      if (pc - SPYRO_GEOMETRY_CODE >= 4 * CODE_WORDS)
+      if (pc - SPYRO_GEOMETRY_CODE >= 4 * CODE_WORDS &&
+            pc - SPYRO_NEAR_CODE >= 4 * NEAR_WORDS)
       {
          if (loading)
             reg[loading] = loaded;
@@ -208,9 +211,9 @@ static uint32_t run(uint32_t pc)
          case 0x12:
             if (rs & 16)
                gte_command = w;
-            else if (rs == 2 && rd_ == 15)
+            else if (rs == 2 && (rd_ == 15 || rd_ == 26))
             {
-               had = 1; had_reg = rt; had_value = gte_z;
+               had = 1; had_reg = rt; had_value = rd_ == 15 ? gte_z : 256;
             }
             else
             {
@@ -259,10 +262,14 @@ static void fresh(void)
 {
    const uint32_t *code = region == 0 ? spyro_us_geometry_code
          : region == 1 ? spyro_eu_geometry_code : spyro_jp_geometry_code;
+   const uint32_t *near_code = region == 0 ? spyro_us_near_code
+         : region == 1 ? spyro_eu_near_code : spyro_jp_near_code;
    unsigned i;
    memset(mem, 0, sizeof(mem));
    for (i = 0; i < CODE_WORDS; i++)
       wr(SPYRO_GEOMETRY_CODE + 4 * i, code[i], 4);
+   for (i = 0; i < NEAR_WORDS; i++)
+      wr(SPYRO_NEAR_CODE + 4 * i, near_code[i], 4);
    for (i = 1; i < 32; i++)
       reg[i] = 0x11110000u + i * 0x101u;
    reg[0] = 0;
@@ -302,6 +309,7 @@ static void face_set(unsigned face, unsigned priority, unsigned depth)
    reg[A3] = XY(100, 90);
    reg[T5] = priority << 3;
    reg[T2] = depth << 7;
+   reg[AT] = reg[V0] = reg[V1] = reg[A0] = depth << 5;
    reg[T1] = 0;
    reg[S1] = 0x80140010u + 16 * face;
    reg[S6] = STATUS + face + 1;
@@ -461,12 +469,13 @@ static void choice_test(void)
          check(rd(STATUS + 5, 1) == (kind == 2 ? 6u : 0u), "the face's status");
          if (kind != 2)
          {
-            unsigned changed[2];
-            changed[0] = T3; changed[1] = T4;
+            unsigned changed[] = {T3, T4, T2};
             check(reg[T3] == (reg[T9] & 1), "what the game's delay slot left");
             check(reg[FP] == SPYRO_ARENA_FIRST && reg[GP] == QUEUE,
                   "nothing is queued");
-            kept(changed, 2);
+            /* The first priority has already committed to a split.
+             * Its two queues no longer need the summed depth. */
+            kept(changed, !tri && cases[i].t5 == 8 ? 3 : 2);
          }
       }
 }
@@ -572,6 +581,314 @@ static void place_test(void)
 #define VERTICES 0x80111000u
 #define VERTEX(x, y, z) ((uint32_t)(x) << 21 | (uint32_t)(y) << 10 | (uint32_t)(z))
 
+/* A lower tile with the next priority can reach in front of a
+ * higher one. The test uses opposite corners at equal offsets. */
+static void floor_test(void)
+{
+   unsigned i, j;
+   const unsigned corner[] = {AT, V0, V1, A0};
+   what = "a floor under a raised platform";
+   for (i = 0; i < 4; i++)
+      for (j = 0; j < 3; j++)
+      {
+         uint32_t pc;
+         face_start();
+         face_set(5, j == 2 ? 3 : 2, 24);
+         reg[corner[i]] += j ? 224 : 223;
+         reg[corner[i ^ 2]] -= j ? 224 : 223;
+         pc = run(SPYRO_QUAD);
+         check(pc == (j == 1 ? SPYRO_TERRAIN(0x80026d3cu)
+                     : SPYRO_TERRAIN(0x80026b74u)), "depth of the far piece");
+         check(rd(STATUS + 5, 1) == (j == 1 ? 0u : 6u), "the reserved link");
+      }
+}
+
+static void wall_test(void)
+{
+   const unsigned wall[] = {
+      VERTEX(20, 30, 40), VERTEX(50, 30, 40),
+      VERTEX(50, 30, 60), VERTEX(20, 30, 60)
+   };
+   const unsigned changed[] = {AT, V0, V1, A0, T2, T3, T4};
+   unsigned i, j;
+   what = "four texture tiles on a near wall";
+   for (i = 0; i < 8; i++)
+   {
+      uint32_t pc;
+      int split = i < 2 || i == 7;
+      face_start();
+      reg[S1] = FACE + 16;
+      reg[T9] = 0x80120003u;
+      reg[T7] = VERTICES + 16;
+      reg[T1] = i == 2 ? 16 : 0;
+      reg[T2] = i == 3 ? 515 : 516;
+      reg[T5] = i == 7 ? 0x40 : 0;
+      reg[AT] = reg[V0] = reg[V1] = reg[A0] = 129;
+      if (i == 3)
+         reg[A0] = 128;
+      if (i == 4 || i == 7)
+         wr(SPYRO_GEOMETRY_PARAM, 0, 4);
+      wr(0x80120014u, 4, 1);
+      for (j = 0; j < 4; j++)
+      {
+         wr(FACE + j, (i + j) & 3, 1);
+         wr(VERTICES + 4 * j, wall[j], 4);
+      }
+      if (i == 5)
+         wr(VERTICES, VERTEX(20, 30, 41), 4);
+      if (i == 6)
+         wr(VERTICES, VERTEX(20, 31, 40), 4);
+      pc = run(SPYRO_CLOSE_QUAD);
+      check(pc == (split ? SPYRO_TERRAIN(0x80026d3cu)
+                  : SPYRO_TERRAIN(0x80026d80u)), "which queue");
+      if (split)
+         check(reg[T3] == 1, "the sector is already in the queue");
+      kept(changed, 7);
+   }
+}
+
+/* Run both sides of the near cutoff. The game's branch has already
+ * rejected zero depth and leaves the four-corner sum in t2. */
+static void wall_grid_test(void)
+{
+   static const struct
+   {
+      const char *name;
+      unsigned height, rotation, open, mode;
+      int tapered, perspective, fine_detail, fine_near;
+   } cases[] = {
+      {"joined wall",       128, 0, 0,  0, 0, 1, 1, 1},
+      {"rotated wall",      128, 1, 0,  0, 0, 1, 1, 1},
+      {"first edge open",   128, 0, 1,  0, 0, 1, 0, 0},
+      {"second edge open",  128, 0, 2,  0, 0, 1, 0, 0},
+      {"third edge open",   128, 0, 3,  0, 0, 1, 0, 0},
+      {"fourth edge open",  128, 0, 4,  0, 0, 1, 0, 0},
+      {"movie",             128, 0, 0, 14, 0, 1, 0, 0},
+      {"tapered wall",      128, 0, 0,  0, 1, 1, 1, 1},
+      {"affine",            128, 0, 0,  0, 0, 0, 0, 1},
+      {"low ledge",          23, 0, 0,  0, 0, 1, 0, 0},
+      {"short of a bucket",  31, 0, 0,  0, 0, 1, 0, 0},
+      {"one bucket",         32, 1, 0,  0, 0, 1, 1, 1}
+   };
+   const unsigned changed[] = {AT, V0, V1, A0, T2, T3, T4};
+   unsigned i, j, near;
+
+   for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+      for (near = 0; near < 2; near++)
+      {
+         unsigned open = cases[i].open;
+         unsigned top = 40 + cases[i].height;
+         int fine = near ? cases[i].fine_near : cases[i].fine_detail;
+         uint32_t pc;
+         what = cases[i].name;
+         face_start();
+         reg[S1] = FACE + 16;
+         reg[T9] = 0x80120003u;
+         reg[T7] = VERTICES + 16;
+         reg[T1] = 0;
+         reg[T2] = near ? 4 * 319 : 4 * 320;
+         reg[AT] = reg[V0] = reg[V1] = reg[A0] = reg[T2] / 4;
+         reg[T5] = open == 1 ? 0xffe00008u : open == 2 ? 0x108u : 0xffe00108u;
+         wr(FACE + 12, reg[T5], 4);
+         wr(FACE + 8, open == 3 ? 0xffe00000u :
+               open == 4 ? 0x100u : 0xffe00100u, 4);
+         wr(SPYRO_MODE, cases[i].mode, 4);
+         wr(SPYRO_GEOMETRY_PARAM, (unsigned)cases[i].perspective << 30, 4);
+         wr(0x80120014u, 4, 1);
+         for (j = 0; j < 4; j++)
+            wr(FACE + j, (j + cases[i].rotation) & 3, 1);
+         wr(VERTICES, VERTEX(20, 30, 40), 4);
+         wr(VERTICES + 4, VERTEX(50, 30, 40), 4);
+         wr(VERTICES + 8, VERTEX(50, 30, top), 4);
+         wr(VERTICES + 12, VERTEX(20, 30, top - cases[i].tapered), 4);
+         pc = run(near ? SPYRO_CLOSE_QUAD : SPYRO_QUAD);
+         check(pc == (fine ? SPYRO_TERRAIN(0x80026d80u)
+                           : SPYRO_TERRAIN(0x80026d3cu)), "which texture grid");
+         kept(changed, 7);
+      }
+}
+
+/* A tapered bank at ordinary priority. At the boundary the shorter
+ * upright limits how far either end can lean. */
+static void bank_test(void)
+{
+   unsigned turn, lean, near;
+   what = "a sloping wall at priority zero";
+   for (turn = 0; turn < 4; turn++)
+      for (lean = 47; lean <= 48; lean++)
+         for (near = 0; near < 2; near++)
+         {
+            unsigned i;
+            uint32_t pc;
+            face_start();
+            face_set(0, 0, 10);
+            reg[S1] = FACE + 16;
+            reg[T9] = 0x80120003u;
+            reg[T7] = VERTICES + 16;
+            reg[T5] = 0xffe00100u;
+            wr(FACE + 12, reg[T5], 4);
+            wr(FACE + 8, 0xffe00100u, 4);
+            wr(0x80120014u, 4, 1);
+            for (i = 0; i < 4; i++)
+               wr(FACE + i, (i + turn) & 3, 1);
+            wr(VERTICES, VERTEX(100, 30, 40), 4);
+            wr(VERTICES + 4, VERTEX(300, 30, 40), 4);
+            wr(VERTICES + 8, VERTEX(283, 30, 135), 4);
+            wr(VERTICES + 12, VERTEX(100 - lean, 30, 168), 4);
+            pc = run(near ? SPYRO_CLOSE_QUAD : SPYRO_QUAD);
+            check(pc == (near || lean == 47 ? SPYRO_TERRAIN(0x80026d80u)
+                        : SPYRO_TERRAIN(0x80026b74u)), "wall or ordinary detail");
+            check(reg[T5] == 0xffe00100u, "original face flags");
+            if (!near && lean == 48)
+               check(reg[FP] > SPYRO_ARENA_FIRST, "reserved the normal depth");
+         }
+}
+
+/* The last whole-face test still needs the original four depths
+ * for fog if the packed vertices turn out to belong to a floor. */
+static void far_wall_test(void)
+{
+   static const struct
+   {
+      const char *name;
+      unsigned width, height, last_z, flags, mode, detail;
+   } cases[] = {
+      {"wall",           42, 60, 2200,    0, 0, 1},
+      {"last depth",     17, 33, 4095,    8, 0, 1},
+      {"flag overflow",  42, 60, 4096,    0, 0, 0},
+      {"edge on",        16, 60, 2200,    0, 0, 0},
+      {"one texel",      42, 32, 2200,    0, 0, 0},
+      {"no split",       42, 60, 2200, 0x80, 0, 0},
+      {"no detail",      42, 60, 2200, 0x40, 0, 0},
+      {"higher priority",42, 60, 2200,   16, 0, 0},
+      {"movie",          42, 60, 2200,    0,14, 0}
+   };
+   const unsigned z[] = {AT, V0, V1, A0};
+   const unsigned xy[] = {A1, A2, A3, T0};
+   unsigned i, turn, k, floor;
+
+   what = "near depth";
+   face_start();
+   reg[T2] = 8191;
+   reg[T5] = 0xc0;
+   check(run(SPYRO_FAR_QUAD) == SPYRO_TERRAIN(0x80026d0cu) &&
+         reg[T3] == 0x80, "native no-split test");
+
+   for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+      for (turn = 0; turn < 4; turn++)
+         for (floor = 0; floor < 2; floor++)
+         {
+            int detail = !floor && cases[i].detail;
+            uint32_t pc;
+            what = cases[i].name;
+            face_start();
+            reg[S1] = FACE + 16;
+            reg[S5] = 0x8000;
+            reg[T7] = VERTICES + 16;
+            reg[T8] = 0x80150000u;
+            reg[T9] = 0x80120003u;
+            reg[T5] = 0xffe00100u | cases[i].flags;
+            reg[T2] = 0;
+            wr(FACE + 12, reg[T5], 4);
+            wr(FACE + 8, 0xffe00115u, 4);
+            wr(0x80120014u, 4, 1);
+            wr(SPYRO_MODE, cases[i].mode, 4);
+            for (k = 0; k < 4; k++)
+            {
+               unsigned j = (k + turn) & 3;
+               unsigned x = k == 1 || k == 2 ? cases[i].width : 0;
+               unsigned y = k >= 2 ? cases[i].height : 0;
+               reg[xy[j]] = XY(x - 10, y - 5);
+               reg[z[j]] = k == 3 ? cases[i].last_z : 2090 + k;
+               reg[T2] += reg[z[j]];
+               wr(FACE + 3 - j, k, 1);
+               wr(reg[T8] + k * 2, reg[z[j]], 2);
+               wr(VERTICES + k * 4, VERTEX(100 + x, 30 + (floor ? y : 0),
+                        floor ? 40 : 40 + y), 4);
+            }
+            if (!i && !turn && !floor)
+            {
+               reg[S5] = reg[T2] + 16383;
+               check(run(SPYRO_FAR_QUAD) == SPYRO_TERRAIN(0x80026db8u),
+                     "fog uses whole face");
+               reg[S5]++;
+               wr(FACE + 8, 0xffe00195u, 4);
+               check(run(SPYRO_FAR_QUAD) == SPYRO_TERRAIN(0x80026db8u),
+                     "preserve texture flag");
+               wr(FACE + 8, 0xffe00115u, 4);
+               wr(SPYRO_GEOMETRY_PARAM, 0, 4);
+               check(run(SPYRO_FAR_QUAD) == SPYRO_TERRAIN(0x80026db8u),
+                     "perspective correction off");
+               wr(SPYRO_GEOMETRY_PARAM, 1u << 30, 4);
+            }
+            pc = run(SPYRO_FAR_QUAD);
+            check(pc == (detail ? SPYRO_TERRAIN(0x80026d80u)
+                        : SPYRO_TERRAIN(0x80026db8u)), "wall or whole face");
+            if (!detail)
+               for (k = 0; k < 4; k++)
+                  check(reg[z[k]] == before[z[k]], "original fog depth");
+            check(reg[T5] == before[T5], "original priority and flags");
+         }
+}
+
+static void check_readers(uint32_t start, uint32_t head)
+{
+   reg[AT] = start + 0x200;
+   check(run(SPYRO_QUEUE_QUADS) == SPYRO_TERRAIN(0x8002858cu) &&
+         reg[RA] == head && reg[AT] == start + 0x200, "quad list and scratch cursor");
+   reg[RA] = start - 0x1e00;
+   check(run(SPYRO_QUEUE_TRIS) == SPYRO_TERRAIN(0x80029500u) &&
+         reg[RA] == head, "triangle list");
+}
+
+static void close_list_test(void)
+{
+   const uint32_t start = REGION(0x80071af4u, 0x80078098u, 0x8007b968u);
+   const uint32_t extra = SPYRO_ARENA_SECOND + SPYRO_ARENA_SIZE;
+   unsigned tri, count, i;
+   what = "a close list next to the ordinary list";
+   for (tri = 0; tri < 2; tri++)
+      for (count = 124; count <= 126; count++)
+      {
+         const uint32_t append = tri ? SPYRO_QUEUE_TRI : SPYRO_QUEUE_QUAD;
+         const uint32_t sector = tri ? 0x800272e0u : 0x80026d8cu;
+         const uint32_t entry = tri ? 0x800272ecu : 0x80026d98u;
+         uint32_t head = count == 124 ? start : extra;
+         fresh();
+         allow(start, 512);
+         allow(extra, 65536);
+         for (i = 0; i < count; i++)
+            wr(start + 4 * i, i + 1, 4);
+         wr(start + 512, 0x12345678u, 4);
+         wr(extra, 0xdeadbeefu, 4);
+         check_readers(start, start);
+         reg[SP] = start + count * 4;
+         reg[T3] = 0;
+         check(run(append) == SPYRO_TERRAIN(sector), "new sector");
+         check(reg[SP] == head + count * 4, "current cursor");
+         for (i = 0; i < count && rd(head + 4 * i, 4) == i + 1; i++);
+         check(i == count, "all queued faces in order");
+         wr(reg[SP], 0x20030000u, 4);
+         wr(reg[SP] + 4, FACE, 4);
+         reg[SP] += 8;
+         wr(reg[SP], 0, 4);
+         check_readers(start, head);
+         reg[T3] = 2;
+         check(run(append) == SPYRO_TERRAIN(entry), "same sector");
+         check(reg[SP] == extra + (count + 2) * 4, "append to the same list");
+         check(rd(start + 512, 4) == 0x12345678u, "ordinary list unchanged");
+         /* An empty draw has no first append to clear the previous marker. */
+         wr(start, 0, 4);
+         check_readers(start, start);
+         reg[SP] = start;
+         reg[T3] = 0;
+         check(run(append) == SPYRO_TERRAIN(sector), "first sector on a new draw");
+         wr(start, 0x20040000u, 4);
+         wr(start + 4, 0, 4);
+         check_readers(start, start);
+      }
+}
+
 static void edge_test(void)
 {
    /* The corners of the edge, then two more of the sector's */
@@ -631,16 +948,18 @@ static void edge_test(void)
          reg[S1] = side[0] << 20 | side[3] << 8 | low;
          reg[S3] = FACE;
          reg[S4] = VERTICES;
-         reg[S5] = VERTICES + 20;
+         reg[S5] = VERTICES + 24;
          reg[T5] = 0x12345678u;
          reg[T9] = 500;
          gte_z   = 1500;
-         wr(VERTICES, VERTEX(70, 70, 7), 4);
+         wr(VERTICES, VERTEX(70, 70, 100), 4);
+         wr(VERTICES + 20, VERTEX(71, 70, 100), 4);
          for (k = 0; k < 4; k++)
             wr(VERTICES + 4 + 4 * k, cases[i].v[k], 4);
-         /* The other two corners are of no account */
-         for (k = 0; k < 4; k++)
-            wr(FACE + k, 0, 1);
+         /* The tread test checks the heights of all four corners.
+          * The neighbours above and below the edge are separate. */
+         wr(FACE + ((edge + 2) & 3), 0, 1);
+         wr(FACE + ((edge + 3) & 3), 5, 1);
          wr(FACE + edge, 1, 1);
          wr(FACE + ((edge + 1) & 3), 2, 1);
          wr(SPYRO_PLAYER + 0xa0, cases[i].floor, 4);
@@ -651,10 +970,78 @@ static void edge_test(void)
                : "its priority stays");
          check(reg[T5] == 0x01234567u, "the instruction the hook is over");
          kept(changed, 10);
+
+         if (cases[i].drops && cases[i].v[0] != cases[i].v[1] &&
+               !((cases[i].v[0] ^ cases[i].v[1]) & 1023u))
+         {
+            /* A wall above a portal can share the same edge. */
+            memcpy(reg, before, sizeof(reg));
+            wr(VERTICES, VERTEX(70, 70, 140), 4);
+            run(SPYRO_SPLIT_ORDER);
+            check(reg[S1] == before[S1], "a wall keeps its priority");
+         }
       }
 }
 
 /* ---------------------------------------- objects, projections */
+
+static void ramp_test(void)
+{
+   static const struct
+   {
+      unsigned rise, run, twist, priority, drops;
+   } cases[] = {
+      {57, 100, 0, 1, 1}, {32, 32, 0, 1, 1}, {31, 100, 0, 1, 0},
+      {57, 56, 0, 1, 0}, {57, 100, 1, 1, 0}, {57, 100, 0, 2, 0}
+   };
+   const unsigned changed[] = {V0, V1, A0, A1, A2, A3, T4, T5, T6, S1, S3};
+   unsigned i, turn, k;
+   what = "a joined ramp";
+   for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+      for (turn = 0; turn < 4; turn++)
+      {
+         unsigned top = 10 + cases[i].rise;
+         face_start();
+         reg[S0] = 0xffe00127u;
+         reg[S1] = 0xffe00100u | cases[i].priority << 3;
+         reg[S3] = FACE;
+         reg[S4] = VERTICES;
+         reg[S5] = VERTICES + 16;
+         reg[T5] = 0x12345678u;
+         for (k = 0; k < 4; k++)
+            wr(FACE + k, (k + turn) & 3, 1);
+         wr(VERTICES, VERTEX(100, 100, 10), 4);
+         wr(VERTICES + 4, VERTEX(200, 110, top), 4);
+         wr(VERTICES + 8, VERTEX(110 + cases[i].run, 210, top + cases[i].twist), 4);
+         wr(VERTICES + 12, VERTEX(110, 200, 10), 4);
+         check(run(SPYRO_SPLIT_ORDER) == SPYRO_TERRAIN(0x80027bdcu), "resume drawing");
+         check(reg[S1] == (before[S1] ^ (cases[i].drops << 3)), "ramp priority");
+         check(reg[T5] == 0x01234567u, "preserve shifted flags");
+         check(reg[S3] == (cases[i].drops ? 0xffffffffu : FACE), "mark only ramps");
+         kept(changed, 11);
+
+         /* Carry that result through the actual link and packet hooks.
+          * One bucket breaks a tie with grass. Never enter bucket zero. */
+         wr(STATUS, 2, 1);
+         links_of(0, 0);
+         for (k = 0; k < 2; k++)
+         {
+            const struct piece_hook *h = &pieces[k];
+            unsigned depth;
+            for (depth = 0; depth < 3; depth++)
+            {
+               unsigned pair = depth * 8;
+               reg[h->pair] = pair;
+               reg[h->tag] = (k ? 12u : 9u) << 24;
+               check(run(h->pc) == SPYRO_TERRAIN(h->resume), "ordinary packet");
+               if (cases[i].drops && depth > 1)
+                  pair -= 8;
+               check(reg[h->pair] == pair, "depth of the ramp piece");
+               check(rd(reg[FP], 4) == (k ? 12u : 9u) << 24, "DMA tag");
+            }
+         }
+      }
+}
 
 static void object_test(void)
 {
@@ -718,7 +1105,14 @@ int main(void)
    {
       choice_test();
       place_test();
+      floor_test();
+      wall_test();
+      wall_grid_test();
+      bank_test();
+      far_wall_test();
+      close_list_test();
       edge_test();
+      ramp_test();
       object_test();
       projection_test();
    }

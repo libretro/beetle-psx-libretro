@@ -903,6 +903,9 @@ static void spyro_region_test(uint8_t *ram, const patch_manager_game_t *game)
 
 static void spyro_widescreen_test(uint8_t *ram, const patch_manager_game_t *game)
 {
+   /* Widescreen alone installs only the shared entry, which may be
+    * inside the geometry image. Check the actual JAL target. */
+   const uint32_t entry = 0x80814400u;
    const patch_manager_patch_t *geo = &game->patches[0];
    const patch_manager_patch_t *wide = &game->patches[1];
 
@@ -948,12 +951,12 @@ static void spyro_widescreen_test(uint8_t *ram, const patch_manager_game_t *game
          && sites_are(ram, wide, 1) && sites_are(ram, geo, 0),
          "widescreen alone reserves full ending buffers");
    check(rd32(ram, 0x8001edd8u) == 0x0c205100u
-         && rd32(ram, geo->code_address) == geo->code[0]
+         && rd32(ram, entry) == geo->code[(entry - geo->code_address) / 4u]
          && !patch_manager_geometry() && !patch_manager_take_winding(ram),
          "widescreen alone uses larger buffers without changing PGXP");
-   wr32(ram, geo->code_address, 0);
+   wr32(ram, entry, 0);
    frame(ram);
-   check(rd32(ram, geo->code_address) == geo->code[0],
+   check(rd32(ram, entry) == geo->code[(entry - geo->code_address) / 4u],
          "restore a cleared frame hook when only widescreen is on");
    frame(ram);
    check(!written_calls, "the shared hook stays in without rewrites");
@@ -1306,6 +1309,14 @@ static void spyro_geometry_test(uint8_t *ram, const patch_manager_game_t *game)
          "terrain hooks distinguish projection units");
    check((rd32(ram, 0x80027bd4u) >> 26) == 2,
          "split quads use the step ordering hook");
+
+   /* Resume a draw with the old quad routine still in memory. */
+   wr32(ram, 0x80814454u, 0x31ab0040u);
+   wr32(ram, 0x80026d34u, 0x08205115u);
+   wr32(ram, 0x80026d04u, 0x0561002cu);
+   frame(ram);
+   check(sites_are(ram, p, 1) && rd32(ram, 0x80814454u) == 0x31ab0040u,
+         "redirect new terrain draws without changing the old routine");
 
    /* A state with the sky clipper can still use the original draw order. */
    wr32(ram, 0x80051634u, 0x28620100u);

@@ -128,9 +128,10 @@ static uint32_t SPYRO(sxy_move)(uint32_t pc, uint32_t op)
 }
 
 static const spyro_layout_t SPYRO(layout) = {
-   {SPYRO_FRAME, JAL(SPYRO_GEOMETRY_CODE), JAL(SPYRO_CAMERA_FN)},
-   {NULL, 0, {0, 0}, SPYRO(geometry_code), SPYRO_GEOMETRY_CODE,
-      (SPYRO_QUAD - SPYRO_GEOMETRY_CODE) / 4u, 0},
+   {SPYRO_FRAME, JAL(SPYRO_FRAME_ENTRY), JAL(SPYRO_CAMERA_FN)},
+   {NULL, 0, {0, 0}, SPYRO(near_code) +
+         (SPYRO_FRAME_ENTRY - SPYRO_NEAR_CODE) / 4u, SPYRO_FRAME_ENTRY,
+      (SPYRO_FRAME_END - SPYRO_FRAME_ENTRY) / 4u, 0},
    SPYRO_LIMIT, SPYRO_CURSOR, SPYRO_SPRITES, SPYRO_OVERFLOW,
    SPYRO_MODE, SPYRO_CUTSCENE, SPYRO_FIRST_ENV, SPYRO_ENDING_BYTES, SPYRO_CAMERA_POS,
    /* PAL programs an offset 256-line window. Follow it directly.
@@ -151,10 +152,21 @@ static const patch_manager_write_t SPYRO(geometry_writes)[] = {
     * the textured ground still draws over the overlap. */
    {SPYRO_TERRAIN(0x80025B68u), 0x20210300u, 0x20210100u},
    {SPYRO_TERRAIN(0x80026224u), 0x2273FFA0u, 0x2273FFE0u},
-   /* Optional terrain splits for texture detail. The near-plane
-    * checks before these branches still send faces for clipping. */
+   /* Optional terrain splits for texture detail. Preserve the
+    * game's separate path for faces that need clipping. */
+   {SPYRO_TERRAIN(0x80026D04u), J(SPYRO_FAR_QUAD), 0x0561002Cu},
    {SPYRO_TERRAIN(0x80026D34u), J(SPYRO_QUAD), 0x1D600020u},
    {SPYRO_TERRAIN(0x80027284u), J(SPYRO_TRIANGLE), 0x1D600022u},
+   /* Reserve room for the two lists even when more walls use
+    * the finer grid. The quad and triangle passes share a list. */
+   {SPYRO_TERRAIN(0x80026D84u), J(SPYRO_QUEUE_QUAD), 0x1D600004u},
+   {SPYRO_TERRAIN(0x800272D8u), J(SPYRO_QUEUE_TRI), 0x1D600004u},
+   {SPYRO_TERRAIN(0x80028584u), J(SPYRO_QUEUE_QUADS), 0x203F1E00u},
+   {SPYRO_TERRAIN(0x800294FCu), J(SPYRO_QUEUE_TRIS), 0x23FF1E00u},
+   /* Keep the texture grid stable across the two detail passes. */
+   {SPYRO_TERRAIN(0x80026D78u), J(SPYRO_CLOSE_QUAD), 0x1D60FFF0u},
+   /* Blend the centre in object space as the 2x2 mesh takes over. */
+   {SPYRO_TERRAIN(0x80027914u), J(SPYRO_DETAIL_CENTRE), 0x8E610004u},
    /* Retain the original draw order when splitting only for detail. */
    {SPYRO_TERRAIN(0x80027BFCu), J(SPYRO_QUAD_LINKS), 0x320E007Fu},
    {SPYRO_TERRAIN(0x8002826Cu), J(SPYRO_TRIANGLE_LINKS), 0x320E007Fu},
@@ -286,6 +298,9 @@ static const patch_manager_shared_t *const SPYRO(shared)[] = {
    &SPYRO(waits)
 };
 
+/* Earlier draws may still return into the original terrain code. */
+static const uint32_t SPYRO(old_geometry)[] = { 0x80814454u };
+
 static const patch_manager_patch_t SPYRO(patches)[] = {
    {
       BEETLE_OPT(patch_scus94228_geometry),
@@ -294,12 +309,12 @@ static const patch_manager_patch_t SPYRO(patches)[] = {
       "correction in place of the PGXP settings while enabled.",
       spyro_geometry_values,
       SPYRO(geometry_writes),
-      SPYRO(geometry_code), SPYRO_GEOMETRY_CODE,
+      SPYRO(near_code), SPYRO_NEAR_CODE,
       SPYRO_WINDING_BUDGET, SPYRO_GEOMETRY_PARAM,
-      NULL, 0,
-      COUNT(SPYRO(geometry_code)), 1,
+      SPYRO(old_geometry), COUNT(SPYRO(old_geometry)),
+      COUNT(SPYRO(near_code)), 1,
       COUNT(spyro_geometry_values), COUNT(SPYRO(geometry_writes)),
-      NULL, 0, 0,
+      SPYRO(geometry_code), SPYRO_GEOMETRY_CODE, COUNT(SPYRO(geometry_code)),
       PATCH_MANAGER_STATE_KEPT | PATCH_MANAGER_PERSPECTIVE_PARAM |
       PATCH_MANAGER_EXACT_WORDS,
       NULL, 0, NULL, NULL, 0, NULL, 0, {0, 0}
