@@ -812,8 +812,26 @@ static void spyro_region_test(uint8_t *ram, const patch_manager_game_t *game)
    const patch_manager_patch_t *wide = &game->patches[1];
    const patch_manager_patch_t *fps = &game->patches[2];
    const patch_manager_crop_t *crop;
+   uint32_t centre = d->pal ? 0x5f1a0u :
+         d->call == 0x8001edd8u ? 0x59b00u : 0x5e39cu;
+   uint32_t sky = d->pal ? 0x552ccu :
+         d->call == 0x8001edd8u ? 0x4fc60u : 0x54154u;
 
    patch_manager_set_game(game);
+   check(patch_manager_sxy_move(0x80000000u | centre, 0x480e7000u) ==
+         (PATCH_MANAGER_SXY_CAPTURE | 3) &&
+         !patch_manager_sxy_move(centre + 4, 0x480e7000u) &&
+         !patch_manager_sxy_move(centre, 0x480e9800u),
+         "only the shadow centre follows t6 to the fan's v1");
+   check(patch_manager_sxy_move(0x80813018u, 0xa46c0000u) ==
+         PATCH_MANAGER_SXY_SET_X &&
+         !patch_manager_sxy_move(0x80813014u, 0xa46c0000u) &&
+         !patch_manager_sxy_move(0x80813018u, 0xa46c0002u),
+         "only the overlay replaces X in a projected corner");
+   check(patch_manager_sxy_move(sky, 0xafc10008u) ==
+         PATCH_MANAGER_SXY_SCREEN &&
+         !patch_manager_sxy_move(sky - 4, 0xafc10008u),
+         "the portal clipper emits whole screen positions");
    patch_manager_set_pal(d->pal);
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    memset(ram, 0, RAM_SIZE);
@@ -1246,7 +1264,7 @@ static void spyro_geometry_test(uint8_t *ram, const patch_manager_game_t *game)
    check(game->num_patches == 4 && !strcmp(p->label, "Geometry Correction")
          && !p->default_value && p->num_values == 1
          && !strcmp(p->values[0].value, "enabled")
-         && !strcmp(p->values[0].label, "ON"),
+         && !strcmp(p->values[0].label, "ON (Internal)"),
          "Spyro offers one Geometry Correction switch, off by default");
    patch_manager_set_game(game);
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
@@ -1274,7 +1292,7 @@ static void spyro_geometry_test(uint8_t *ram, const patch_manager_game_t *game)
          "no geometry option takes effect without patch memory");
    patch_manager_set_memory(unit_pmem, PATCH_MANAGER_MEM_SIZE);
    frame(ram);
-   check(patch_manager_geometry() == PATCH_MANAGER_GEOMETRY_TRACKED &&
+   check(patch_manager_geometry() == PATCH_MANAGER_GEOMETRY_INTERNAL_PRECISE &&
          sites_are(ram, p, 1) && rd32(ram, 0x8001edd8u) == 0x0c205100u,
          "restoring patch memory activates the selection");
    check(rd32(ram, 0x80025b68u) == 0x20210300u &&

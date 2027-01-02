@@ -1937,6 +1937,12 @@ static int32_t CPU_RUN_NAME(PS_CPU *self, int32_t timestamp_in, bool *pipeline_r
 	{
 	 if (MDFN_UNLIKELY(PGXP_GetModes() & PGXP_MODE_MEMORY))
 		PGXP_StoreHalf(instr, GPR[rt], PGXP_StoreAddress(address));
+	 else if (MDFN_UNLIKELY(PGXP_PrecisePicture()))
+	 {
+		uint32_t move = patch_manager_sxy_move(PC, instr);
+		if (move)
+			PGXP_PictureMove(move, rt, address, GPR[rt]);
+	 }
 	 CPU_WRITE_u16(&timestamp, address, GPR[rt]);
 	}
 

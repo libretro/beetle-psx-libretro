@@ -568,19 +568,40 @@ void PGXP_PictureMove(uint32_t action, uint32_t reg, uint32_t addr, uint32_t val
 		PGXP_PictureStore(12 + action - PATCH_MANAGER_SXY_FIRST, value, addr);
 		return;
 	}
-	if (action == PATCH_MANAGER_SXY_SHIFT_Y)
+	if (action == PATCH_MANAGER_SXY_SCREEN)
+	{
+		PGXP_value p = PGXP_value_zero;
+		/* A screen intersection has no projected depth. Keep its exact
+		 * word so picture lookup cannot choose another object's depth. */
+		p.value = value;
+		p.count = PGXP_VertexPushCount();
+		p.x = (int16_t)value;
+		p.y = (int16_t)(value >> 16);
+		WriteMem(&p, addr);
+		return;
+	}
+	if (action == PATCH_MANAGER_SXY_SET_X || action == PATCH_MANAGER_SXY_SHIFT_Y)
 	{
 		PGXP_value p;
 		v = ReadMem(addr);
 		if (!v || (v->flags & VALID_012) != VALID_012 || !PGXP_PictureFresh(v->count) ||
-		    (value - v->value != 0x10000u && v->value - value != 0x10000u))
+		    (action == PATCH_MANAGER_SXY_SHIFT_Y &&
+		     value - v->value != 0x10000u && v->value - value != 0x10000u))
 		{
 			PGXP_InvalidateMem(addr);
 			return;
 		}
 		p = *v;
-		p.y += value - v->value == 0x10000u ? 1.f : -1.f;
-		p.value = value;
+		if (action == PATCH_MANAGER_SXY_SET_X)
+		{
+			p.x = (int16_t)value;
+			p.value = (v->value & 0xffff0000u) | (uint16_t)value;
+		}
+		else
+		{
+			p.y += value - v->value == 0x10000u ? 1.f : -1.f;
+			p.value = value;
+		}
 		WriteMem(&p, addr);
 		return;
 	}

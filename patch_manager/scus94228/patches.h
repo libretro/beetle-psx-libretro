@@ -1,6 +1,132 @@
 /* Included once per executable. Keep the shared frame hook outside
  * the two independent lists of writes. The native packet allocation
  * used by the ending differs on all three programs. */
+
+/* Spyro keeps a projected vertex in an array, sometimes packing five
+ * clip bits below the coordinates. Follow its slot from the projection
+ * to the winding test and the draw packet, even when two slots round
+ * to the same pixel. The three executables use the same registers. */
+static uint32_t SPYRO(sxy_move)(uint32_t pc, uint32_t op)
+{
+   uint32_t base = (op >> 21) & 31;
+   uint32_t reg = (op >> 16) & 31;
+   uint32_t off = op & 0xffff;
+   int load = (op >> 26) == 0x23;
+
+   if (pc >= SPYRO_TERRAIN(0x2a0ccu) && pc < SPYRO_TERRAIN(0x2a480u))
+      return spyro_split_move(op);
+
+   /* The portal clipper works in whole pixels. Its split triangles
+    * must agree on each intersection, including the solid backing fan.
+    * A lookup by pixel alone can pick a vertex of the surrounding wall. */
+   if (!load && pc >= SPYRO_SKY_PC(0x4fc60u) && pc < SPYRO_SKY_PC(0x50ab0u))
+   {
+      if (base == 30 && reg >= 1 && reg <= 3 && off >= 8 && off <= 24)
+         return PATCH_MANAGER_SXY_SCREEN;
+      if (base == 18 && reg >= 12 && reg <= 14 && off == 8 + (reg - 12) * 4)
+         return PATCH_MANAGER_SXY_SCREEN;
+   }
+
+   /* The centre is read before the rim is projected. The round
+    * shadow moves it from t6 to v1. The four-sided one keeps t6. */
+   if (op == 0x480e7000u)
+   {
+      if (pc == REGION(0x59b00u, 0x5f1a0u, 0x5e39cu))
+         return PATCH_MANAGER_SXY_CAPTURE | 3;
+      if (pc == REGION(0x5a250u, 0x5f8f0u, 0x5eaecu))
+         return PATCH_MANAGER_SXY_CAPTURE | 14;
+      return 0;
+   }
+
+   if (pc >= REGION(0x59e64u, 0x5f504u, 0x5e700u) &&
+         pc <= REGION(0x59f08u, 0x5f5a8u, 0x5e7a4u))
+      return spyro_shadow_move(op);
+
+   /* The four-sided shadow saves three corners from RTPT and a fourth
+    * from RTPS, then nudges their Y coordinates by one scanline. */
+   if (pc >= REGION(0x5a2e4u, 0x5f984u, 0x5eb80u) &&
+         pc < REGION(0x5a3f4u, 0x5fa98u, 0x5ec94u))
+   {
+      if (load)
+         return base == 2 && (reg == 10 || reg == 11) && off <= 4
+            ? PATCH_MANAGER_SXY_LOAD : 0;
+      if (base == 3 && reg >= 9 && reg <= 11)
+      {
+         if (off == 0x3c)
+            return PATCH_MANAGER_SXY_PROJECT;
+         if (off == 0x40 || (off >= 0x30 && off <= 0x38))
+            return PATCH_MANAGER_SXY_FIRST + reg - 9;
+      }
+      if (base == 9 && reg == 13 && off == 0xfffc)
+         return PATCH_MANAGER_SXY_SHIFT_Y;
+      if (base == 4 && (reg == 10 || reg == 11 || (reg == 14 && off == 8)))
+         return PATCH_MANAGER_SXY_STORE;
+   }
+
+   /* Static and animated models, including Spyro's own mesh. */
+   if ((pc >= SPYRO_MODEL(0x1fb24u) && pc < SPYRO_MODEL(0x2074cu)) ||
+       (pc >= SPYRO_MODEL(0x212ccu) && pc < SPYRO_MODEL(0x21e00u)) ||
+       (pc >= SPYRO_TERRAIN(0x24558u) && pc < SPYRO_TERRAIN(0x25300u)))
+   {
+      if (load)
+         return !off && base == reg && ((reg >= 6 && reg <= 9) ||
+               (pc >= SPYRO_TERRAIN(0x25188u) && reg >= 1 && reg <= 3))
+            ? PATCH_MANAGER_SXY_LOAD : 0;
+      if (base == 30 && off == 0xfffc &&
+            (reg == 15 || reg == 16 || reg == 17 || reg == 1))
+         return PATCH_MANAGER_SXY_PROJECT;
+      if (base == 24 && ((reg >= 6 && reg <= 9) ||
+            (pc >= SPYRO_TERRAIN(0x25188u) && reg >= 1 && reg <= 3)))
+         return PATCH_MANAGER_SXY_STORE;
+   }
+
+   /* The sprite queue loads $6..$9 through $2..$5. */
+   if (pc >= REGION(0x23078u, 0x280b0u, 0x21e0cu) &&
+         pc < REGION(0x23800u, 0x28838u, 0x22594u))
+   {
+      if (load)
+         return !off && base >= 2 && base <= 5 && reg == base + 4
+            ? PATCH_MANAGER_SXY_LOAD : 0;
+      if (base == 19 && off == 0xfffc && (reg == 1 || reg == 3))
+         return PATCH_MANAGER_SXY_PROJECT;
+      if (base == 25 && reg >= 6 && reg <= 9)
+         return PATCH_MANAGER_SXY_STORE;
+   }
+
+   /* Far terrain stores a position and depth in each eight-byte entry. */
+   if (pc >= SPYRO_TERRAIN(0x262c0u) && pc < SPYRO_TERRAIN(0x268c8u))
+   {
+      if (load)
+         return !off && reg >= 1 && reg <= 4 && base == reg + 8
+            ? PATCH_MANAGER_SXY_LOAD : 0;
+      if (base == 29 && !off && (reg == 2 || reg == 4))
+         return PATCH_MANAGER_SXY_PROJECT;
+      if (base == 30 && reg >= 1 && reg <= 4 && off == reg * 8)
+         return PATCH_MANAGER_SXY_STORE;
+   }
+
+   /* Near terrain uses a word array, then sixteen-byte subdivision
+    * records in scratchpad. Both paths emit textured packets. */
+   if (pc >= SPYRO_TERRAIN(0x268c8u) && pc < SPYRO_TERRAIN(0x2a648u))
+   {
+      if (load)
+      {
+         if (pc < SPYRO_TERRAIN(0x27a64u))
+            return !off && reg >= 5 && reg <= 8 && base == reg
+               ? PATCH_MANAGER_SXY_LOAD : 0;
+         return !(off & 15) && reg >= 1 && reg <= 9
+            ? PATCH_MANAGER_SXY_LOAD : 0;
+      }
+      if ((base == 23 && reg == 2 && (!off || off == 0xfffc)) ||
+            (base == 8 && reg == 3 && off == 0xffe0))
+         return PATCH_MANAGER_SXY_PROJECT;
+      if (base == 30 && reg >= 1 && reg <= 9 &&
+            (off == 8 || off == 20 || off == 32 || off == 44))
+         return PATCH_MANAGER_SXY_STORE;
+   }
+   return 0;
+}
+
 static const spyro_layout_t SPYRO(layout) = {
    {SPYRO_FRAME, JAL(SPYRO_GEOMETRY_CODE), JAL(SPYRO_CAMERA_FN)},
    {NULL, 0, {0, 0}, SPYRO(geometry_code), SPYRO_GEOMETRY_CODE,
@@ -9,7 +135,8 @@ static const spyro_layout_t SPYRO(layout) = {
    SPYRO_MODE, SPYRO_CUTSCENE, SPYRO_FIRST_ENV, SPYRO_ENDING_BYTES, SPYRO_CAMERA_POS,
    /* PAL programs an offset 256-line window. Follow it directly.
     * NTSC scans 240 lines and draws between lines 8 and 231. */
-   {REGION(0, 1, 0), REGION(1, 2, 1), REGION(8, 0, 8), REGION(231, 287, 231)}, NULL
+   {REGION(0, 1, 0), REGION(1, 2, 1), REGION(8, 0, 8), REGION(231, 287, 231)},
+   SPYRO(sxy_move)
 };
 
 #define SPYRO_NCLIP(address, emitter) \
@@ -163,8 +290,8 @@ static const patch_manager_patch_t SPYRO(patches)[] = {
    {
       BEETLE_OPT(patch_scus94228_geometry),
       "Geometry Correction",
-      "Corrects geometry gaps and texture warping. Automatically applies "
-      "the required PGXP settings while enabled.",
+      "Corrects geometry gaps and texture warping. Uses internal geometry "
+      "correction in place of the PGXP settings while enabled.",
       spyro_geometry_values,
       SPYRO(geometry_writes),
       SPYRO(geometry_code), SPYRO_GEOMETRY_CODE,

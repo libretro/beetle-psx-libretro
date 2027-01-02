@@ -12,13 +12,11 @@ The regional addresses and buffer layouts are in `regions.h`.
 
 **Patch Manager → Geometry Correction** is off by default. Turn it on to
 keep the distant ground behind the detailed terrain and to stabilize
-walls and floors as the camera moves. The patch supplies its own PGXP
-settings. It needs neither 8 MiB RAM nor an overclock. Turning it off
-returns control to the usual PGXP options and compatibility settings.
-
-Spyro needs CPU tracking to distinguish packed vertices that share
-screen coordinates. It has no separate Internal implementation. The
-PGXP options remain available with Geometry Correction off.
+walls and floors as the camera moves. ON (Internal) follows the
+vertex arrays and drawing commands without tracking ordinary CPU
+arithmetic. It needs neither 8 MiB RAM nor an overclock. Turning
+it off returns control to the usual PGXP options and compatibility
+settings.
 
 **Patch Manager → Widescreen (Restart)** works independently of Geometry
 Correction. Select Core Provided aspect ratio in the frontend. Auto
@@ -138,8 +136,10 @@ The textured ground still draws in front.
 
 Spyro packs screen coordinates with clipping flags, copies them through
 CPU registers, and projects some corners more than once. The patch uses
-PGXP memory and CPU tracking so vertices on the same pixel can keep
-different depths. It requests fractional projection of all three axes.
+the source array entry to identify each corner for both winding and
+drawing. Vertices on the same pixel can keep different depths. Only
+the drawing routines for the active executable need these transfers.
+The patch requests fractional projection of all three axes.
 
 The game drops two bits of camera position for the detailed mesh
 and four for the distant mesh. Packing a negative horizontal component
@@ -147,8 +147,8 @@ can also borrow one unit from the vertical component. At the marked
 terrain projections, rotate the lost translation back into the PGXP
 coordinates. The integer screen positions and clipping tests stay intact.
 The close terrain loops mark scaled inputs and convert their depth
-back to the original units. PGXP only divides depth by 16 when the
-main pass projects the same corner again at the larger scale.
+back to the original units. Internal normalizes depth at projection,
+including the close pass where the game shifts depth on the CPU.
 
 On hardware renderers, keep the projected face centers and the game's
 nearby terrain subdivisions. Each piece can have its own 32 × 32 texture.

@@ -3495,6 +3495,8 @@ static void rec_SH(struct lightrec_cstate *state,
 		   const struct block *block, u16 offset)
 {
 	_jit_name(block->_jit, __func__);
+	if (state->state->ops.sxy_select)
+		rec_sxy_move(state, block, offset, block->opcode_list[offset].c);
 	rec_store(state, block, offset,
 		  jit_code_stxi_s, jit_code_bswapr_us);
 }

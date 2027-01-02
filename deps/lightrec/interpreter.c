@@ -74,6 +74,7 @@ static inline u32 lightrec_int_op(struct interpreter *inter)
 {
 	if (unlikely(inter->state->ops.sxy_select) && inter->block &&
 	    (inter->op->i.op == OP_LW || inter->op->i.op == OP_SW ||
+	     inter->op->i.op == OP_SH ||
 	     (inter->op->i.op == OP_CP2 && inter->op->r.rs == OP_CP2_BASIC_MFC2 &&
 	      inter->op->r.rd == 14))) {
 		union code c = inter->op->c;

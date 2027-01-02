@@ -2774,13 +2774,67 @@ typedef struct
    uint32_t (*sxy_move)(uint32_t pc, uint32_t op);
 } spyro_layout_t;
 
+/* Both games draw the round shadow as a fan. The rim is projected
+ * into pairs of screen position and depth in scratchpad. The first
+ * pair is copied to the end to close the ring. Carry the same corner
+ * to both triangles even when other vertices round to its pixel. */
+static uint32_t spyro_shadow_move(uint32_t op)
+{
+   switch (op)
+   {
+      case 0xac8a0000u: /* sw t2,0(a0) */
+         return PATCH_MANAGER_SXY_PROJECT;
+      case 0x8c2c0000u: /* lw t4,0(at) */
+      case 0x8c2e0008u: /* lw t6,8(at) */
+         return PATCH_MANAGER_SXY_LOAD;
+      case 0xac4c0000u: /* sw t4,0(v0) */
+      case 0xad030014u: /* sw v1,20(t0) */
+      case 0xad0c001cu: /* sw t4,28(t0) */
+      case 0xad0e0024u: /* sw t6,36(t0) */
+         return PATCH_MANAGER_SXY_STORE;
+   }
+   return 0;
+}
+
+/* The final screen-space split reloads a packet into $1..$4. It
+ * writes midpoint X and Y in separate halfwords before storing each
+ * colour. At that store the complete position precedes it by a word.
+ * Only the two outer edges on the fourth corner are quad-specific. */
+static uint32_t spyro_split_move(uint32_t op)
+{
+   uint32_t base = (op >> 21) & 31;
+   uint32_t reg = (op >> 16) & 31;
+   uint32_t off = op & 0xffff;
+
+   if ((op >> 26) == 0x23)
+      return base == 28 && reg >= 1 && reg <= 4 && off == 8 + (reg - 1) * 12
+         ? PATCH_MANAGER_SXY_LOAD : 0;
+   if (base != 15)
+      return 0;
+   if (reg >= 1 && reg <= 4 && !(off & 15))
+      return PATCH_MANAGER_SXY_STORE;
+   if (reg == 5)
+   {
+      switch (off)
+      {
+         case 0x14: return PATCH_MANAGER_SXY_EDGE(1, 2);
+         case 0x34: return PATCH_MANAGER_SXY_EDGE(1, 3);
+         case 0x44: return PATCH_MANAGER_SXY_EDGE(2, 3);
+         case 0x54: return PATCH_MANAGER_SXY_EDGE(2, 4);
+         case 0x74: return PATCH_MANAGER_SXY_EDGE(3, 4);
+      }
+   }
+   return 0;
+}
+
 static const patch_manager_write_t scus94228_old_camera[] = {
    {0x8001EDDCu, 0x241B0C00u, 0x00000000u},
    {0x80033C90u, 0xA7BB0010u, 0xA7B10010u}
 };
 
 static const patch_manager_value_t spyro_geometry_values[] = {
-   {"enabled", "ON", 0, 0, 0, 0, 0, 0, 0, PATCH_MANAGER_GEOMETRY_TRACKED}
+   {"enabled", "ON (Internal)", 0, 0, 0, 0, 0, 0, 0,
+      PATCH_MANAGER_GEOMETRY_INTERNAL_PRECISE}
 };
 
 #define SPYRO_NTSC_RATES(cpu) \
@@ -3599,6 +3653,13 @@ uint32_t patch_manager_sxy_move(uint32_t pc, uint32_t op)
 {
    if (!pm_spyro || !pm_spyro->sxy_move)
       return 0;
+   /* The first game's widescreen overlay replaces X alone. Preserve
+    * the projected Y and depth of foreground models. */
+   if ((op >> 26) == 0x29)
+      return op == 0xa46c0000u && pm_spyro != &ripto_layout &&
+            (pc & 0x1fffffffu) >= (SPYRO_OVERLAY & 0x1fffffffu) &&
+            (pc & 0x1fffffffu) < (SPYRO_SKY & 0x1fffffffu)
+         ? PATCH_MANAGER_SXY_SET_X : 0;
    if ((op >> 26) != 0x23 && (op >> 26) != 0x2b &&
          (op & 0xffe0ffffu) != 0x48007000u)
       return 0;

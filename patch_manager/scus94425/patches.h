@@ -116,59 +116,6 @@ static const patch_manager_shared_t ripto_waits = {
 };
 static const patch_manager_shared_t *const ripto_shared[] = {&ripto_waits};
 
-/* Spyro draws the round shadow as a fan. The rim is projected
- * into pairs of screen position and depth in scratchpad. The first
- * pair is copied to the end to close the ring. Carry the same corner
- * to both triangles even when other vertices round to its pixel. */
-static uint32_t ripto_shadow_move(uint32_t op)
-{
-   switch (op)
-   {
-      case 0xac8a0000u: /* sw t2,0(a0) */
-         return PATCH_MANAGER_SXY_PROJECT;
-      case 0x8c2c0000u: /* lw t4,0(at) */
-      case 0x8c2e0008u: /* lw t6,8(at) */
-         return PATCH_MANAGER_SXY_LOAD;
-      case 0xac4c0000u: /* sw t4,0(v0) */
-      case 0xad030014u: /* sw v1,20(t0) */
-      case 0xad0c001cu: /* sw t4,28(t0) */
-      case 0xad0e0024u: /* sw t6,36(t0) */
-         return PATCH_MANAGER_SXY_STORE;
-   }
-   return 0;
-}
-
-/* The final screen-space split reloads a packet into $1..$4. It
- * writes midpoint X and Y in separate halfwords before storing each
- * colour. At that store the complete position precedes it by a word.
- * Only the two outer edges on the fourth corner are quad-specific. */
-static uint32_t ripto_split_move(uint32_t op)
-{
-   uint32_t base = (op >> 21) & 31;
-   uint32_t reg = (op >> 16) & 31;
-   uint32_t off = op & 0xffff;
-
-   if ((op >> 26) == 0x23)
-      return base == 28 && reg >= 1 && reg <= 4 && off == 8 + (reg - 1) * 12
-         ? PATCH_MANAGER_SXY_LOAD : 0;
-   if (base != 15)
-      return 0;
-   if (reg >= 1 && reg <= 4 && !(off & 15))
-      return PATCH_MANAGER_SXY_STORE;
-   if (reg == 5)
-   {
-      switch (off)
-      {
-         case 0x14: return PATCH_MANAGER_SXY_EDGE(1, 2);
-         case 0x34: return PATCH_MANAGER_SXY_EDGE(1, 3);
-         case 0x44: return PATCH_MANAGER_SXY_EDGE(2, 3);
-         case 0x54: return PATCH_MANAGER_SXY_EDGE(2, 4);
-         case 0x74: return PATCH_MANAGER_SXY_EDGE(3, 4);
-      }
-   }
-   return 0;
-}
-
 /* A packed screen word on its own cannot distinguish vertices that
  * round to the same pixel. Follow just the draw loops' vertex arrays
  * and packet corners, including those packed with five clip bits. */
@@ -179,7 +126,7 @@ static uint32_t ripto_sxy_move(uint32_t pc, uint32_t op)
    uint32_t off = op & 0xffff;
 
    if (pc >= 0x28514 && pc < 0x28980)
-      return ripto_split_move(op);
+      return spyro_split_move(op);
    /* Terrain arrays, subdivision scratchpad and far mesh. */
    if (pc >= 0x246b0 && pc < 0x29168)
    {
@@ -235,7 +182,7 @@ static uint32_t ripto_sxy_move(uint32_t pc, uint32_t op)
       return PATCH_MANAGER_SXY_CAPTURE | 12;
 
    if (pc >= 0x498b4 && pc <= 0x49950)
-      return ripto_shadow_move(op);
+      return spyro_shadow_move(op);
 
    /* The smaller shadows project four corners, shift the nearest
     * and farthest in opposite directions, then repeat the first. */
@@ -285,11 +232,6 @@ static uint32_t ripto_sxy_move(uint32_t pc, uint32_t op)
    return 0;
 }
 
-static const patch_manager_value_t ripto_geometry_values[] = {
-   {"enabled", "ON (Internal)", 0, 0, 0, 0, 0, 0, 0,
-      PATCH_MANAGER_GEOMETRY_INTERNAL_PRECISE}
-};
-
 static const spyro_layout_t ripto_layout = {
    {0x8001577Cu, JAL(RIPTO_FRAME), JAL(0x8001C2F8u)},
    {NULL, 0, {0, 0}, ripto_geometry_code, RIPTO_FRAME,
@@ -306,10 +248,10 @@ static const patch_manager_patch_t ripto_patches[] = {
       BEETLE_OPT(patch_scus94425_geometry), "Geometry Correction",
       "Stabilizes terrain and corrects texture warping. Uses internal "
       "geometry correction in place of the PGXP settings while enabled.",
-      ripto_geometry_values, ripto_geometry_writes, ripto_geometry_code,
+      spyro_geometry_values, ripto_geometry_writes, ripto_geometry_code,
       RIPTO_FRAME, SPYRO_WINDING_BUDGET, RIPTO_GEOMETRY_PARAM, NULL, 0,
       COUNT(ripto_geometry_code), 1,
-      COUNT(ripto_geometry_values), COUNT(ripto_geometry_writes),
+      COUNT(spyro_geometry_values), COUNT(ripto_geometry_writes),
       NULL, 0, 0, PATCH_MANAGER_STATE_KEPT | PATCH_MANAGER_PERSPECTIVE_PARAM |
       PATCH_MANAGER_EXACT_WORDS
    },

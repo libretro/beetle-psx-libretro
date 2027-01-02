@@ -316,6 +316,8 @@ RETRO_BEGIN_DECLS
 #define PATCH_MANAGER_SXY_OFFSET  4u
 #define PATCH_MANAGER_SXY_SHIFT_Y 5u
 #define PATCH_MANAGER_SXY_FIRST   6u /* SXY0, SXY1, SXY2 */
+#define PATCH_MANAGER_SXY_SET_X   9u
+#define PATCH_MANAGER_SXY_SCREEN  10u
 /* A pair of source registers ($1..$4) for the midpoint immediately
  * preceding the store. Fit the action into the opcode's six bits. */
 #define PATCH_MANAGER_SXY_MIDPOINT 16u
