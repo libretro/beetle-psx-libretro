@@ -97,9 +97,9 @@ TIMER_SUM_INT=1462322098
 # polled to completion, GPUSTAT, DICR and periodic MDEC resets) pins the
 # DMA controller's update cadence and everything it drives.
 DMA_ITER_REC=151782
-DMA_SUM_REC=2773795323
+DMA_SUM_REC=4017406459
 DMA_ITER_INT=69901
-DMA_SUM_INT=948388827
+DMA_SUM_INT=1521173467
 # The stall program (a linked list of large rectangles, polled while the
 # channel waits on the GPU's drawing time, with GP1 writes and timer 0 on
 # the dot clock meanwhile) pins the waits DMA's cadence skips.

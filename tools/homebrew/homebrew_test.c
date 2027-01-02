@@ -20,6 +20,14 @@
  *           VBlank and out of it (nugget, tests/gpu/dfe-480i)
  *   timer2  which sync modes stop timer 2, that clock bit 8 does not, and
  *           that the interrupt bit is set (nugget, tests/timers)
+ *   timer0  its sync modes, by the processor's clock and by dots: it stops
+ *           in the horizontal blank, which is all outside of the display's
+ *           range, goes back to 0 at its end, counts only in it, or from the
+ *           first one on (ps1-tests, timers)
+ *   registers
+ *           bits that the interrupt mask and SIO's mode do not have, one
+ *           CD-ROM register in every byte of a wide read, and the block
+ *           that MDEC is at (ps1-tests, cpu/io-access-bitwidth)
  *   stack, stack-offset
  *           a program whose header has no stack keeps the one there is, in
  *           RAM; one with a stack gets it with what is to be added to it,
@@ -270,6 +278,73 @@ static void count_timer2(void)
    mark_end(48);
 }
 
+/* Timer 0 in each sync mode, for some lines: how far it gets, where it is
+ * then, and the processor's clocks by timer 2, at OUT_AT */
+static void count_timer0(void)
+{
+   unsigned i, loop, skip;
+   li(A2, 0x80000000u + OUT_AT);
+   li(T0, 0xFFFF);
+   SW(T0, 0x1108, S0);
+   SW(T0, 0x1128, S0);
+   for (i = 0; i < 8; i++)
+   {
+      li(A1, 0);
+      li(A0, 1500);
+      li(T0, (i & 3) << 1 | 1 | (i & 4) << 6);
+      SW(T0, 0x1104, S0);
+      SW(ZERO, 0x1124, S0);
+      loop = at;
+      LW(T0, 0x1100, S0);
+      NOP();
+      ANDI(T0, T0, 0xFFFF);
+      op(((uint32_t)A1 << 21) | (T0 << 16) | (T1 << 11) | 0x2B); /* sltu */
+      skip = at + 16;
+      BEQ(T1, ZERO, skip);
+      ADDIU(A0, A0, -1);
+      ADDIU(A1, T0, 0);
+      NOP();
+      BNE(A0, ZERO, loop);
+      NOP();
+      LW(T0, 0x1100, S0);
+      LW(T1, 0x1120, S0);
+      SW(A1, (int)i * 12, A2);
+      SW(T0, (int)i * 12 + 4, A2);
+      SW(T1, (int)i * 12 + 8, A2);
+   }
+   mark_end(96);
+}
+
+static void read_registers(void)
+{
+   li(A2, 0x80000000u + OUT_AT);
+   li(T1, 0x12345678u);
+   SW(ZERO, 0x1070, S0);
+   op_i(0x29, S0, T1, 0x1074);               /* sh */
+   op_i(0x25, S0, T0, 0x1074);               /* lhu */
+   SW(ZERO, 0x1074, S0);
+   SW(T0, 0, A2);
+   op_i(0x29, S0, T1, 0x1058);
+   op_i(0x25, S0, T0, 0x1058);
+   NOP();
+   SW(T0, 4, A2);
+   op_i(0x24, S0, T0, 0x1800);               /* lbu */
+   NOP();
+   SW(T0, 8, A2);
+   op_i(0x25, S0, T0, 0x1800);
+   NOP();
+   SW(T0, 12, A2);
+   LW(T0, 0x1800, S0);
+   NOP();
+   SW(T0, 16, A2);
+   li(T0, 0x80000000u);
+   SW(T0, 0x1824, S0);
+   LW(T0, 0x1824, S0);
+   NOP();
+   SW(T0, 20, A2);
+   mark_end(24);
+}
+
 /* A rectangle of 2x16 drawn in SKIP_FIELDS fields, half of them in VBlank:
  * the status and what is then in VRAM, 17 words each at OUT_AT */
 #define SKIP_FIELDS 16
@@ -449,6 +524,17 @@ static void build(const char *name)
    {
       gp1(0);
       count_timer2();
+      return;
+   }
+   if (!strcmp(name, "timer0"))
+   {
+      display(0x01, 16, 256);
+      count_timer0();
+      return;
+   }
+   if (!strcmp(name, "registers"))
+   {
+      read_registers();
       return;
    }
    if (!strcmp(name, "skip"))
@@ -633,7 +719,7 @@ int main(int argc, char **argv)
 
    if (argc < 3)
    {
-      fprintf(stderr, "usage: %s <core> <vblank|last|last-field|last-pal|pal|fifo|mdec|dots|skip|timer2|stack|stack-offset>\n",
+      fprintf(stderr, "usage: %s <core> <vblank|last|last-field|last-pal|pal|fifo|mdec|dots|skip|timer2|timer0|registers|stack|stack-offset>\n",
             argv[0]);
       return 2;
    }
@@ -767,6 +853,65 @@ int main(int argc, char **argv)
          }
       }
       printf("ok   homebrew dots: whole ones in every line\n");
+      return 0;
+   }
+   if (!strcmp(name, "timer0"))
+   {
+      if (rd32(ram + OUT_AT + 96) != 0x600DDA7Au)
+      {
+         printf("FAIL homebrew timer0: the program did not end\n");
+         return 1;
+      }
+      for (n = 0; n < 8; n++)
+      {
+         /* 320 dots and 1629 clocks of a line's 426 and 2172 are shown.
+          * (a dot is seen some after it came) */
+         const bool dots      = n >= 4;
+         const int32_t slack  = dots ? 30 : 24;
+         const int32_t line   = dots ? 426 : 2172;
+         const int32_t blank  = dots ? 106 : 543;
+         const int32_t most   = (int32_t)rd32(ram + OUT_AT + n * 12);
+         const int32_t last   = (int32_t)(rd32(ram + OUT_AT + n * 12 + 4) & 0xFFFF);
+         const int32_t passed = (int32_t)((rd32(ram + OUT_AT + n * 12 + 8) & 0xFFFF)
+               * (dots ? 426.5 / 2172.0 : 1.0));
+         bool good;
+         switch (n & 3)
+         {
+            case 0:  good = last > passed * 3 / 4 - blank
+                        && last < passed * 3 / 4 + blank;           break;
+            case 1:  good = most > line - slack && most < line + slack;   break;
+            case 2:  good = most > blank - slack && most < blank + slack; break;
+            default: good = last > passed - line - slack
+                        && last <= passed + slack && last;          break;
+         }
+         if (!good || passed < line * 5)
+         {
+            printf("FAIL homebrew timer0: sync mode %d by %s is at %d of %d,"
+                  " and was at %d\n", n & 3, dots ? "dots" : "clocks",
+                  (int)last, (int)passed, (int)most);
+            return 1;
+         }
+      }
+      printf("ok   homebrew timer0: goes by the horizontal blank\n");
+      return 0;
+   }
+   if (!strcmp(name, "registers"))
+   {
+      const uint32_t cd = rd32(ram + OUT_AT + 8);
+      if (rd32(ram + OUT_AT + 24) != 0x600DDA7Au
+            || rd32(ram + OUT_AT) != 0x678 || rd32(ram + OUT_AT + 4) != 0x78
+            || rd32(ram + OUT_AT + 12) != cd * 0x101u
+            || rd32(ram + OUT_AT + 16) != cd * 0x1010101u
+            || (rd32(ram + OUT_AT + 20) >> 16 & 7) != 4)
+      {
+         printf("FAIL homebrew registers: %x %x %x %x %x %x\n",
+               (unsigned)rd32(ram + OUT_AT), (unsigned)rd32(ram + OUT_AT + 4),
+               (unsigned)cd, (unsigned)rd32(ram + OUT_AT + 12),
+               (unsigned)rd32(ram + OUT_AT + 16),
+               (unsigned)rd32(ram + OUT_AT + 20));
+         return 1;
+      }
+      printf("ok   homebrew registers: as a console has them\n");
       return 0;
    }
    if (!strcmp(name, "timer2"))

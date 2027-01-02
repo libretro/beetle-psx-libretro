@@ -2829,6 +2829,18 @@ int32_t PSX_ReadCost(uint32_t A, unsigned bytes)
 
 /* PSX_MemRead{8,16,24,32}: signatures take int32_t *timestamp;
  * cpu.c calls these from its ReadMemory_uN helpers. */
+/* The CD-ROM's bus is 8 bits wide, and does not go on to the next register
+ * (bit 13 of its delay): a wider read is that of one several times over
+ * (ps1-tests, cpu/io-access-bitwidth) */
+static uint32_t PSX_CDReadWide(const int32_t timestamp, uint32_t A, unsigned bytes)
+{
+   uint32_t ret = 0;
+   unsigned i;
+   for (i = 0; i < bytes; i++)
+      ret |= (uint32_t)PS_CDC_Read(PSX_CDC, timestamp, A) << (i * 8);
+   return ret;
+}
+
 uint8_t MDFN_FASTCALL PSX_MemRead8(int32_t *timestamp, uint32_t A)
 {
    uint32_t V = 0;
@@ -2934,7 +2946,7 @@ uint16_t MDFN_FASTCALL PSX_MemRead16(int32_t *timestamp, uint32_t A)
          PSX_SoundTo(*timestamp);
          return SPU_Read(*timestamp, A & ~1);
       }
-      if(A >= 0x1f801800 && A <= 0x1f80180F){ *timestamp += 12; return PS_CDC_Read(PSX_CDC, *timestamp, A & 0x3); }
+      if(A >= 0x1f801800 && A <= 0x1f80180F){ *timestamp += 12; return PSX_CDReadWide(*timestamp, A & 0x3, 2); }
       if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(timestamp, A); }
       if(A >= 0x1F801000 && A <= 0x1F801023){ unsigned index = (A & 0x1F) >> 2; (*timestamp)++; V = SysControl.Regs[index] | SysControl_OR[index]; return V >> ((A & 3) * 8); }
       if(A >= 0x1F801040 && A <= 0x1F80104F){ (*timestamp)++;   return FrontIO_Read(PSX_FIO, *timestamp, A); }
@@ -3008,7 +3020,7 @@ uint32_t MDFN_FASTCALL PSX_MemRead24(int32_t *timestamp, uint32_t A)
          PSX_SoundTo(*timestamp);
          return SPU_Read(*timestamp, A & ~1);
       }
-      if(A >= 0x1f801800 && A <= 0x1f80180F){ *timestamp += 24; return PS_CDC_Read(PSX_CDC, *timestamp, A & 0x3); }
+      if(A >= 0x1f801800 && A <= 0x1f80180F){ *timestamp += 24; return PSX_CDReadWide(*timestamp, A & 0x3, 4); }
       if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(timestamp, A); }
       if(A >= 0x1F801000 && A <= 0x1F801023){ unsigned index = (A & 0x1F) >> 2; (*timestamp)++; V = SysControl.Regs[index] | SysControl_OR[index]; return V >> ((A & 3) * 8); }
       if(A >= 0x1F801040 && A <= 0x1F80104F){ (*timestamp)++;   return FrontIO_Read(PSX_FIO, *timestamp, A); }
@@ -3076,7 +3088,7 @@ uint32_t MDFN_FASTCALL PSX_MemRead32(int32_t *timestamp, uint32_t A)
          PSX_SoundTo(*timestamp);
          return SPU_Read(*timestamp, A) | (SPU_Read(*timestamp, A | 2) << 16);
       }
-      if(A >= 0x1f801800 && A <= 0x1f80180F){ *timestamp += 24; return PS_CDC_Read(PSX_CDC, *timestamp, A & 0x3); }
+      if(A >= 0x1f801800 && A <= 0x1f80180F){ *timestamp += 24; return PSX_CDReadWide(*timestamp, A & 0x3, 4); }
       if(A >= 0x1F801820 && A <= 0x1F801827){ (*timestamp)++;   return MDEC_Read(timestamp, A); }
       if(A >= 0x1F801000 && A <= 0x1F801023){ unsigned index = (A & 0x1F) >> 2; (*timestamp)++; V = SysControl.Regs[index] | SysControl_OR[index]; return V >> ((A & 3) * 8); }
       if(A >= 0x1F801040 && A <= 0x1F80104F){ (*timestamp)++;   return FrontIO_Read(PSX_FIO, *timestamp, A); }

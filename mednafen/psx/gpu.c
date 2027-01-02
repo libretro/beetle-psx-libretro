@@ -1308,6 +1308,52 @@ bool GPU_ScanOnly(const int32_t event_time)
    return gpu_stock.left - (event_time - GPU.lastts) > 0;
 }
 
+/* Where its line is, from the start of its sync on, by the clocks left of
+ * the part it is in, and how many it is from there to an end of what the
+ * display's range leaves blank */
+static INLINE int32_t gpu_line_x(unsigned phase, int32_t clocks)
+{
+   if ((GPU.DisplayMode & DISP_PAL) && fast_pal)
+      clocks = clocks * 5994 / 5000;
+   if (phase)
+      return 200 - clocks;
+   return ((GPU.DisplayMode & DISP_PAL) ? 3405 : 3412) - clocks;
+}
+
+static INLINE bool gpu_x_blank(const int32_t x)
+{
+   return x < (int32_t)GPU.HorizStart || x >= (int32_t)GPU.HorizEnd;
+}
+
+static int32_t gpu_to_blank_end(unsigned phase, int32_t clocks)
+{
+   const int32_t x = gpu_line_x(phase, clocks);
+   int32_t to      = clocks;
+
+   if (x < (int32_t)GPU.HorizStart)
+      to = (int32_t)GPU.HorizStart - x;
+   else if (x < (int32_t)GPU.HorizEnd)
+      to = (int32_t)GPU.HorizEnd - x;
+   if ((GPU.DisplayMode & DISP_PAL) && fast_pal)
+      to = (to * 5000 + 5993) / 5994;
+   return to < clocks ? to : clocks;
+}
+
+/* As of its last update */
+bool GPU_InHBlank(void)
+{
+   return gpu_x_blank(gpu_stock.on
+         ? gpu_line_x(gpu_stock.line_phase, gpu_stock.line_clocks)
+         : gpu_line_x(GPU.LinePhase, GPU.LineClockCounter));
+}
+
+static void gpu_blank_end(const int32_t sys_timestamp)
+{
+   PSX_SetEventNT(PSX_EVENT_TIMER, TIMER_Update(sys_timestamp));
+   TIMER_SetHBlank(GPU_InHBlank());
+   PSX_SetEventNT(PSX_EVENT_TIMER, TIMER_Update(sys_timestamp));
+}
+
 /* A part of its line ends: as GPU_UpdateInt's */
 static void gpu_stock_line_end(const int32_t sys_timestamp)
 {
@@ -1426,6 +1472,13 @@ static void gpu_stock_advance(const int32_t sys_timestamp, int32_t sys_clocks)
 
       if (chunk > gpu_stock.line_clocks)
          chunk = gpu_stock.line_clocks;
+      if (TIMER_HBlankSeen())
+      {
+         const int32_t to = gpu_to_blank_end(gpu_stock.line_phase,
+               gpu_stock.line_clocks);
+         if (chunk > to)
+            chunk = to;
+      }
       clocks                -= chunk;
       gpu_stock.line_clocks -= chunk;
       gpu_stock.dot_clocks  += chunk;
@@ -1434,13 +1487,17 @@ static void gpu_stock_advance(const int32_t sys_timestamp, int32_t sys_clocks)
       TIMER_AddDotClocks(dots);
       if (!gpu_stock.line_clocks)
          gpu_stock_line_end(sys_timestamp);
+      if (TIMER_HBlankSeen())
+         gpu_blank_end(sys_timestamp);
    }
 }
 
 /* The system clocks to the end of the part of its line it is in */
 static int32_t gpu_stock_next(void)
 {
-   int64_t left = ((int64_t)gpu_stock.line_clocks << 16)
+   int64_t left = ((int64_t)(TIMER_HBlankSeen()
+            ? gpu_to_blank_end(gpu_stock.line_phase, gpu_stock.line_clocks)
+            : gpu_stock.line_clocks) << 16)
          - (int64_t)gpu_stock.clocks + gpu_stock.ratio - 1;
 
    if (left >= 0 && left <= 0xFFFFFFFF && gpu_stock.ratio > 0)

@@ -1059,7 +1059,10 @@ uint32_t MDEC_Read(int32_t *timestamp, uint32_t A)
 
   ret |= ((Command >> 25) & 0xF) << 23;
 
-  /* Needs refactoring elsewhere to work right: ret |= ((DecodeWB + 4) % 6) << 16; */
+  /* The block it is at: 4 and 5 for Cr and Cb, then the four Y, and 4 for
+   * all of those without colour (ps1-tests, mdec/step-by-step-log) */
+  ret |= (((Command >> 29) == 1 && !((Command >> 27) & 2))
+        ? 4u : (DecodeWB + 4) % 6) << 16;
 
   ret |= InCounter & 0xFFFF;
  }

@@ -30,6 +30,8 @@
  Notes(some of it may be incomplete or wrong in subtle ways)
 
  Control bits:
+    Lower 3 bits of mode, for timer0, as those for timer1 with the horizontal blank, which is all of a line outside of the display's
+    range (GP1(06h)), not its sync alone: 544 system clocks at 320 pixels (ps1-tests, timers).
     Lower 3 bits of mode, for timer1(when mode is | 0x100):
         0x1 = don't count while in vblank(except that the first count while in vblank does go through)
         0x3 = vblank going inactive triggers timer reset, then some interesting behavior where counting again is delayed...
@@ -115,6 +117,7 @@ typedef struct
 } Timer;
 
 static bool vblank;
+static bool hblank;       /* while timer 0 goes by it: TIMER_HBlankSeen() */
 static bool hretrace;
 static Timer Timers[3];
 static int32_t lastts;
@@ -321,6 +324,45 @@ static INLINE void ClockTimer(int i, uint32_t clocks)
    CountTimer(i, clocks);
 }
 
+static void ResetBySync(unsigned i)
+{
+   Timers[i].Counter = 0;
+   if(Timers[i].Counter == Timers[i].Target)
+      TimerMatch(i);
+}
+
+void MDFN_FASTCALL TIMER_SetHBlank(bool status)
+{
+   if(status == hblank)
+      return;
+   hblank = status;
+
+   switch(Timers[0].Mode & 0x7)
+   {
+      case 0x1:
+         Timers[0].DoZeCounting = !status;
+         break;
+
+      case 0x3:
+         if(!status)
+            ResetBySync(0);
+         break;
+
+      case 0x5:
+         Timers[0].DoZeCounting = status;
+         if(!status)
+            ResetBySync(0);
+         break;
+
+      case 0x7:
+         /* (at its start: a console is often there sooner than a whole one
+          * takes) */
+         if(status)
+            Timers[0].DoZeCounting = 1;
+         break;
+   }
+}
+
 void MDFN_FASTCALL TIMER_SetVBlank(bool status)
 {
    switch(Timers[1].Mode & 0x7)
@@ -331,21 +373,13 @@ void MDFN_FASTCALL TIMER_SetVBlank(bool status)
 
       case 0x3:
          if(vblank && !status)
-         {
-            Timers[1].Counter = 0;
-            if(Timers[1].Counter == Timers[1].Target)
-               TimerMatch(1);
-         }
+            ResetBySync(1);
          break;
 
       case 0x5:
          Timers[1].DoZeCounting = status;
          if(vblank && !status)
-         {
-            Timers[1].Counter = 0;
-            if(Timers[1].Counter == Timers[1].Target)
-               TimerMatch(1);
-         }
+            ResetBySync(1);
          break;
 
       case 0x7:
@@ -366,17 +400,6 @@ void MDFN_FASTCALL TIMER_SetVBlank(bool status)
 
 void MDFN_FASTCALL TIMER_SetHRetrace(bool status)
 {
-   if(hretrace && !status)
-   {
-      if((Timers[0].Mode & 0x7) == 0x3)
-      {
-         Timers[0].Counter = 0;
-
-         if(Timers[0].Counter == Timers[0].Target)
-            TimerMatch(0);
-      }
-   }
-
    hretrace = status;
 }
 
@@ -396,13 +419,17 @@ bool TIMER_LinesSeen(void)
  * come of it. Else they need not be brought up to date for it. */
 bool TIMER_LineEndsSeen(void)
 {
-   return (Timers[0].Mode & 0x7) == 0x3 || (Timers[1].Mode & 0x1)
-      || TIMER_LinesSeen();
+   return (Timers[1].Mode & 0x1) || TIMER_LinesSeen();
 }
 
 bool TIMER_DotClockActive(void)
 {
-   return (Timers[0].Mode & 0x100) != 0;
+   return (Timers[0].Mode & 0x101) != 0;
+}
+
+bool TIMER_HBlankSeen(void)
+{
+   return (Timers[0].Mode & 0x1) != 0;
 }
 
 void MDFN_FASTCALL TIMER_AddDotClocks(uint32_t count)
@@ -444,6 +471,23 @@ static void MDFN_FASTCALL CalcCountingStart(unsigned which)
 
    switch(which)
    {
+      case 0:
+         switch(Timers[which].Mode & 0x07)
+         {
+            case 0x1:
+               Timers[which].DoZeCounting = !hblank;
+               break;
+
+            case 0x5:
+               Timers[which].DoZeCounting = hblank;
+               break;
+
+            case 0x7:
+               Timers[which].DoZeCounting = -1;
+               break;
+         }
+         break;
+
       case 1:
          switch(Timers[which].Mode & 0x07)
          {
@@ -495,6 +539,12 @@ void MDFN_FASTCALL TIMER_Write(const int32_t timestamp, uint32_t A, uint16_t V)
                    PSX_EventLazy(PSX_EVENT_DMA, false, 0);
                 }
                 Timers[which].Mode = (V & 0x3FF) | 0x400 | (Timers[which].Mode & 0x1800);
+                /* (its events come at the blank's ends from here on) */
+                if(which == 0 && TIMER_HBlankSeen())
+                {
+                   PSX_SetEventNT(PSX_EVENT_GPU, GPU_Update(timestamp));
+                   hblank = GPU_InHBlank();
+                }
                 Timers[which].IRQDone = false;
                 Timers[which].Counter = 0;
 
@@ -568,6 +618,7 @@ void TIMER_Power(void)
 
    hretrace = false;
    vblank = false;
+   hblank = false;
    memset(Timers, 0, sizeof(Timers));
    Timers[0].Mode = Timers[1].Mode = Timers[2].Mode = 0x400;
 }
@@ -591,6 +642,7 @@ int TIMER_StateAction(void *sm, const unsigned load, const bool data_only)
 
       SFVARN_BOOL(vblank, "vblank"),
       SFVARN_BOOL(hretrace, "hretrace"),
+      SFVARN_BOOL(hblank, "hblank"),
 
       SFEND
    };

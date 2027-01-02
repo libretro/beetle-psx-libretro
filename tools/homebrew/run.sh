@@ -33,7 +33,7 @@ $CC -std=c89 -pedantic -Wall -Wno-long-long -O1 -Ilibretro-common/include \
 HOST="$(pwd)/$HOST"
 
 fail=0
-for name in fifo vblank last last-field last-pal pal mdec dots skip timer2 stack stack-offset; do
+for name in fifo vblank last last-field last-pal pal mdec dots skip timer2 timer0 registers stack stack-offset; do
    (cd "$WORK" && $RUN "$HOST" "$CORE" $name) || fail=1
 done
 rm -f "$HOST"

@@ -673,7 +673,7 @@ void SIO_Write(int32_t timestamp, uint32_t A, uint32_t V)
          sio_tx_kick(now);
          break;
       case 0x8:
-         sio_port.mode = (uint16_t)V;
+         sio_port.mode = (uint8_t)V;   /* (there is no more of it) */
          break;
       case 0xA:
          if (V & SIO_CTRL_RESET)

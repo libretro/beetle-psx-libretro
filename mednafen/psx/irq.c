@@ -90,7 +90,7 @@ void IRQ_Write(uint32_t A, uint32_t V)
    V <<= (A & 3) * 8;
 
    if(A & 4)
-      Mask = V;
+      Mask = V & 0x7FF;   /* (there are no others) */
    else
       Status &= V;
 

@@ -73,6 +73,13 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
 
       if(chunk_clocks > GPU.LineClockCounter)
          chunk_clocks = GPU.LineClockCounter;
+      if(TIMER_HBlankSeen() && !(GPU_UPDATE_STOCK && gpu_stock.on))
+      {
+         const int32_t to = gpu_to_blank_end(GPU.LinePhase,
+               GPU.LineClockCounter);
+         if(chunk_clocks > to)
+            chunk_clocks = to;
+      }
 
       gpu_clocks -= chunk_clocks;
       GPU.LineClockCounter -= chunk_clocks;
@@ -680,6 +687,9 @@ static int32_t GPU_UPDATE_NAME(const int32_t sys_timestamp, int mode)
 
          /* to TIMER_SetVBlank() and TIMER_SetHRetrace(). */
       }  /* end if(!LineClockCounter) */
+
+      if(TIMER_HBlankSeen() && !(GPU_UPDATE_STOCK && gpu_stock.on))
+         gpu_blank_end(sys_timestamp);
    }  /* end while(gpu_clocks > 0) */
 
    /*puts("GPU Update End"); */
@@ -688,6 +698,8 @@ TheEnd:
    GPU.lastts = sys_timestamp;
 
    next_dt = GPU.LineClockCounter;
+   if(TIMER_HBlankSeen() && !(GPU_UPDATE_STOCK && gpu_stock.on))
+      next_dt = gpu_to_blank_end(GPU.LinePhase, GPU.LineClockCounter);
 
    {
       const int64_t left = ((int64_t)next_dt << 16) - GPU.GPUClockCounter
