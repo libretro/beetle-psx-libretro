@@ -12,13 +12,11 @@ The regional addresses and buffer layouts are in `regions.h`.
 
 **Patch Manager → Geometry Correction** is off by default. Turn it on to
 keep the distant ground behind the detailed terrain and to stabilize
-walls and floors as the camera moves. The patch supplies its own PGXP
-settings. It needs neither 8 MiB RAM nor an overclock. Turning it off
-returns control to the usual PGXP options and compatibility settings.
-
-Spyro needs CPU tracking to distinguish packed vertices that share
-screen coordinates. It has no separate Internal implementation. The
-PGXP options remain available with Geometry Correction off.
+walls and floors as the camera moves. ON (Internal) follows the
+vertex arrays and drawing commands without tracking ordinary CPU
+arithmetic. It needs neither 8 MiB RAM nor an overclock. Turning
+it off returns control to the usual PGXP options and compatibility
+settings.
 
 **Patch Manager → Widescreen (Restart)** works independently of Geometry
 Correction. Select Core Provided aspect ratio in the frontend. Auto
@@ -94,9 +92,14 @@ Code Optimizations alone leaves the timeout unchanged.
 
 This is an interpolated unlock. Input, physics, collisions and timers
 run at the game's pace. Extra pictures cost host processing time and
-do not increase the input sampling rate. Menus and movies keep their
-original updates. A cut, a missed update or an unavailable picture
-slot can repeat a frame.
+do not increase the input sampling rate. During a rescue or a visit
+to the save fairy, the gameplay counter can stop while the scene
+continues to animate. Follow the alternating draw buffers across
+those updates. Both routines have their own wait and display flip.
+Only the extra passes skip the wait. The regular draw still submits
+the frame and handles the flip. Pause, movies and the dragon counter
+retain their original timing. A cut, a missed update or an unavailable
+picture slot can repeat a frame.
 
 The patch uses Patch Manager's stock time and picture slots. Before the
 ordinary draw it interpolates the camera, Spyro and matching objects,
@@ -138,8 +141,10 @@ The textured ground still draws in front.
 
 Spyro packs screen coordinates with clipping flags, copies them through
 CPU registers, and projects some corners more than once. The patch uses
-PGXP memory and CPU tracking so vertices on the same pixel can keep
-different depths. It requests fractional projection of all three axes.
+the source array entry to identify each corner for both winding and
+drawing. Vertices on the same pixel can keep different depths. Only
+the drawing routines for the active executable need these transfers.
+The patch requests fractional projection of all three axes.
 
 The game drops two bits of camera position for the detailed mesh
 and four for the distant mesh. Packing a negative horizontal component
@@ -147,13 +152,17 @@ can also borrow one unit from the vertical component. At the marked
 terrain projections, rotate the lost translation back into the PGXP
 coordinates. The integer screen positions and clipping tests stay intact.
 The close terrain loops mark scaled inputs and convert their depth
-back to the original units. PGXP only divides depth by 16 when the
-main pass projects the same corner again at the larger scale.
+back to the original units. Internal normalizes depth at projection,
+including the close pass where the game shifts depth on the CPU.
 
 On hardware renderers, keep the projected face centers and the game's
 nearby terrain subdivisions. Each piece can have its own 32 × 32 texture.
 Drawing one larger polygon instead reduces detail on floors and walls.
-The game's distance, clipping and no-split tests still apply.
+On tapered quads, the midpoint of the coarse triangles' shared
+diagonal differs from the average of all four corners. Blend between
+them in 3D over the game's original detail transition. This keeps the
+texture in place at the switch and leaves the near clipping mesh alone.
+Keep the game's clipping and no-split tests.
 
 For splits needed only for texture detail, reserve the original face's
 place in the ordering table with an empty DMA tag. Link the pieces and
@@ -164,18 +173,55 @@ They are indexed by the game's face status byte and used only during
 the current terrain pass.
 
 Keep local depths for the first draw priority above zero so a lower
-tile cannot cover a raised platform. Also keep them when a corner
-reaches the GTE screen limits (-1024 or 1023) or a triangle edge spans
+tile cannot cover a raised platform. The floor itself can use the
+next priority. Preserve its local depths when a far piece would
+move by a full priority step at the face's average depth.
+
+A nearby wall can change from four texture tiles to sixteen. Splitting
+a 32-texel interval at 15 and 16 instead of 15.5 makes the texture
+jump. For joined walls at the two lowest priorities, use the finer
+grid throughout both gameplay detail passes. The uprights can taper
+or lean. Both must rise in the same direction, span a depth bucket
+per row and move no more than half the shorter rise on either axis.
+This leaves low ledges and exposed stair edges on their existing
+draw order.
+
+At the switch to a single 32 × 32 texture, keep the finer grid on
+these walls while an edge spans more than 32 screen rows and its
+neighbour spans more than 16 columns. This avoids magnifying the
+coarse texture as Spyro approaches. Leave small and edge-on faces
+alone. Use the original distant pass for fog and whenever a corner
+exceeds the close pass's 12-bit depth field. Otherwise the high
+depth bits would be read as clipping flags.
+
+Other walls with equal vertical edges can use four tiles until a corner
+needs clipping or reaches the GTE divide limit.
+
+The close list has 128 words before the ordinary one. Keep it in
+place, including draws already underway when loading a state. If a
+sector and face would run into the last two words, move the live
+entries to the page after the second packet arena. Both passes then
+use that page. The next draw starts on the original list again.
+
+Keep local depths when a corner reaches the GTE screen limits (-1024 or 1023) or a triangle edge spans
 at least 1024 pixels horizontally or 512 vertically. These faces already
 needed subdivision to prevent folding or GPU rejection.
 
 On a split quad at the first priority, an open step edge can sort
 behind the next riser or the adjoining wall. Use the pieces' own
 depths there, without the whole face's four-bucket offset. Check the
-first open edge. A vertical edge identifies a riser. For a level edge,
-require a lower vertex at one end and a higher one at the other in
+first open edge. A vertical edge identifies a riser. For a tread,
+require a level face, a lower vertex at one end and a higher one at the other in
 the same sector. Keep the offset on treads at or below Spyro's ground
 height so the floor cannot cover his shadow when he jumps.
+
+The same offset can put the foot of a joined ramp behind its
+surrounding ground. Use local depths for a level base and crest
+separated by at least 32 packed height units, with a run at least
+as long as the rise on each side. Move both the ramp pieces and
+their edge triangles one bucket nearer to break ties with the
+ground. Leave bucket zero unused. Keep the original offset for
+walls, slight changes of grade and flat ground.
 
 Rescue platforms are separate models. A large ground face can sort
 in front of part of a platform as the camera turns. In both model

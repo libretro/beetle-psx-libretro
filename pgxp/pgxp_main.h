@@ -68,6 +68,12 @@ extern "C" {
 	void	PGXP_SetModes(uint32_t modes);
 	static inline uint32_t PGXP_GetModes(void) { return gMode; }
 
+	static inline int PGXP_PrecisePicture(void)
+	{
+		return (gMode & (PGXP_MODE_PATCH | PGXP_PRECISE_PROJECTION)) ==
+			(PGXP_MODE_PATCH | PGXP_PRECISE_PROJECTION);
+	}
+
 	/* A quad can span a settings change or a state load. Keep the old
 	 * saved values for raw (0) and normalized (1) coordinates. */
 	static inline uint8_t PGXP_ProjectionMode(void)

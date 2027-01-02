@@ -367,13 +367,18 @@ static void apply_pgxp_settings(void)
 {
    unsigned geometry = patch_manager_geometry();
 
-   /* Packed corners need CPU tracking and both sources of depth scale.
+   /* Tracked geometry uses CPU tracking and both depth scale sources.
     * Only the drawing instructions marked by the patch use precise
     * winding. Leave the game's other NCLIP decisions alone. */
    if (geometry == PATCH_MANAGER_GEOMETRY_TRACKED)
       PGXP_SetModes(PGXP_MODE_MEMORY | PGXP_MODE_CPU | PGXP_MODE_GTE
             | PGXP_TEXTURE_CORRECTION | PGXP_PRECISE_PROJECTION
             | PGXP_DEPTH_NORMALIZATION);
+   /* Internal with indexed corners uses the same marked winding sites,
+    * without CPU arithmetic tracking or global primitive culling. */
+   else if (geometry == PATCH_MANAGER_GEOMETRY_INTERNAL_PRECISE)
+      PGXP_SetModes(PGXP_MODE_PATCH | PGXP_TEXTURE_CORRECTION
+            | PGXP_PRECISE_PROJECTION | PGXP_NORMALIZE_DEPTH);
    /* Geometry Correction (Internal): PGXP's own options set aside. Its
     * NCLIP goes with it: the GTE's own precise screen positions decide
     * which way a small polygon faces, as PGXP's does */

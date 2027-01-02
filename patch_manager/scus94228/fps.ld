@@ -1,4 +1,6 @@
+#ifndef SPYRO_DRAW
 #include "regions.h"
+#endif
 
 SECTIONS
 {
@@ -12,14 +14,22 @@ SECTIONS
    join_table = SPYRO_JOIN;
    draw_table = SPYRO_DRAW_TABLE;
    draw_sync = SPYRO_DRAW_SYNC;
-   /* A restored draw can return to any of the three earlier routines.
-      Keep the same pose history and put new code below the stack. */
-   .history 0x80818000 (NOLOAD) : { *(.bss*) }
-   ASSERT(. <= 0x8081d000, "Spyro FPS history overlaps code")
+   /* Keep the pose history at its saved address. Spyro 1 can still
+      be returning into its previous code at 0x8081d000. */
+#ifdef SPYRO_RESCUE_MODE
+   .fps 0x80817000 : {
+#else
    .fps 0x8081d000 : {
+#endif
       *(.entry) *(.text*) *(.rodata*)
       spyro_fps_end = .;
    }
+#ifdef SPYRO_RESCUE_MODE
+   ASSERT(spyro_fps_end <= 0x80818000, "Spyro FPS code overlaps history")
+#else
    ASSERT(spyro_fps_end <= spyro_stack - 0x2000, "Spyro FPS code overlaps stack")
+#endif
+   .history 0x80818000 (NOLOAD) : { *(.bss*) }
+   ASSERT(. <= 0x8081d000, "Spyro FPS history overlaps code")
    /DISCARD/ : { *(*) }
 }

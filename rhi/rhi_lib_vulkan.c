@@ -11015,11 +11015,21 @@ static ImageHandle renderer_slot_scanout(Renderer *self, unsigned slot)
    const TTRect shown        = renderer_compute_vram_framebuffer_rect(self);
    const DisplayRect rect    = renderer_compute_display_rect(self);
    const Image *dst          = ih_get(&picture);
+   const unsigned scale      = self->render_state.scanout_filter == ScanoutFilter_SSAA
+      ? 1 : self->scaling;
    const Image *src;
    ImageHandle vram;
    VkOffset3D o;
    VkExtent3D e;
    int cut;
+
+   /* Full pictures already include the borders from capture. A crop
+    * change between capture and presentation must not restore the
+    * previous display size, even for a single interpolated frame. */
+   if (rect.width && rect.height &&
+         (image_get_width(dst, 0) != rect.width * scale ||
+          image_get_height(dst, 0) != rect.height * scale))
+      return renderer_scanout_to_texture(self);
 
    if (self->slot_rows[slot] >= shown.height || !rect.height)
    {

@@ -1,6 +1,8 @@
+#ifndef SPYRO_DRAW
 #include "regions.h"
+#endif
 
-/* Spyro the Dragon, gameplay pictures between two updates. */
+/* Spyro and Spyro 2, world pictures between two updates. */
 typedef unsigned int u32;
 typedef int s32;
 typedef unsigned short u16;
@@ -20,7 +22,7 @@ typedef unsigned char u8;
  * fresh enable. A loaded game's patch memory carries its own history. */
 struct batch { u32 first, count; };
 struct fps_state {
-   u32 pictures, extra, saved_sp, valid;
+   u32 pictures, extra, saved_sp, valid; /* 0 empty, 1 gameplay, 2 dialogue */
    u32 tick, level;
    struct batch pending, showing;
 };
@@ -99,6 +101,18 @@ static void animate(u8 *clip, u8 *frame, u8 *weight,
       const struct animation *old, s32 f, s32 steps)
 {
    s32 w;
+#ifdef SPYRO_ANIM_TABLE
+   /* Ripto's Rage stores a curve and a step in each byte. Decode
+    * both endpoints and use its uniform curve for the extra draw. */
+   const u8 *table = (const u8 *)SPYRO_ANIM_TABLE;
+   struct animation start = *old;
+   u8 *index = weight;
+   u8 value = table[*weight];
+   start.weight = table[start.weight];
+   old = &start;
+   weight = &value;
+   steps = 256;
+#endif
    if (old->weight >= steps || *weight >= steps)
       return;
    if (old->clip[0] == clip[0] && old->frame[0] == frame[0] &&
@@ -116,6 +130,13 @@ static void animate(u8 *clip, u8 *frame, u8 *weight,
       }
       *weight = w & (steps - 1);
    }
+#ifdef SPYRO_ANIM_TABLE
+   else
+      return;
+   /* Do not quantize a stationary pose on a moving model. */
+   if (value != table[*index])
+      *index = (value + 8 < 256) ? (value + 8) >> 4 : 15;
+#endif
 }
 
 static void remember(struct animation *a, const u8 *clip,
@@ -212,6 +233,14 @@ static void pose(s32 f)
    }
    else
    {
+#ifdef RIPTO_SHADOW
+      /* The ground probe has already run for this tick. Follow
+       * Spyro in the horizontal plane, retaining its floor height. */
+      struct position *shadow = (struct position *)RIPTO_SHADOW;
+      if (shadow->v[0] == PLAYER->v[0] && shadow->v[1] == PLAYER->v[1])
+         for (i = 0; i < 2; i++)
+            shadow->v[i] = blend(previous.player.v[i], PLAYER->v[i], f);
+#endif
       move(PLAYER, &previous.player, f);
       move(CAMERA, previous.camera, f);
       if (near(CAMERA + 1, previous.camera + 1))
@@ -220,9 +249,25 @@ static void pose(s32 f)
    for (i = 0; i < 3; i++)
    {
       u8 *rot = SPYRO + 12 + 4 * i;
+#ifdef SPYRO_ANIM_TABLE
+      /* Two animation words in the sequel, one per body part. */
+      u8 *clip = SPYRO + 20 + 4 * i;
+      u8 *frame = clip + 2;
+      u8 *weight = SPYRO + 28 + i;
+      if (i == 2)
+      {
+         s32 a = previous.angle[i];
+         if (f)
+            ANGLE[i] = (a + blend(0, turn(a, ANGLE[i], 4096), f)) & 4095;
+         else
+            previous.angle[i] = ANGLE[i];
+         break;
+      }
+#else
       u8 *clip = SPYRO + 24 + 2 * i;
       u8 *frame = SPYRO + 30 + 2 * i;
       u8 *weight = SPYRO + 36 + i;
+#endif
       if (!f)
       {
          previous.angle[i] = ANGLE[i];
@@ -306,7 +351,12 @@ static int between(u32 slot, u32 y, u32 f, u32 when)
    state.extra = 1;
    draw();
    state.extra = 0;
+#ifdef SPYRO_SKIP_DRAW
+   /* A transition can cancel a draw before the buffers swap. */
+   if (WORD(SPYRO_SKIP_DRAW) || !picture(SAVE, slot, y, 0))
+#else
    if (WORD(SPYRO_OVERFLOW) || !picture(SAVE, slot, y, 0))
+#endif
       return 0;
    put_draw_env(ENV);
    draw_table(join_table(SPYRO_BUCKET_COUNT));
@@ -318,7 +368,35 @@ void spyro_between(void)
 {
    u32 env = ENV;
    u32 count = state.pictures;
-   if (!state.valid || WORD(SPYRO_MODE))
+   int drawing = env == SPYRO_FIRST_ENV ||
+         env == SPYRO_FIRST_ENV + SPYRO_ENV_STRIDE;
+   u32 mode = WORD(SPYRO_MODE);
+   u32 source = !mode;
+   u32 tick = TICK;
+   int next = tick == state.tick + 1;
+#ifdef RIPTO_DIALOG_MODE
+   /* Conversations stop the gameplay counter, but still exchange
+    * draw buffers on every update. Use that phase for both timing
+    * and slot selection. Reseed the pose when the clock changes. */
+   if (mode == RIPTO_DIALOG_MODE)
+   {
+      source = drawing ? 2 : 0;
+      tick = env == SPYRO_FIRST_ENV;
+      next = tick != state.tick;
+   }
+   if (!source || source != state.valid)
+#else
+   /* Gameplay can hand a live scene to the fairy or a rescued
+    * dragon. Their clocks can stop while the buffers keep flipping.
+    * Keep the last pose across that handoff, subject to continuous(). */
+   if (mode == SPYRO_FAIRY_MODE || mode == SPYRO_RESCUE_MODE)
+      source = drawing ? 2 : 0;
+   if (state.valid == 2)
+      next = (env == SPYRO_FIRST_ENV) != state.tick;
+   if (source == 2)
+      tick = env == SPYRO_FIRST_ENV;
+   if (!source || !state.valid)
+#endif
    {
       /* A menu can take several fields to draw. Let the display flip
        * retire the last gameplay batch, even on this transition. */
@@ -328,13 +406,12 @@ void spyro_between(void)
          drop(state.pending.first, state.pending.count);
       state.pending.count = 0;
       state.valid = 0;
-      if (WORD(SPYRO_MODE))
+      if (!source)
          return;
    }
 
-   if (state.valid && state.tick + 1 == TICK && state.level == LEVEL &&
-       (count == 2 || count == 4) && continuous() &&
-       (env == SPYRO_FIRST_ENV || env == (SPYRO_FIRST_ENV + 0x84)))
+   if (state.valid && next && state.level == LEVEL &&
+       (count == 2 || count == 4) && drawing && continuous())
    {
       /* draw() selects the other buffer. Finish capturing each picture
        * before the game starts writing its own packets to that buffer.
@@ -343,7 +420,11 @@ void spyro_between(void)
       u32 when = (PICTURE + 16) & MASK;
       u32 y = env == SPYRO_FIRST_ENV ? SPYRO_SECOND_Y : 0;
       u32 budget = BUDGET;
-      u32 first = (TICK & 1) * 4;
+#ifdef SPYRO_RESCUE_MODE
+      u32 first = env == SPYRO_FIRST_ENV ? 4 : 0;
+#else
+      u32 first = (tick & 1) * 4;
+#endif
       u32 i;
       /* Only the game routines need a saved section. The patch code
        * itself takes no game time and keeps its history in patch RAM. */
@@ -371,7 +452,7 @@ void spyro_between(void)
       GEOMETRY = 1;
    }
    pose(0);
-   state.tick = TICK;
+   state.tick = tick;
    state.level = LEVEL;
-   state.valid = 1;
+   state.valid = source;
 }

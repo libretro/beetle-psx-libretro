@@ -7,9 +7,21 @@ SECTIONS
       restoring a state in the middle of a draw. */
    spyro_geometry_param = 0x808133fc;
    ASSERT(. <= spyro_geometry_param, "Spyro widescreen overlaps geometry")
-   /* The previous clipper remains at 0x80813400. Skip the FPS
-      control words at 0x80814000 and stop before its oldest code. */
-   .text 0x80814400 : { *(.text) }
-   ASSERT(. <= 0x80815000, "Spyro geometry overlaps old FPS code")
+   /* Keep the shared entry in place, after the FPS control words. */
+   .near 0x80814040 : {
+      *(.near)
+      . = 0x194;
+      *(.queue)
+      . = 0x2c0;
+      *(.detail)
+      /* Widescreen and Geometry Correction share this entry. */
+      . = 0x3c0;
+      *(.frame)
+   }
+   ASSERT(. <= 0x80814454, "Spyro frame overlaps previous terrain code")
+   /* The previous terrain code starts just after the frame entry.
+      Keep it available for the rest of a draw restored from a state. */
+   .text 0x80815000 : { *(.text) *(.surface) *(.ramps) }
+   ASSERT(. <= 0x80817000, "Spyro terrain overlaps FPS code")
    /DISCARD/ : { *(*) }
 }

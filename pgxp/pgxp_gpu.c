@@ -64,6 +64,8 @@ static PGXP_value *CB[16] = {
 	&pgxp_cb_none, &pgxp_cb_none, &pgxp_cb_none, &pgxp_cb_none
 };
 
+static void pgxp_picture_reset(void);
+
 void PGXP_InitGPU(void)
 {
 	unsigned i;
@@ -71,6 +73,8 @@ void PGXP_InitGPU(void)
 	for (i = 0; i < sizeof(CB) / sizeof(CB[0]); i++)
 		CB[i] = &pgxp_cb_none;
 	PGXP_InvalidateVertexCache();
+	if (PGXP_PrecisePicture())
+		pgxp_picture_reset();
 }
 
 void PGXP_WriteFIFO(PGXP_value* pV, uint32_t pos)
@@ -736,6 +740,8 @@ void PGXP_AllocPictures(void)
 {
 	if (!pgxp_picture_alloc(&pgxp_pictures))
 		pgxp_picture_free(&pgxp_pictures);
+	if (PGXP_PrecisePicture())
+		pgxp_picture_reset();
 }
 
 void PGXP_FreePictures(void)
@@ -809,6 +815,21 @@ void PGXP_PictureBegin(void)
 /* The order of the vertex last given out: what a vertex word with more
  * than one candidate is matched against first */
 static uint32_t pgxp_picture_last_seq;
+
+/* Ordinary states have no projection history. Never use candidates or
+ * freshness bounds from a picture that followed the restored one. */
+static void pgxp_picture_reset(void)
+{
+	unsigned i;
+	for (i = 0; i < PGXP_PICTURE_SENT; i++)
+		pgxp_picture_sent[i] = PGXP_VertexPushCount();
+	pgxp_picture_empty(&pgxp_pictures.table[0]);
+	pgxp_picture_empty(&pgxp_pictures.table[1]);
+	pgxp_pictures.build = pgxp_pictures.held = 0;
+	pgxp_picture_last_seq = 0;
+	pgxp_picture_scale = 1.0f;
+}
+
 /* projected within this many vertices of it: the same mesh */
 #define PGXP_PICTURE_NEAR 64u
 
@@ -1045,11 +1066,50 @@ int PGXP_GetVertex(const uint32_t offset, const uint32_t* addr, OGLVertex* pOutp
 
 size_t PGXP_GPUStateSize(void)
 {
-	return sizeof(fifo_banks[0]) + sizeof(cacheMode);
+	size_t size = sizeof(fifo_banks[0]) + sizeof(cacheMode);
+	if (PGXP_PrecisePicture())
+		size += sizeof(pgxp_picture_sent) + sizeof(pgxp_picture_last_seq) +
+			sizeof(pgxp_picture_scale) + sizeof(pgxp_pictures.build) +
+			sizeof(pgxp_pictures.held) + 2 * (sizeof(uint32_t) +
+			PGXP_PICTURE_SLOTS * sizeof(uint16_t) +
+			PGXP_PICTURE_FULL * sizeof(pgxp_picture_entry));
+	return size;
 }
 
 void PGXP_GPUState(uint8_t *data, bool load)
 {
 	pgxp_state_copy(&data, FIFO, sizeof(fifo_banks[0]), load);
 	pgxp_state_copy(&data, &cacheMode, sizeof(cacheMode), load);
+	if (PGXP_PrecisePicture())
+	{
+		unsigned i;
+		/* In-process snapshots need both the picture being drawn and the
+		 * one being built. Copy only live entries and no host pointers. */
+		pgxp_state_copy(&data, pgxp_picture_sent, sizeof(pgxp_picture_sent), load);
+		pgxp_state_copy(&data, &pgxp_picture_last_seq, sizeof(pgxp_picture_last_seq), load);
+		pgxp_state_copy(&data, &pgxp_picture_scale, sizeof(pgxp_picture_scale), load);
+		pgxp_state_copy(&data, &pgxp_pictures.build, sizeof(pgxp_pictures.build), load);
+		pgxp_state_copy(&data, &pgxp_pictures.held, sizeof(pgxp_pictures.held), load);
+		for (i = 0; i < 2; i++)
+		{
+			pgxp_picture_table *t = &pgxp_pictures.table[i];
+			uint32_t count = t->count;
+			pgxp_state_copy(&data, &count, sizeof(count), load);
+			if (!t->entries)
+			{
+				if (count)
+					data += PGXP_PICTURE_SLOTS * sizeof(*t->slots) +
+						count * sizeof(*t->entries);
+				continue;
+			}
+			if (count)
+			{
+				pgxp_state_copy(&data, t->slots, PGXP_PICTURE_SLOTS * sizeof(*t->slots), load);
+				pgxp_state_copy(&data, t->entries, count * sizeof(*t->entries), load);
+			}
+			else if (load)
+				pgxp_picture_empty(t);
+			t->count = count;
+		}
+	}
 }

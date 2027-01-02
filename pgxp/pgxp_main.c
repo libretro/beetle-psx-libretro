@@ -55,6 +55,8 @@ static void apply_modes(uint32_t new_modes)
 		PGXP_FreeVertexCache();
 	if (!(old_modes & PGXP_MODE_PATCH) && (new_modes & PGXP_MODE_PATCH))
 		PGXP_AllocPictures();
+	else if (PGXP_PrecisePicture() && !(old_modes & PGXP_PRECISE_PROJECTION))
+		PGXP_InitGPU(); /* Existing picture tables belonged to another projection. */
 	if ((old_modes & PGXP_MODE_PATCH) && !(new_modes & PGXP_MODE_PATCH))
 		PGXP_FreePictures();
 	/* Off to on: TransformXY skips the vertex push entirely while gMode is
@@ -106,9 +108,28 @@ static void pgxp_state_transfer(unsigned slot, bool load)
 	PGXP_GPUState(data, load);
 }
 
+static size_t pgxp_state_size(void)
+{
+	return PGXP_CPUStateSize() + PGXP_GTEStateSize() + PGXP_GPUStateSize();
+}
+
 void PGXP_StateEnable(bool on)
 {
 	unsigned i;
+	/* A switch from manual PGXP to indexed pictures can grow a slot.
+	 * Keep existing tokens and their contents until the owner frees them. */
+	if (on && pgxp_slot_data && pgxp_slot_bytes < pgxp_state_size())
+	{
+		size_t bytes = pgxp_state_size();
+		uint8_t *data = (uint8_t *)realloc(pgxp_slot_data, bytes * PGXP_STATE_SLOTS);
+		if (!data)
+			return;
+		for (i = PGXP_STATE_SLOTS - 1; i; i--)
+			if (pgxp_slots[i].generation)
+				memmove(data + i * bytes, data + i * pgxp_slot_bytes, pgxp_slot_bytes);
+		pgxp_slot_data = data;
+		pgxp_slot_bytes = bytes;
+	}
 	if (on == (pgxp_slot_data != NULL))
 		return;
 	for (i = 0; i < PGXP_STATE_SLOTS; i++)
@@ -119,8 +140,7 @@ void PGXP_StateEnable(bool on)
 	pgxp_slot_data = NULL;
 	if (!on)
 		return;
-	pgxp_slot_bytes = PGXP_CPUStateSize() + PGXP_GTEStateSize() +
-			PGXP_GPUStateSize();
+	pgxp_slot_bytes = pgxp_state_size();
 	pgxp_slot_data = (uint8_t *)malloc(pgxp_slot_bytes * PGXP_STATE_SLOTS);
 	if (!pgxp_slot_data || !PGXP_MemoryStateReserve(PGXP_STATE_SLOTS) ||
 	    !PGXP_VertexStateReserve(PGXP_STATE_SLOTS))
@@ -136,7 +156,7 @@ void PGXP_StateEnable(bool on)
 bool PGXP_StateSave(uint32_t *slot, uint32_t *gen)
 {
 	unsigned i;
-	if (!pgxp_slot_data)
+	if (!pgxp_slot_data || pgxp_slot_bytes < pgxp_state_size())
 		return false;
 	for (i = 0; i < PGXP_STATE_SLOTS; i++)
 		if (!pgxp_slots[i].generation)
